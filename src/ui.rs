@@ -1,0 +1,2955 @@
+//! Everything the window draws: the tab strip, the path bar, the file list in
+//! each view mode, the status bar and the folder tree.
+
+use std::collections::{HashMap, HashSet};
+use std::path::{Path, PathBuf};
+
+use eframe::egui;
+use egui::{Align2, Color32, FontId, Rect, Sense, Stroke, Vec2};
+
+use crate::icons::{self, Icon};
+use crate::lang;
+use crate::model::{self, format_size_auto, format_time, pretty_path, SortKey, ViewMode};
+use crate::panel::{Pane, Tab};
+
+// Colours come from the active palette, so one menu switch restyles the whole
+// window. The old names stay (as functions) to keep the call sites readable.
+macro_rules! theme_colors {
+    ($($name:ident => $field:ident),* $(,)?) => {
+        $(
+            #[allow(non_snake_case)]
+            pub fn $name() -> Color32 {
+                crate::theme::current().$field
+            }
+        )*
+    };
+}
+
+theme_colors! {
+    BG_WINDOW => bg_window,
+    BG_PANE => bg_pane,
+    BG_TOOLBAR => bg_toolbar,
+    BG_STRIP => bg_strip,
+    BORDER => border,
+    LIST_BG => list_bg,
+    HEADER_BG => header_bg,
+    TEXT => text,
+    TEXT_DIM => text_dim,
+    SEL_ACTIVE => sel_active,
+    SEL_INACTIVE => sel_inactive,
+    TRACE => trace,
+    HOVER => hover,
+    ACCENT => accent,
+    ICON_OFF => icon_off,
+    ROW_ALT => row_alt,
+}
+
+pub fn cr(n: u8) -> egui::CornerRadius {
+    egui::CornerRadius::same(n)
+}
+
+/// Draw a file's icon: the shell's own icon when Windows supplies one, else
+/// the built-in paper/folder glyph. Used by every view so the same file looks
+/// the same everywhere.
+fn entry_icon(
+    ctx: &egui::Context,
+    p: &egui::Painter,
+    rect: Rect,
+    path: &Path,
+    ext: &str,
+    is_dir: bool,
+) {
+    crate::sysicons::file_icon(ctx, p, rect, path, ext, is_dir);
+}
+
+/// 目录树路径追踪：`path` 是 `current` 本身或其祖先目录？
+/// 归一化去掉 Windows `\\?\` 前缀与末尾分隔符后，做**组件级** `starts_with`，
+/// 避免 `C:\UsersX` 被误判为 `C:\Users` 的子目录；大小写在 Windows 上不敏感。
+pub fn tree_on_path(current: &Path, path: &Path) -> bool {
+    let cur = model::pretty_path(current);
+    let p = model::pretty_path(path);
+    if cur.is_empty() || p.is_empty() {
+        return false;
+    }
+    let (cur, p) = if cfg!(windows) {
+        (cur.to_lowercase(), p.to_lowercase())
+    } else {
+        (cur, p)
+    };
+    let cur = Path::new(&cur);
+    let p = Path::new(&p);
+    cur.starts_with(p)
+}
+
+/// 目录树“选中”判定：归一化 `\\?\` 前缀/末尾分隔符/大小写后相等。
+pub fn tree_same(a: &Path, b: &Path) -> bool {
+    let mut x = model::pretty_path(a);
+    let mut y = model::pretty_path(b);
+    if cfg!(windows) {
+        x = x.to_lowercase();
+        y = y.to_lowercase();
+    }
+    x == y
+}
+
+#[derive(Clone, Debug)]
+pub enum Action {
+    Navigate(usize, PathBuf),
+    Open(usize, PathBuf),
+    OpenNewTab(usize, PathBuf),
+    Up(usize),
+    Back(usize),
+    Forward(usize),
+    /// Jump to a slot in the pane's existing navigation history.
+    GoHistory(usize, usize),
+    Refresh(usize),
+    NewTab(usize),
+    CloseTab(usize, usize),
+    SelectTab(usize, usize),
+    SetView(usize, ViewMode),
+    SetSort(usize, SortKey),
+    SetFilter(usize, String),
+    ToggleDual,
+    /// Switch the whole window to another colour theme.
+    SetTheme(crate::theme::Theme),
+    ToggleTree,
+    ToggleHidden,
+    ToggleSystemMetadata,
+    /// XYplorer "Tree Path Tracing": highlight full ancestor path in folder tree.
+    ToggleTreePathTracing,
+    /// Collapse/expand a folder node in the sidebar tree.
+    ToggleTreeNode(PathBuf),
+    /// Collapse/expand the next level of a folder inside a pane's file list.
+    ExpandInPane(usize, PathBuf),
+    ToggleFoldersFirst,
+    ToggleNumeric,
+    NewFolderDialog(PathBuf),
+    /// Create an empty text file in this folder.
+    NewTextFile(PathBuf),
+    RenameDialog(Vec<PathBuf>),
+    /// Start renaming one entry inside the list (F2 on a single selection).
+    StartRename(usize, PathBuf),
+    /// A plain click on the one already-selected row. The rename is queued
+    /// until the double-click window has passed, so a fast double click
+    /// opens the file instead of turning its name into an edit field.
+    SlowClickRename(usize, PathBuf),
+    /// The typed name is finished: write it to disk.
+    CommitRename(usize, PathBuf, String),
+    CancelRename(usize),
+    DeleteDialog(Vec<PathBuf>),
+    /// Delete for good (Shift+Delete), without the Recycle Bin.
+    DeletePermanent(Vec<PathBuf>),
+    /// Pack the selection into a zip archive.
+    Compress(Vec<PathBuf>),
+    /// Paste the clipboard into the other pane.
+    PasteToOther,
+    /// Open a command line in this folder.
+    CommandLineHere(PathBuf),
+    /// Open the Recycle Bin.
+    OpenRecycle,
+    /// Let a double-click on the desktop open this program.
+    BatchRename(Vec<PathBuf>),
+    AudioTags(Vec<PathBuf>),
+    /// Unpack archives into the folder that holds them, or into a new folder
+    /// of their own. An empty list means "use the current selection".
+    ExtractArchives(Vec<PathBuf>, crate::ops::ExtractMode),
+    /// Unpack archives with an outside program (7-Zip / WinRAR / tar).
+    ExtractArchivesExternal(Vec<PathBuf>),
+    /// Register this program as the program Windows opens folders with.
+    SetAsDefaultFileManager,
+    /// Give the folders back to Windows Explorer.
+    RestoreExplorerDefaults,
+    SearchFiles,
+    ViewFile(Vec<PathBuf>),
+    Properties(Vec<PathBuf>),
+    CopyToOther(bool),
+    Copy,
+    Cut,
+    Paste,
+    SelectAll(usize),
+    InvertSelection(usize),
+    CalcSizes(usize),
+    CopyPath(Vec<PathBuf>),
+    ShellOpen(PathBuf),
+    PathDialog(usize),
+    About,
+    Quit,
+    Message(String, String),
+    Focus(usize),
+    SetPolicy(crate::ops::ConflictPolicy),
+    SetLang(crate::lang::Lang),
+}
+
+pub struct Thumb {
+    pub tex: Option<egui::TextureHandle>,
+    pub size: Vec2,
+}
+
+fn menu_close(ui: &mut egui::Ui) {
+    ui.close_menu();
+}
+
+// ---------------------------------------------------------------- tab strip
+
+fn tab_strip(ui: &mut egui::Ui, pane: &mut Pane, actions: &mut Vec<Action>, index: usize) {
+    let h = 27.0;
+    let w = ui.available_width();
+    let (strip, _) = ui.allocate_exact_size(Vec2::new(w, h), Sense::hover());
+    let painter = ui.painter().clone();
+    painter.rect_filled(strip, cr(0), BG_STRIP());
+    painter.line_segment(
+        [strip.left_bottom(), strip.right_bottom()],
+        Stroke::new(1.0_f32, BORDER()),
+    );
+    let font = FontId::proportional(13.0);
+    let mut x = strip.left() + 3.0;
+    let active_i = pane.current;
+    for (i, tab) in pane.tabs.iter().enumerate() {
+        let title = tab.title();
+        let tw = ui
+            .fonts(|f| f.layout_no_wrap(title.clone(), font.clone(), TEXT()).size().x);
+        let tab_w = (tw + 44.0).clamp(92.0, 230.0);
+        let rect = Rect::from_min_size(
+            egui::pos2(x, strip.top() + 3.0),
+            Vec2::new(tab_w, h - 4.0),
+        );
+        let resp = ui.interact(rect, ui.id().with(("tab", index, i)), Sense::click());
+        let is_active = i == active_i;
+        if is_active {
+            painter.rect_filled(rect, cr(3), crate::theme::current().list_bg);
+            painter.rect_filled(
+                Rect::from_min_size(rect.left_top(), Vec2::new(rect.width(), 2.0)),
+                cr(0),
+                ACCENT(),
+            );
+        } else if resp.hovered() {
+            painter.rect_filled(rect, cr(3), crate::theme::current().tab_bg);
+        }
+        icons::folder(
+            &painter,
+            Rect::from_min_size(
+                egui::pos2(rect.left() + 8.0, rect.center().y - 6.0),
+                Vec2::new(12.0, 12.0),
+            ),
+            false,
+            false,
+        );
+        let color = if is_active { TEXT() } else { TEXT_DIM() };
+        let galley = painter.layout(title, font.clone(), color, tab_w - 46.0);
+        painter.galley(
+            egui::pos2(rect.left() + 24.0, rect.center().y - galley.size().y * 0.5),
+            galley,
+            color,
+        );
+        let close = Rect::from_center_size(
+            egui::pos2(rect.right() - 11.0, rect.center().y),
+            Vec2::new(15.0, 15.0),
+        );
+        if is_active || resp.hovered() {
+            let cresp = ui.interact(close, ui.id().with(("tabclose", index, i)), Sense::click());
+            if cresp.hovered() {
+                painter.rect_filled(close, cr(2), crate::theme::current().tab_close);
+            }
+            icons::paint(&painter, Icon::Close, close.shrink(4.0), TEXT_DIM());
+            if cresp.clicked() {
+                actions.push(Action::CloseTab(index, i));
+            }
+        }
+        if resp.clicked() {
+            actions.push(Action::SelectTab(index, i));
+        }
+        x += tab_w + 1.0;
+    }
+    let plus = Rect::from_min_size(
+        egui::pos2(x + 4.0, strip.center().y - 9.0),
+        Vec2::new(18.0, 18.0),
+    );
+    let presp = ui.interact(plus, ui.id().with(("newtab", index)), Sense::click());
+    if presp.hovered() {
+        painter.rect_filled(plus, cr(3), crate::theme::current().tab_plus);
+    }
+    icons::paint(&painter, Icon::Plus, plus.shrink(3.0), TEXT_DIM());
+    if presp.clicked() {
+        actions.push(Action::NewTab(index));
+    }
+}
+
+// ----------------------------------------------------------------- path bar
+
+fn path_bar(ui: &mut egui::Ui, pane: &mut Pane, actions: &mut Vec<Action>, index: usize) {
+    let row_h = 36.0;
+    let w = ui.available_width();
+    let (row, _) = ui.allocate_exact_size(Vec2::new(w, row_h), Sense::hover());
+    let painter = ui.painter().clone();
+    painter.rect_filled(row, cr(0), BG_PANE());
+
+    // Each pane carries its own navigation buttons, its own filter box and
+    // its own drive picker, so a pane can be sent somewhere without being
+    // clicked first. The buttons are proper 27x30 hit targets now, not the
+    // cramped 20px strip, and each one has its own plate and hover state.
+    let can_back = pane.tab().hist > 0;
+    let can_fwd = pane.tab().hist + 1 < pane.tab().history.len();
+    let can_up = pane.tab().parent().is_some();
+    let history = pane.tab().history.clone();
+    let hist = pane.tab().hist;
+    let nav_w = 27.0;
+    let nav_top = row.top() + 3.0;
+    let nav_h = row.bottom() - 3.0 - nav_top;
+    let mut nav_x = row.left() + 4.0;
+    let nav_items: [(Icon, bool, String); 5] = [
+        (Icon::Back, can_back, lang::bi("后退 — 右键查看历史", "Back — right-click for history").into()),
+        (Icon::Forward, can_fwd, lang::bi("前进 — 右键查看历史", "Forward — right-click for history").into()),
+        (Icon::Up, can_up, lang::bi("上级文件夹 (Backspace)", "Up one folder (Backspace)").into()),
+        (Icon::Home, true, lang::bi("主文件夹 — 右键常用位置", "Home — right-click for locations").into()),
+        (Icon::Refresh, true, lang::bi("刷新当前文件夹 (F5)", "Refresh current folder (F5)").into()),
+    ];
+    for (i, (icon, enabled, tip)) in nav_items.into_iter().enumerate() {
+        let rect = Rect::from_min_size(egui::pos2(nav_x, nav_top), Vec2::new(nav_w, nav_h));
+        nav_x += nav_w + 2.0;
+        let resp = ui.interact(rect, ui.id().with(("nav", index, i)), Sense::click());
+        let down = enabled && resp.is_pointer_button_down_on();
+        // Each button has its own plate and frame, like the big Explorer /
+        // Directory Opus buttons, instead of sharing one cramped grey strip.
+        if enabled && (resp.hovered() || down) {
+            painter.rect_filled(rect, cr(4), if down { ACCENT() } else { HOVER() });
+        }
+        painter.rect_stroke(
+            rect,
+            cr(4),
+            Stroke::new(1.0_f32, crate::theme::current().border),
+            egui::StrokeKind::Outside,
+        );
+        // A greyed arrow still has to be seen as a button that is there and
+        // not available yet, so it keeps the picture's mid grey rather than
+        // fading into the background.
+        let ink = if !enabled {
+            crate::theme::current().text_muted
+        } else if down {
+            Color32::WHITE
+        } else {
+            TEXT()
+        };
+        let glyph = Rect::from_center_size(rect.center(), Vec2::splat(18.0));
+        icons::paint(&painter, icon, glyph, ink);
+        let resp = if enabled { resp.on_hover_text(tip) } else { resp };
+        if enabled && i < 2 {
+            let back = i == 0;
+            resp.context_menu(|ui| {
+                ui.set_min_width(240.0);
+                ui.label(
+                    egui::RichText::new(lang::bi("最近访问的位置", "Recent locations")).strong(),
+                );
+                ui.separator();
+                let slots: Vec<usize> = if back {
+                    (0..hist).rev().collect()
+                } else {
+                    (hist + 1..history.len()).collect()
+                };
+                for slot in slots {
+                    let label = pretty_path(&history[slot]);
+                    if ui.button(label).clicked() {
+                        actions.push(Action::GoHistory(index, slot));
+                        ui.close_menu();
+                    }
+                }
+            });
+        }
+        if enabled && i == 3 {
+            resp.context_menu(|ui| {
+                ui.set_min_width(190.0);
+                ui.label(egui::RichText::new(lang::bi("常用位置", "Locations")).strong());
+                ui.separator();
+                for (label, path) in [
+                    (lang::bi("主目录", "Home").to_string(), model::home_dir()),
+                    (lang::bi("桌面", "Desktop").to_string(), model::known_folder("desktop")),
+                    (lang::bi("文档", "Documents").to_string(), model::known_folder("documents")),
+                    (lang::bi("下载", "Downloads").to_string(), model::known_folder("downloads")),
+                    (lang::t(lang::Key::ThisComputer).to_string(), PathBuf::from(model::THIS_PC)),
+                ] {
+                    if ui.button(label).clicked() {
+                        actions.push(Action::Navigate(index, path));
+                        ui.close_menu();
+                    }
+                }
+            });
+        }
+        if enabled && resp.clicked() {
+            actions.push(match i {
+                0 => Action::Back(index),
+                1 => Action::Forward(index),
+                2 => Action::Up(index),
+                3 => Action::Navigate(index, model::home_dir()),
+                _ => Action::Refresh(index),
+            });
+        }
+    }
+    // Directory Opus-style location field: drive menu, current-path crumbs,
+    // folder drop-down and inline path editing. It always reflects `tab.path`.
+    let fx1 = row.right() - 4.0;
+    let filter_w = if w < 560.0 { 84.0 } else { 116.0 };
+    let fx0 = fx1 - filter_w;
+    let path_rect = Rect::from_min_max(
+        egui::pos2(nav_x + 5.0, nav_top),
+        egui::pos2(fx0 - 7.0, row.bottom() - 3.0),
+    );
+    if path_rect.width() > 100.0 {
+        path_field(ui, pane, actions, index, path_rect);
+    }
+
+    // Quick filter box.
+    let tab = pane.tab_mut();
+    let before = tab.filter.clone();
+    let hint = if before.is_empty() {
+        lang::t(lang::Key::FilterHint)
+    } else {
+        ""
+    };
+    let text_color = if before.is_empty() { TEXT_DIM() } else { TEXT() };
+    ui.scope(|ui| {
+        ui.visuals_mut().extreme_bg_color = crate::theme::current().list_bg;
+        ui.visuals_mut().widgets.inactive.bg_stroke = Stroke::new(1.0_f32, crate::theme::current().field_border);
+        ui.visuals_mut().widgets.hovered.bg_stroke = Stroke::new(1.0_f32, crate::theme::current().field_border_hover);
+        ui.visuals_mut().widgets.active.bg_stroke = Stroke::new(1.0_f32, ACCENT());
+        ui.put(
+            Rect::from_min_max(egui::pos2(fx0, row.top() + 3.0), egui::pos2(fx1, row.bottom() - 3.0)),
+            egui::TextEdit::singleline(&mut tab.filter)
+                .id(egui::Id::new(("filter", index)))
+                .hint_text(hint)
+                .text_color(text_color)
+                .font(FontId::proportional(12.0))
+                .margin(egui::Margin::symmetric(5, 3)),
+        );
+    });
+    if tab.filter != before {
+        actions.push(Action::SetFilter(index, tab.filter.clone()));
+    }
+}
+
+/// The child folders shown by a breadcrumb's little drop-down arrow. This is
+/// the Directory Opus detail: every path segment is both a button to navigate
+/// and a menu of the directories directly beneath it.
+fn folder_children(path: &Path) -> Vec<(String, PathBuf)> {
+    if model::is_this_pc(path) {
+        let zh = lang::cur() == lang::Lang::Zh;
+        return crate::drives::drives()
+            .into_iter()
+            .map(|d| {
+                let label = if zh {
+                    format!("本地磁盘 ({})", d.short())
+                } else {
+                    format!("Local Disk ({})", d.short())
+                };
+                (label, d.root)
+            })
+            .collect();
+    }
+    let mut out = Vec::new();
+    if let Ok(rd) = std::fs::read_dir(path) {
+        for entry in rd.flatten() {
+            if entry.file_type().map(|t| t.is_dir()).unwrap_or(false) {
+                out.push((
+                    entry.file_name().to_string_lossy().into_owned(),
+                    entry.path(),
+                ));
+            }
+        }
+    }
+    out.sort_by(|a, b| model::natural_cmp(&a.0, &b.0));
+    out.truncate(100);
+    out
+}
+
+fn path_field(
+    ui: &mut egui::Ui,
+    pane: &mut Pane,
+    actions: &mut Vec<Action>,
+    index: usize,
+    rect: Rect,
+) {
+    let painter = ui.painter().clone();
+    painter.rect_filled(rect, cr(3), crate::theme::current().list_bg);
+    // Directory Opus frames its location field in blue; other themes keep
+    // their usual neutral border.
+    let frame_ink = if crate::theme::is_opus() {
+        ACCENT()
+    } else {
+        crate::theme::current().search_border
+    };
+    painter.rect_stroke(rect, cr(3), Stroke::new(1.0_f32, frame_ink), egui::StrokeKind::Outside);
+
+    let mut navigate: Option<PathBuf> = None;
+    let mut begin_edit = false;
+    let tab = pane.tab_mut();
+    if !tab.path_editing {
+        tab.path_text = pretty_path(&tab.path);
+    }
+    if tab.path_editing {
+        let edit_rect = rect.shrink2(Vec2::new(4.0, 2.0));
+        let resp = ui.put(
+            edit_rect,
+            egui::TextEdit::singleline(&mut tab.path_text)
+                .id(egui::Id::new(("inline_path", index)))
+                .font(FontId::proportional(12.5))
+                .margin(egui::Margin::symmetric(4, 3)),
+        );
+        if tab.path_focus {
+            resp.request_focus();
+            tab.path_focus = false;
+        }
+        if resp.lost_focus() {
+            if ui.input(|i| i.key_pressed(egui::Key::Enter)) {
+                let target = PathBuf::from(tab.path_text.trim().trim_matches('"'));
+                if !target.as_os_str().is_empty() {
+                    navigate = Some(target);
+                }
+            }
+            tab.path_editing = false;
+            tab.path_text = pretty_path(&tab.path);
+        }
+    } else {
+        // Split the field into a fixed-width right-hand control area and a
+        // breadcrumb area. Every crumb is now a split control: the name
+        // navigates, the small arrow lists that folder's child directories,
+        // exactly like the Directory Opus location field.
+        let inner = rect.shrink2(Vec2::new(3.0, 1.0));
+        let right_w = 54.0_f32.min(inner.width() * 0.3).max(36.0);
+        let right_rect = Rect::from_min_size(
+            egui::pos2(inner.right() - right_w, inner.top()),
+            Vec2::new(right_w, inner.height()),
+        );
+        let crumb_rect = Rect::from_min_max(
+            inner.min,
+            egui::pos2((right_rect.left() - 3.0).max(inner.left() + 20.0), inner.max.y),
+        );
+        let current = tab.path.clone();
+        let this_pc = model::is_this_pc(&current);
+        let drive_label = if this_pc {
+            lang::bi("此电脑", "PC").to_string()
+        } else {
+            crate::drives::drive_of(&current)
+                .map(|c| format!("{c}:"))
+                .unwrap_or_else(|| "…".into())
+        };
+        let drive_root = if this_pc {
+            PathBuf::from(model::THIS_PC)
+        } else {
+            current
+                .ancestors()
+                .last()
+                .unwrap_or(current.as_path())
+                .to_path_buf()
+        };
+        let mut crumbs: Vec<(String, PathBuf)> = Vec::new();
+        if this_pc {
+            crumbs.push((lang::bi("此电脑", "This PC").into(), current.clone()));
+        } else {
+            for ancestor in current.ancestors().collect::<Vec<_>>().into_iter().rev().skip(1) {
+                let label = ancestor
+                    .file_name()
+                    .map(|n| n.to_string_lossy().into_owned())
+                    .unwrap_or_else(|| pretty_path(ancestor));
+                crumbs.push((label, ancestor.to_path_buf()));
+            }
+        }
+        let all_crumbs = crumbs.clone();
+        let crumb_budget = (crumb_rect.width() - 84.0).max(70.0);
+        let mut shown_crumbs: Vec<(String, PathBuf)> = Vec::new();
+        let mut used_width = 0.0_f32;
+        let mut omitted = false;
+        for (label, path) in crumbs.iter().rev() {
+            let text_w = ui.fonts(|f| {
+                f.layout_no_wrap(label.clone(), FontId::proportional(12.0), TEXT())
+                    .size()
+                    .x
+            });
+            let width = text_w + 30.0;
+            if used_width + width > crumb_budget && !shown_crumbs.is_empty() {
+                omitted = true;
+                break;
+            }
+            used_width += width;
+            shown_crumbs.push((label.clone(), path.clone()));
+        }
+        shown_crumbs.reverse();
+        let last = shown_crumbs.len().saturating_sub(1);
+
+        ui.scope_builder(
+            egui::UiBuilder::new()
+                .max_rect(crumb_rect)
+                .layout(egui::Layout::left_to_right(egui::Align::Center)),
+            |ui| {
+                ui.spacing_mut().item_spacing = Vec2::new(1.0, 0.0);
+                ui.spacing_mut().button_padding = Vec2::new(4.0, 2.0);
+                ui.visuals_mut().widgets.inactive.bg_fill = Color32::TRANSPARENT;
+                ui.visuals_mut().widgets.inactive.weak_bg_fill = Color32::TRANSPARENT;
+                ui.visuals_mut().widgets.hovered.bg_fill = HOVER();
+                ui.visuals_mut().widgets.hovered.weak_bg_fill = HOVER();
+                ui.visuals_mut().widgets.active.bg_fill = HOVER();
+                ui.visuals_mut().widgets.active.weak_bg_fill = HOVER();
+
+                // The little folder/drive square at the start of the field.
+                let (drive_icon_rect, drive_icon_resp) =
+                    ui.allocate_exact_size(Vec2::new(21.0, 24.0), Sense::click());
+                let hot_drive = drive_icon_resp.hovered() || drive_icon_resp.is_pointer_button_down_on();
+                if hot_drive {
+                    ui.painter().rect_filled(drive_icon_rect, cr(2), HOVER());
+                }
+                icons::paint(ui.painter(), Icon::Drive, drive_icon_rect.shrink2(Vec2::new(2.0, 4.0)), ACCENT());
+                if drive_icon_resp
+                    .on_hover_text(lang::bi("转到驱动器根目录", "Go to drive root"))
+                    .clicked()
+                {
+                    navigate = Some(drive_root.clone());
+                }
+
+                let drive_resp = ui.add(
+                    egui::Button::new(
+                        egui::RichText::new(drive_label.clone())
+                            .size(12.5)
+                            .color(ACCENT())
+                            .strong(),
+                    )
+                    .fill(Color32::TRANSPARENT)
+                    .stroke(Stroke::NONE)
+                    .min_size(Vec2::new(0.0, 24.0)),
+                );
+                if drive_resp
+                    .on_hover_text(lang::bi("转到驱动器根目录", "Go to drive root"))
+                    .clicked()
+                {
+                    navigate = Some(drive_root.clone());
+                }
+                let drive_menu_id = ui.make_persistent_id(("drive_crumb", index));
+                let drive_arrow = ui
+                    .small_button("›")
+                    .on_hover_text(lang::bi("常用位置与磁盘", "Locations and drives"));
+                if drive_arrow.clicked() {
+                    ui.memory_mut(|m| m.toggle_popup(drive_menu_id));
+                }
+                egui::popup::popup_below_widget(
+                    ui,
+                    drive_menu_id,
+                    &drive_arrow,
+                    egui::popup::PopupCloseBehavior::CloseOnClickOutside,
+                    |ui| {
+                        ui.set_min_width(220.0);
+                        for (label, path) in [
+                            (lang::bi("桌面", "Desktop").to_string(), model::known_folder("desktop")),
+                            (lang::t(lang::Key::ThisComputer).to_string(), PathBuf::from(model::THIS_PC)),
+                        ] {
+                            if ui.button(label).clicked() {
+                                navigate = Some(path);
+                                ui.memory_mut(|m| m.close_popup());
+                            }
+                        }
+                        ui.separator();
+                        for drive in crate::drives::drives() {
+                            if ui.button(drive.detail()).clicked() {
+                                navigate = Some(drive.root);
+                                ui.memory_mut(|m| m.close_popup());
+                            }
+                        }
+                    },
+                );
+
+                if omitted {
+                    ui.menu_button("…", |ui| {
+                        for (label, path) in &all_crumbs {
+                            if ui.button(label.as_str()).clicked() {
+                                navigate = Some(path.clone());
+                                ui.close_menu();
+                            }
+                        }
+                    });
+                }
+
+                for (i, (label, path)) in shown_crumbs.into_iter().enumerate() {
+                    let is_last = i == last;
+                    let txt = if is_last {
+                        egui::RichText::new(label.clone()).size(12.5).strong().color(TEXT())
+                    } else {
+                        egui::RichText::new(label.clone()).size(12.0).color(TEXT())
+                    };
+                    let crumb_resp = ui
+                        .add(
+                            egui::Button::new(txt)
+                                .fill(Color32::TRANSPARENT)
+                                .stroke(Stroke::NONE)
+                                .min_size(Vec2::new(0.0, 24.0)),
+                        )
+                        .on_hover_text(format!("{}：{}", lang::bi("文件夹", "Folder"), label));
+                    if crumb_resp.clicked() {
+                        navigate = Some(path.clone());
+                    }
+                    let menu_id = ui.make_persistent_id(("crumb_children", index, i));
+                    let arrow_resp = ui
+                        .small_button(if is_last { "▾" } else { "›" })
+                        .on_hover_text(lang::bi("打开下级目录列表", "Open child folders"));
+                    if arrow_resp.clicked() {
+                        ui.memory_mut(|m| m.toggle_popup(menu_id));
+                    }
+                    let menu_path = path.clone();
+                    egui::popup::popup_below_widget(
+                        ui,
+                        menu_id,
+                        &arrow_resp,
+                        egui::popup::PopupCloseBehavior::CloseOnClickOutside,
+                        |ui| {
+                            ui.set_min_width(220.0);
+                            ui.label(egui::RichText::new(label.as_str()).strong());
+                            ui.separator();
+                            let children = folder_children(&menu_path);
+                            if children.is_empty() {
+                                ui.label(
+                                    egui::RichText::new(lang::bi("没有子文件夹", "No subfolders"))
+                                        .color(TEXT_DIM()),
+                                );
+                            }
+                            for (name, child) in children {
+                                if ui.button(name).clicked() {
+                                    navigate = Some(child);
+                                    ui.memory_mut(|m| m.close_popup());
+                                }
+                            }
+                        },
+                    );
+                }
+            },
+        );
+
+        ui.scope_builder(
+            egui::UiBuilder::new()
+                .max_rect(right_rect)
+                .layout(egui::Layout::right_to_left(egui::Align::Center)),
+            |ui| {
+                ui.spacing_mut().item_spacing = Vec2::new(2.0, 0.0);
+                if ui
+                    .small_button("✎")
+                    .on_hover_text(lang::t(lang::Key::TypePath))
+                    .clicked()
+                {
+                    begin_edit = true;
+                }
+                let current_id = ui.make_persistent_id(("current_children", index));
+                let current_arrow = ui.small_button("▾");
+                if current_arrow.clicked() {
+                    ui.memory_mut(|m| m.toggle_popup(current_id));
+                }
+                let current_for_menu = current.clone();
+                egui::popup::popup_below_widget(
+                    ui,
+                    current_id,
+                    &current_arrow,
+                    egui::popup::PopupCloseBehavior::CloseOnClickOutside,
+                    |ui| {
+                        ui.set_min_width(220.0);
+                        if ui.button(lang::bi("输入路径…", "Type path…")).clicked() {
+                            begin_edit = true;
+                            ui.memory_mut(|m| m.close_popup());
+                        }
+                        ui.separator();
+                        let children = folder_children(&current_for_menu);
+                        if children.is_empty() {
+                            ui.label(
+                                egui::RichText::new(lang::bi("没有子文件夹", "No subfolders"))
+                                    .color(TEXT_DIM()),
+                            );
+                        }
+                        for (name, child) in children {
+                            if ui.button(name).clicked() {
+                                navigate = Some(child);
+                                ui.memory_mut(|m| m.close_popup());
+                            }
+                        }
+                    },
+                );
+            },
+        );
+    }
+    if begin_edit {
+        let tab = pane.tab_mut();
+        tab.path_editing = true;
+        tab.path_focus = true;
+        tab.path_text = pretty_path(&tab.path);
+    }
+    if let Some(path) = navigate {
+        actions.push(Action::Navigate(index, path));
+    }
+}
+
+/// The small `C:` button beside a pane's Refresh button. Clicking it lists
+/// every drive with its free space, and picking one sends this pane there.
+fn drive_picker(
+    ui: &mut egui::Ui,
+    pane: &Pane,
+    actions: &mut Vec<Action>,
+    index: usize,
+    rect: Rect,
+) {
+    let here = pane.tab().path.clone();
+    let current = crate::drives::drive_of(&here);
+    let label = match current {
+        Some(letter) => format!("{letter}:"),
+        None => match here.components().next() {
+            Some(_) => here
+                .ancestors()
+                .last()
+                .map(|p| p.to_path_buf())
+                .unwrap_or(here.clone())
+                .file_name()
+                .map(|n| n.to_string_lossy().to_string())
+                .unwrap_or_else(|| pretty_path(&here)),
+            None => pretty_path(&here),
+        },
+    };
+    let mut picked: Option<PathBuf> = None;
+    ui.scope_builder(
+        egui::UiBuilder::new()
+            .max_rect(rect)
+            .layout(egui::Layout::left_to_right(egui::Align::Center)),
+        |ui| {
+            ui.visuals_mut().widgets.inactive.weak_bg_fill = crate::theme::current().list_bg;
+            ui.visuals_mut().widgets.inactive.bg_stroke =
+                Stroke::new(1.0_f32, crate::theme::current().field_border);
+            ui.visuals_mut().widgets.hovered.weak_bg_fill = HOVER();
+            ui.visuals_mut().widgets.hovered.bg_stroke = Stroke::new(1.0_f32, ACCENT());
+            egui::ComboBox::from_id_salt(("drive", index))
+                .selected_text(label)
+                .width(rect.width())
+                .show_ui(ui, |ui| {
+                    for drive in crate::drives::drives() {
+                        let chosen = current == Some(drive.letter);
+                        let row = ui.horizontal(|ui| {
+                            let (dot, _) =
+                                ui.allocate_exact_size(Vec2::splat(8.0), Sense::hover());
+                            ui.painter()
+                                .circle_filled(dot.center(), 3.5, drive_colour(drive.kind));
+                            ui.selectable_label(chosen, drive.detail())
+                        });
+                        if row.inner.clicked() {
+                            picked = Some(drive.root.clone());
+                            ui.close_menu();
+                        }
+                    }
+                    ui.separator();
+                    if ui.button(lang::t(lang::Key::ThisComputer)).clicked() {
+                        picked = Some(PathBuf::from("\\"));
+                        ui.close_menu();
+                    }
+                });
+        },
+    );
+    if let Some(path) = picked {
+        actions.push(Action::Navigate(index, path));
+    }
+}
+
+/// A small colour per kind of drive, so the list can be read at a glance.
+fn drive_colour(kind: crate::drives::DriveKind) -> Color32 {
+    use crate::drives::DriveKind;
+    match kind {
+        DriveKind::Fixed => Color32::from_rgb(0x30, 0x70, 0xB0),
+        DriveKind::Removable => Color32::from_rgb(0x3C, 0x9E, 0x5A),
+        DriveKind::Network => Color32::from_rgb(0x00, 0x8C, 0x9C),
+        DriveKind::CdRom => Color32::from_rgb(0xC8, 0x8A, 0x2E),
+        DriveKind::Ram => Color32::from_rgb(0x8B, 0x5C, 0xC4),
+        DriveKind::Other => Color32::from_rgb(0x80, 0x80, 0x80),
+    }
+}
+
+// ------------------------------------------------------------- status strip
+
+fn status_bar(ui: &mut egui::Ui, tab: &Tab, w: f32, active: bool) {
+    let h = 22.0;
+    let (rect, _) = ui.allocate_exact_size(Vec2::new(w, h), Sense::hover());
+    let painter = ui.painter().clone();
+    painter.rect_filled(rect, cr(0), crate::theme::current().status_bg);
+    painter.line_segment(
+        [rect.left_top(), rect.right_top()],
+        Stroke::new(1.0_f32, BORDER()),
+    );
+    let (folders, files, bytes) = tab.counts();
+    let filtering = !tab.filter.trim().is_empty();
+    let left = if filtering {
+        format!(
+            "{}  •  {}",
+            lang::shown_of(tab.row_count(), tab.entries.len()),
+            lang::folders_files(folders, files)
+        )
+    } else {
+        lang::folders_files(folders, files)
+    };
+    let (sf, sfi, sbytes) = tab.selection_size();
+    let right = if sf + sfi > 0 {
+        format!("{} ({})", lang::selected(sf + sfi), format_size_auto(sbytes))
+    } else {
+        format_size_auto(bytes)
+    };
+    if active {
+        painter.circle_filled(
+            egui::pos2(rect.left() + 6.0, rect.center().y),
+            2.5,
+            ACCENT(),
+        );
+    }
+    painter.text(
+        egui::pos2(rect.left() + (if active { 15.0 } else { 7.0 }), rect.center().y),
+        Align2::LEFT_CENTER,
+        left,
+        FontId::proportional(11.8),
+        if active { TEXT_DIM() } else { crate::theme::current().text_muted },
+    );
+    painter.text(
+        egui::pos2(rect.right() - 7.0, rect.center().y),
+        Align2::RIGHT_CENTER,
+        right,
+        FontId::proportional(11.8),
+        TEXT_DIM(),
+    );
+}
+
+// --------------------------------------------------------------- mouse menu
+
+fn row_menu(
+    ui: &mut egui::Ui,
+    actions: &mut Vec<Action>,
+    index: usize,
+    path: &Path,
+    is_dir: bool,
+    multi: bool,
+    sorted_by: SortKey,
+) {
+    if ui
+        .button(if is_dir {
+            lang::t(lang::Key::Open)
+        } else {
+            lang::t(lang::Key::OpenFile)
+        })
+        .clicked()
+    {
+        actions.push(Action::Open(index, path.to_path_buf()));
+        menu_close(ui);
+    }
+    if is_dir && ui.button(lang::t(lang::Key::OpenInNewTab)).clicked() {
+        actions.push(Action::OpenNewTab(index, path.to_path_buf()));
+        menu_close(ui);
+    }
+    // Archives get their own block of unpack commands, the way a classic
+    // file manager does: unpack here, unpack into a folder of its own, or
+    // hand the job to an outside program.
+    if !is_dir {
+        if let Some(kind) = crate::ops::archive_kind(path) {
+            ui.separator();
+            // An empty list means "use the current selection", which is what
+            // a multi-selection needs; a single right-clicked file is taken
+            // as it is.
+            let wanted: Vec<PathBuf> = if multi {
+                Vec::new()
+            } else {
+                vec![path.to_path_buf()]
+            };
+            let here_label = if multi {
+                lang::bi("解压选中的压缩包到当前文件夹", "Extract the selected archives here")
+                    .to_string()
+            } else {
+                format!(
+                    "{} ({})",
+                    lang::bi("解压到当前文件夹", "Extract here"),
+                    kind.label()
+                )
+            };
+            if ui.button(here_label).clicked() {
+                actions.push(Action::ExtractArchives(
+                    wanted.clone(),
+                    crate::ops::ExtractMode::Here,
+                ));
+                menu_close(ui);
+            }
+            let folder_label = if multi {
+                lang::bi(
+                    "解压到各自的同名文件夹",
+                    "Extract each into its own folder",
+                )
+                .to_string()
+            } else {
+                format!(
+                    "{} {}",
+                    lang::bi("解压到", "Extract to"),
+                    crate::ops::archive_folder_name(path)
+                )
+            };
+            if ui.button(folder_label).clicked() {
+                actions.push(Action::ExtractArchives(
+                    wanted.clone(),
+                    crate::ops::ExtractMode::Folder,
+                ));
+                menu_close(ui);
+            }
+            if ui
+                .button(lang::bi(
+                    "使用外部解压程序",
+                    "Extract with an external program",
+                ))
+                .clicked()
+            {
+                actions.push(Action::ExtractArchivesExternal(wanted));
+                menu_close(ui);
+            }
+        }
+    }
+    // Sorting is here as well, so it can be reached in every view - the list
+    // of files, the tiles and the thumbnails have no column headings to
+    // click.
+    ui.menu_button(format!("{}  >", lang::bi("排序方式", "Sort by")), |ui| {
+        for key in [
+            SortKey::Name,
+            SortKey::Size,
+            SortKey::Type,
+            SortKey::Modified,
+        ] {
+            if marked_item(ui, sorted_by == key, lang::sort(key)).clicked() {
+                actions.push(Action::SetSort(index, key));
+                menu_close(ui);
+            }
+        }
+    });
+    ui.separator();
+    if ui.button(lang::t(lang::Key::Copy)).clicked() {
+        actions.push(Action::Copy);
+        menu_close(ui);
+    }
+    if ui.button(lang::t(lang::Key::Cut)).clicked() {
+        actions.push(Action::Cut);
+        menu_close(ui);
+    }
+    // Pasting goes into the folder the file sits in, so the entry is only
+    // there when the clipboard really holds files.
+    if crate::clipboard::has_files()
+        && ui
+            .button(format!("{}    Ctrl+V", lang::t(lang::Key::Paste)))
+            .clicked()
+    {
+        actions.push(Action::Paste);
+        menu_close(ui);
+    }
+    if ui
+        .button(format!("{}    F5", lang::t(lang::Key::CopyToOther)))
+        .clicked()
+    {
+        actions.push(Action::CopyToOther(false));
+        menu_close(ui);
+    }
+    if ui
+        .button(format!("{}    F6", lang::t(lang::Key::MoveToOther)))
+        .clicked()
+    {
+        actions.push(Action::CopyToOther(true));
+        menu_close(ui);
+    }
+    ui.separator();
+    if ui
+        .button(format!("{}    F2", lang::t(lang::Key::Rename)))
+        .clicked()
+    {
+        // Renaming happens in the list itself when there is one name to type;
+        // the small window stays for a group or for the grid views.
+        actions.push(Action::StartRename(index, path.to_path_buf()));
+        menu_close(ui);
+    }
+    if ui
+        .button(format!("{}    Del", lang::t(lang::Key::Delete)))
+        .clicked()
+    {
+        actions.push(Action::DeleteDialog(Vec::new()));
+        menu_close(ui);
+    }
+    if !multi && ui.button(lang::t(lang::Key::CopyFullPath)).clicked() {
+        actions.push(Action::CopyPath(vec![path.to_path_buf()]));
+        menu_close(ui);
+    }
+    ui.separator();
+    // Packing is the other half of unpacking: a zip of the selection,
+    // named after it.
+    if ui
+        .button(lang::bi("压缩为 ZIP…", "Compress to ZIP..."))
+        .clicked()
+    {
+        actions.push(Action::Compress(Vec::new()));
+        menu_close(ui);
+    }
+    if ui
+        .button(lang::bi(
+            "在此处打开命令行",
+            "Open a command line here",
+        ))
+        .clicked()
+    {
+        actions.push(Action::CommandLineHere(path.to_path_buf()));
+        menu_close(ui);
+    }
+    ui.separator();
+    if ui.button(lang::t(lang::Key::ShowInFileManager)).clicked() {
+        actions.push(Action::ShellOpen(path.to_path_buf()));
+        menu_close(ui);
+    }
+}
+
+// ------------------------------------------------------------------ details
+
+/// The widths and the x of each column boundary, from the stored widths.
+fn header_cols(width: f32, cols: &crate::columns::ColWidths) -> (f32, f32, f32, f32, f32, f32) {
+    let l = cols.layout(width);
+    let (name_w, size_w, kind_w) = (l[0], l[1], l[2]);
+    let x_size = name_w;
+    let x_type = x_size + size_w;
+    let x_mod = x_type + kind_w;
+    (name_w, x_size, x_type, x_mod, size_w, kind_w)
+}
+
+#[derive(Clone, Default)]
+struct MarqueeState {
+    press: Option<egui::Pos2>,
+    drag_start: Option<egui::Pos2>,
+    additive: bool,
+    blank: bool,
+    base: Vec<PathBuf>,
+}
+
+/// 鼠标左键拖框多选：按住左键移动超过 4px 后开始框选，Ctrl 按住时在原有选择上追加。
+/// 在空白处单击则清空选择。状态保存在 egui 临时数据里，不进入 Tab。
+fn marquee_select(
+    ui: &egui::Ui,
+    tab: &mut Tab,
+    actions: &mut Vec<Action>,
+    index: usize,
+    area: Rect,
+    items: &[(usize, Rect)],
+) {
+    let id = egui::Id::new(("marquee", index));
+    let mut state = ui
+        .ctx()
+        .data(|d| d.get_temp::<MarqueeState>(id))
+        .unwrap_or_default();
+    // 正在改名时，拖拽属于文本选择，不进入框选。
+    if tab.renaming.is_some() {
+        ui.ctx().data_mut(|d| d.insert_temp(id, MarqueeState::default()));
+        return;
+    }
+    let (pointer, down, pressed, released, mods) = ui.input(|i| {
+        (
+            i.pointer.interact_pos(),
+            i.pointer.primary_down(),
+            i.pointer.primary_pressed(),
+            i.pointer.primary_released(),
+            i.modifiers,
+        )
+    });
+    // 右侧留出滚动条，避免拖动滚动条时误触框选。
+    let usable = Rect::from_min_max(
+        area.min,
+        egui::pos2((area.right() - 14.0).max(area.left()), area.bottom()),
+    );
+    if pressed {
+        if let Some(pos) = pointer {
+            let over_popup = ui
+                .ctx()
+                .layer_id_at(pos)
+                .map(|layer| {
+                    !matches!(layer.order, egui::Order::Background | egui::Order::Tooltip)
+                })
+                .unwrap_or(false);
+            if usable.contains(pos) && !over_popup {
+                state = MarqueeState {
+                    press: Some(pos),
+                    additive: mods.ctrl || mods.command,
+                    blank: !items.iter().any(|(_, r)| r.contains(pos)),
+                    ..Default::default()
+                };
+            } else {
+                state = MarqueeState::default();
+            }
+        }
+    }
+    if down {
+        if let (Some(press), Some(pos)) = (state.press, pointer) {
+            if state.drag_start.is_none() && (pos - press).length() > 4.0 {
+                state.drag_start = Some(press);
+                state.base = if state.additive {
+                    tab.selected.iter().cloned().collect()
+                } else {
+                    Vec::new()
+                };
+            }
+            if let Some(start) = state.drag_start {
+                let rect = Rect::from_two_pos(start, pos);
+                let painter = ui.painter();
+                painter.rect_filled(
+                    rect,
+                    cr(1),
+                    crate::theme::current().guide_strong,
+                );
+                painter.rect_stroke(
+                    rect,
+                    cr(1),
+                    Stroke::new(1.0_f32, ACCENT()),
+                    egui::StrokeKind::Inside,
+                );
+                let mut selected: HashSet<PathBuf> = state.base.iter().cloned().collect();
+                for (vi, r) in items {
+                    if rect.intersects(*r) {
+                        if let Some(e) = tab.row_at(*vi) {
+                            selected.insert(e.entry.path.clone());
+                            tab.cursor = *vi;
+                        }
+                    }
+                }
+                tab.selected = selected;
+                ui.ctx().request_repaint();
+            }
+        }
+    } else {
+        // 框选清空仅在本窗格确实被按下时触发，且不再二次推送 Focus，
+        // 活动窗格交给 `sync_active_from_pointer` + 行点击 `Focus` 决定，
+        // 避免“点左窗格又被另一窗格的 Focus 翻回”。
+        if released
+            && state.press.is_some()
+            && state.drag_start.is_none()
+            && state.blank
+            && !state.additive
+        {
+            tab.selected.clear();
+        }
+        state = MarqueeState::default();
+    }
+    ui.ctx().data_mut(|d| d.insert_temp(id, state));
+}
+
+fn details_body(
+    ui: &mut egui::Ui,
+    ctx: &egui::Context,
+    tab: &mut Tab,
+    sizes: &HashMap<PathBuf, u64>,
+    actions: &mut Vec<Action>,
+    active: bool,
+    index: usize,
+    compact: bool,
+    _tree_open: &std::collections::HashSet<PathBuf>,
+) {
+    let width = ui.available_width();
+    let (mut name_w, x_size, x_type, x_mod, size_w, _type_w) = header_cols(width, &tab.cols);
+    if compact {
+        // 列表视图只有“图标 + 名称”，不再显示大小/类型/时间列。
+        name_w = width;
+    }
+    let font_head = FontId::proportional(12.2);
+    let font_row = FontId::proportional(13.2);
+    let font_small = FontId::proportional(12.2);
+    let painter = ui.painter().clone();
+
+    if !compact {
+    let (hrect, _) = ui.allocate_exact_size(Vec2::new(width, 25.0), Sense::hover());
+    painter.rect_filled(hrect, cr(0), HEADER_BG());
+    painter.line_segment(
+        [hrect.left_bottom(), hrect.right_bottom()],
+        Stroke::new(1.0_f32, BORDER()),
+    );
+    // Each heading stops 4 px short of the divider beside it, so dragging a
+    // divider never doubles as a click on the heading.
+    let cols = [
+        (SortKey::Name, 0.0, x_size - 4.0, false),
+        (SortKey::Size, x_size + 4.0, x_size + size_w - 4.0, true),
+        (SortKey::Type, x_type + 4.0, x_mod - 4.0, false),
+        (SortKey::Modified, x_mod + 4.0, width, false),
+    ];
+    for (key, x0, x1, right) in cols {
+        let r = Rect::from_min_max(
+            egui::pos2(hrect.left() + x0, hrect.top()),
+            egui::pos2(hrect.left() + x1, hrect.bottom()),
+        );
+        let resp = ui.interact(r, ui.id().with(("hdr", index, key.label())), Sense::click());
+        if resp.hovered() {
+            painter.rect_filled(r, cr(0), crate::theme::current().header_alt);
+        }
+        let (align, tx) = if right {
+            (Align2::RIGHT_CENTER, r.right() - 8.0)
+        } else {
+            (Align2::LEFT_CENTER, r.left() + 8.0)
+        };
+        painter.text(
+            egui::pos2(tx, r.center().y),
+            align,
+            lang::sort(key),
+            font_head.clone(),
+            TEXT_DIM(),
+        );
+        if tab.sort == key {
+            let tw = painter
+                .layout_no_wrap(
+                    lang::sort(key).to_string(),
+                    font_head.clone(),
+                    TEXT_DIM(),
+                )
+                .size()
+                .x;
+            let ax = if right {
+                r.right() - 8.0 - tw - 8.0
+            } else {
+                r.left() + 8.0 + tw + 6.0
+            };
+            icons::paint(
+                &painter,
+                if tab.reverse { Icon::Desc } else { Icon::Asc },
+                Rect::from_center_size(egui::pos2(ax + 3.0, r.center().y), Vec2::new(9.0, 9.0)),
+                ACCENT(),
+            );
+        }
+        if resp.clicked() {
+            // The original swaps one size column for the next when the Size
+            // heading is clicked, so a second click on the sorted column steps
+            // the number format instead of only flipping the direction.
+            if key == SortKey::Size && tab.sort == SortKey::Size {
+                tab.size_fmt = (tab.size_fmt + 1) % 3;
+            } else {
+                actions.push(Action::SetSort(index, key));
+            }
+        }
+        // Directory Opus also offers a proper right-click Sort By menu instead
+        // of making the user hunt for the right heading. Selecting the active
+        // key toggles ascending/descending (see Tab::set_sort).
+        resp.context_menu(|ui| {
+            ui.label(egui::RichText::new(lang::bi("排序方式", "Sort by")).strong());
+            ui.separator();
+            for option in [
+                SortKey::Name,
+                SortKey::Size,
+                SortKey::Type,
+                SortKey::Modified,
+            ] {
+                if marked_item(ui, tab.sort == option, lang::sort(option)).clicked() {
+                    actions.push(Action::SetSort(index, option));
+                    ui.close_menu();
+                }
+            }
+        });
+    }
+    // The dividers between the headings are grabbable. picture-4.png is that
+    // heading row: light cells with a faint rule between them, which is what
+    // FilePilot already drew - but the rule there can be dragged, and a
+    // double-click puts one column back to its starting width.
+    for (i, x) in [x_size, x_type, x_mod].iter().enumerate() {
+        let grip = Rect::from_min_max(
+            egui::pos2(hrect.left() + x - 3.0, hrect.top()),
+            egui::pos2(hrect.left() + x + 3.0, hrect.bottom()),
+        );
+        let g = ui.interact(
+            grip,
+            ui.id().with(("grip", index, i)),
+            Sense::click_and_drag(),
+        );
+        let hot = g.hovered() || g.dragged();
+        if hot {
+            ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeHorizontal);
+        }
+        // The handle stays wide enough to grab, but only a hairline is
+        // drawn: a wide band between the headings takes too much space.
+        painter.rect_filled(grip, cr(0), HEADER_BG());
+        painter.line_segment(
+            [
+                egui::pos2(hrect.left() + x, hrect.top() + 1.0),
+                egui::pos2(hrect.left() + x, hrect.bottom() - 1.0),
+            ],
+            Stroke::new(
+                1.0_f32,
+                if g.dragged() {
+                    ACCENT()
+                } else if hot {
+                    crate::theme::current().border_strong
+                } else {
+                    crate::theme::current().sep
+                },
+            ),
+        );
+        if g.dragged() {
+            let dx = ui.input(|i| i.pointer.delta().x);
+            if dx != 0.0 {
+                tab.cols.drag(i, dx, width);
+            }
+        }
+        if g.double_clicked() {
+            tab.cols.reset(i);
+        }
+    }
+    }
+
+    if let Some(err) = &tab.error {
+        painter.text(
+            egui::pos2(ui.max_rect().left() + 14.0, ui.cursor().top() + 16.0),
+            Align2::LEFT_TOP,
+            err,
+            FontId::proportional(13.0),
+            crate::theme::current().error,
+        );
+        return;
+    }
+
+    let row_h = if compact { 20.0 } else { 22.5 };
+    let n = tab.row_count();
+    let mut scroll_target = tab.scroll_to.take();
+    let body_w = ui.available_width();
+    // The list takes only as much height as it needs; the space below it
+    // belongs to the folder, and right-clicking there has to give the
+    // folder menu - the way it does in Explorer. (When the menu was only
+    // attached to the rows, a folder with files in it had no menu at all
+    // below the last row.)
+    let available_h = ui.available_height();
+    let content_h = row_h * n.max(1) as f32;
+    let list_h = content_h.min(available_h);
+    // The rubber band may start in the empty space under the last row, so
+    // it works over the whole body of the pane, not only over the rows.
+    let body_rect = ui.available_rect_before_wrap();
+    let mut row_rects: Vec<(usize, Rect)> = Vec::new();
+    egui::ScrollArea::vertical()
+        .id_salt(("details", index, compact))
+        .auto_shrink([false, false])
+        .max_height(list_h)
+        .show_rows(ui, row_h, n.max(1), |ui, range| {
+            let bg_rect = Rect::from_min_size(
+                ui.cursor().min,
+                Vec2::new(body_w, row_h * (range.end - range.start) as f32),
+            );
+            let bg = ui.interact(bg_rect, ui.id().with(("listbg", index)), Sense::click());
+            bg.context_menu(|ui| {
+                background_menu(ui, actions, index);
+            });
+            row_rects.clear();
+            for vi in range {
+                if vi >= n {
+                    // keep the row height consistent at the very end of the list
+                    ui.allocate_exact_size(Vec2::new(body_w, row_h), Sense::hover());
+                    continue;
+                }
+                let Some(row) = tab.row_at(vi).cloned() else {
+                    continue;
+                };
+                let depth = row.depth;
+                let e = &row.entry;
+                let path = e.path.clone();
+                let name = e.name.clone();
+                let is_dir = e.is_dir;
+                let is_link = e.is_link;
+                let size = e.size;
+                let ext = e.ext.clone();
+                let modified = e.modified;
+                let type_desc = if is_link {
+                    format!("{} (link)", e.type_description())
+                } else {
+                    e.type_description()
+                };
+                let selected = tab.selected.contains(&path);
+                let multi = tab.selected.len() > 1;
+                let (rect, resp) =
+                    ui.allocate_exact_size(Vec2::new(body_w, row_h), Sense::click());
+                row_rects.push((vi, rect));
+                let painter = ui.painter().clone();
+                if selected {
+                    // Matcha draws the selection as an inset, rounded pill.
+                    let r = if crate::theme::is_sage() {
+                        rect.shrink2(egui::vec2(3.0, 1.0))
+                    } else {
+                        rect
+                    };
+                    painter.rect_filled(
+                        r,
+                        cr(crate::theme::selection_radius()),
+                        if active { SEL_ACTIVE() } else { SEL_INACTIVE() },
+                    );
+                } else if resp.hovered() {
+                    painter.rect_filled(rect, cr(0), if active { HOVER() } else { crate::theme::current().hover_alt });
+                } else if vi % 2 == 1 {
+                    painter.rect_filled(rect, cr(0), ROW_ALT());
+                }
+                // Matcha selects with a pale-green bar, so its text stays dark.
+                let ink = if selected && active && !crate::theme::is_sage() {
+                    Color32::WHITE
+                } else if is_dir && crate::theme::is_opus() {
+                    // Directory Opus shows folder names in blue.
+                    ACCENT()
+                } else {
+                    TEXT()
+                };
+                let dim = if selected && active {
+                    crate::theme::current().accent_soft
+                } else {
+                    TEXT_DIM()
+                };
+                // Each nested row is indented, with a guide line so the next
+                // level reads as a child of the folder above it.
+                let indent = depth as f32 * 15.0;
+                if depth > 0 {
+                    let guide_x = rect.left() + 9.0 + (depth as f32 - 1.0) * 15.0;
+                    painter.line_segment(
+                        [
+                            egui::pos2(guide_x, rect.top()),
+                            egui::pos2(guide_x, rect.bottom()),
+                        ],
+                        Stroke::new(1.0_f32, crate::theme::current().guide),
+                    );
+                }
+                // Every row reserves the same 16 px chevron column, so file
+                // icons start at exactly the same x as folder icons. Only
+                // folders draw (and react to) the arrow; file rows keep the
+                // space empty, which is what Directory Opus does.
+                let arrow = 16.0_f32;
+                let arrow_w = arrow;
+                let mut cresp_clicked = false;
+                if is_dir {
+                    let chev = Rect::from_min_size(
+                        egui::pos2(rect.left() + 5.0 + indent, rect.center().y - arrow * 0.5),
+                        Vec2::new(arrow, arrow),
+                    );
+                    let cresp = ui.interact(chev, ui.id().with(("pchev", index, vi)), Sense::click());
+                    cresp_clicked = cresp.clicked();
+                    let is_open = tab.is_expanded(&path);
+                    if cresp.clicked() {
+                        actions.push(Action::ExpandInPane(index, path.clone()));
+                    }
+                    icons::paint(
+                        &painter,
+                        if is_open { Icon::ChevronDown } else { Icon::ChevronRight },
+                        chev.shrink(1.0),
+                        dim,
+                    );
+                }
+                let irect = Rect::from_min_size(
+                    egui::pos2(rect.left() + 5.0 + indent + arrow_w, rect.center().y - 8.0),
+                    Vec2::new(16.0, 16.0),
+                );
+                entry_icon(ctx, &painter, irect, &path, &ext, is_dir);
+                // The label starts just after the icon's right edge, whatever
+                // the icon is (folder arrow+glyph, or a file's glyph). Keeping
+                // this derived from `irect` avoids a glyph drawn over the text.
+                let text_x = irect.right() + 4.0;
+                let editing = match &tab.renaming {
+                    Some((p, _)) => *p == path,
+                    None => false,
+                };
+                if editing {
+                    // The pane draws the text field over this spot once both
+                    // list views have had their turn; the name itself is left
+                    // out so the two do not show through each other.
+                    tab.rename_rect = Some([
+                        text_x,
+                        rect.top() + 1.0,
+                        text_x + (name_w - (text_x - rect.left()) - 6.0).max(90.0),
+                        rect.bottom() - 1.0,
+                    ]);
+                } else {
+                    let name_max_w = (name_w - (text_x - rect.left()) - 6.0).max(40.0);
+                    let job = egui::text::LayoutJob::simple(
+                        name.clone(),
+                        font_row.clone(),
+                        ink,
+                        name_max_w,
+                    );
+                    let mut job = job;
+                    job.wrap.max_rows = 1;
+                    job.wrap.break_anywhere = true;
+                    let galley = painter.layout_job(job);
+                    if galley.elided {
+                        // Show the full name on the row itself. A separate
+                        // hover-only widget over the label used to sit between
+                        // the pointer and the row, which made a double click
+                        // on the name behave differently from one on the icon
+                        // in front of it.
+                        let _ = resp.clone().on_hover_text(&name);
+                    }
+                    painter.galley(
+                        egui::pos2(text_x, rect.center().y - galley.size().y * 0.5),
+                        galley,
+                        ink,
+                    );
+                }
+                if !compact {
+                    let size_text = if is_dir {
+                        match sizes.get(&path) {
+                            Some(b) => model::format_size_column(*b, tab.size_fmt),
+                            None => String::new(),
+                        }
+                    } else {
+                        model::format_size_column(size, tab.size_fmt)
+                    };
+                    painter.text(
+                        egui::pos2(rect.left() + x_size + size_w - 8.0, rect.center().y),
+                        Align2::RIGHT_CENTER,
+                        size_text,
+                        font_small.clone(),
+                        dim,
+                    );
+                    painter.text(
+                        egui::pos2(rect.left() + x_type + 8.0, rect.center().y),
+                        Align2::LEFT_CENTER,
+                        type_desc,
+                        font_small.clone(),
+                        dim,
+                    );
+                    painter.text(
+                        egui::pos2(rect.right() - 8.0, rect.center().y),
+                        Align2::RIGHT_CENTER,
+                        format_time(modified),
+                        font_small.clone(),
+                        dim,
+                    );
+                }
+                if scroll_target == Some(vi) {
+                    ui.scroll_to_rect(rect, Some(egui::Align::Center));
+                    scroll_target = None;
+                }
+                if resp.clicked() && !cresp_clicked {
+                    let mods = ui.input(|i| i.modifiers);
+                    if mods.shift {
+                        let anchor = tab.cursor.min(n.saturating_sub(1));
+                        let (lo, hi) = if anchor <= vi { (anchor, vi) } else { (vi, anchor) };
+                        tab.selected.clear();
+                        for k in lo..=hi {
+                            if let Some(e) = tab.row_at(k) {
+                                tab.selected.insert(e.entry.path.clone());
+                            }
+                        }
+                    } else if mods.command || mods.ctrl {
+                        if selected {
+                            tab.selected.remove(&path);
+                        } else {
+                            tab.selected.insert(path.clone());
+                        }
+                        tab.cursor = vi;
+                    } else {
+                        // A second, slower single click on the one file that is
+                        // already selected starts renaming it in place, the way
+                        // the original does. It is only *queued*: the app waits
+                        // past egui's double-click window, so a quick second
+                        // click opens the file instead of being swallowed by an
+                        // edit field that appeared on the first click.
+                        let slow_click =
+                            click_starts_rename(selected, tab.selected.len(), resp.double_clicked());
+                        tab.selected.clear();
+                        tab.selected.insert(path.clone());
+                        tab.cursor = vi;
+                        if slow_click {
+                            actions.push(Action::SlowClickRename(index, path.clone()));
+                        }
+                    }
+                    actions.push(Action::Focus(index));
+                }
+                if resp.double_clicked() && !cresp_clicked {
+                    actions.push(Action::Open(index, path.clone()));
+                }
+                resp.context_menu(|ui| {
+                    if !selected {
+                        actions.push(Action::Focus(index));
+                    }
+                    row_menu(ui, actions, index, &path, is_dir, multi, tab.sort);
+                });
+            }
+        });
+    marquee_select(ui, tab, actions, index, body_rect, &row_rects);
+    // The space under the last row is the folder itself. Right-clicking it
+    // gives the same menu as right-clicking an empty folder.
+    let leftover = (available_h - list_h).max(0.0);
+    if leftover > 2.0 {
+        let (_, empty) = ui.allocate_exact_size(Vec2::new(body_w, leftover), Sense::click());
+        empty.context_menu(|ui| {
+            background_menu(ui, actions, index);
+        });
+    }
+    if n == 0 && tab.error.is_none() {
+        ui.painter().text(
+            egui::pos2(ui.max_rect().left() + 14.0, ui.max_rect().top() + 14.0),
+            Align2::LEFT_TOP,
+            if tab.filter.trim().is_empty() {
+                lang::t(lang::Key::EmptyFolder)
+            } else {
+                lang::t(lang::Key::NoMatch)
+            },
+            FontId::proportional(13.0),
+            TEXT_DIM(),
+        );
+    }
+}
+
+
+/// A menu line with a mark in front of the text: a tick when it is on, a
+/// cross when it is off.
+///
+/// The mark is drawn with two strokes instead of a character, so it shows up
+/// in every font - a tick from a font that does not have one is just an
+/// empty box.
+pub fn marked_item(ui: &mut egui::Ui, on: bool, label: &str) -> egui::Response {
+    let height = ui.spacing().interact_size.y;
+    let (rect, resp) = ui.allocate_exact_size(
+        egui::vec2(ui.available_width(), height),
+        egui::Sense::click(),
+    );
+    if resp.hovered() {
+        let fill = if resp.is_pointer_button_down_on() {
+            ui.visuals().widgets.active.bg_fill
+        } else {
+            ui.visuals().widgets.hovered.bg_fill
+        };
+        ui.painter().rect_filled(rect, 0.0, fill);
+    }
+    let mark = egui::Rect::from_center_size(
+        egui::pos2(rect.left() + 13.0, rect.center().y),
+        egui::vec2(12.0, 12.0),
+    );
+    let ink = if on {
+        ui.visuals().selection.bg_fill
+    } else {
+        ui.visuals().weak_text_color()
+    };
+    crate::icons::paint(
+        ui.painter(),
+        if on {
+            crate::icons::Icon::Check
+        } else {
+            crate::icons::Icon::Cross
+        },
+        mark,
+        ink,
+    );
+    ui.painter().text(
+        egui::pos2(rect.left() + 25.0, rect.center().y),
+        egui::Align2::LEFT_CENTER,
+        label,
+        egui::FontId::proportional(13.0),
+        ui.visuals().text_color(),
+    );
+    resp
+}
+
+pub fn background_menu(ui: &mut egui::Ui, actions: &mut Vec<Action>, index: usize) {
+    // The same order as the Windows Explorer menu: view, sort, refresh, then
+    // the commands that work on the folder itself.
+    ui.menu_button(format!("{}  >", lang::bi("查看", "View")), |ui| {
+        for (mode, label) in [
+            (ViewMode::Details, lang::bi("详细信息", "Details")),
+            (ViewMode::List, lang::bi("列表", "List")),
+            (ViewMode::Icons, lang::bi("图标", "Icons")),
+            (ViewMode::Tiles, lang::bi("平铺", "Tiles")),
+            (ViewMode::Thumbnails, lang::bi("缩略图", "Thumbnails")),
+        ] {
+            if ui.button(label).clicked() {
+                actions.push(Action::SetView(index, mode));
+                menu_close(ui);
+            }
+        }
+    });
+    ui.menu_button(format!("{}  >", lang::bi("排序方式", "Sort by")), |ui| {
+        for key in [
+            SortKey::Name,
+            SortKey::Size,
+            SortKey::Type,
+            SortKey::Modified,
+        ] {
+            if marked_item(ui, false, lang::sort(key)).clicked() {
+                actions.push(Action::SetSort(index, key));
+                menu_close(ui);
+            }
+        }
+    });
+    if ui
+        .button(format!("{}    Ctrl+R", lang::t(lang::Key::Refresh)))
+        .clicked()
+    {
+        actions.push(Action::Refresh(index));
+        menu_close(ui);
+    }
+    ui.separator();
+    // The paste entry is always there, like in Explorer: whether something
+    // can be pasted is decided when it is used.
+    if ui
+        .button(format!("{}    Ctrl+V", lang::t(lang::Key::Paste)))
+        .clicked()
+    {
+        actions.push(Action::Paste);
+        menu_close(ui);
+    }
+    if ui
+        .button(format!(
+            "{}    Ctrl+Shift+V",
+            lang::bi("粘贴到另一窗格", "Paste into the other pane")
+        ))
+        .clicked()
+    {
+        actions.push(Action::PasteToOther);
+        menu_close(ui);
+    }
+    if ui
+        .button(lang::bi("压缩为 ZIP…", "Compress to ZIP..."))
+        .clicked()
+    {
+        actions.push(Action::Compress(Vec::new()));
+        menu_close(ui);
+    }
+    if ui
+        .button(lang::bi(
+            "在此处打开命令行",
+            "Open a command line here",
+        ))
+        .clicked()
+    {
+        actions.push(Action::CommandLineHere(PathBuf::new()));
+        menu_close(ui);
+    }
+    ui.separator();
+    if ui
+        .button(format!("{}    Ctrl+A", lang::t(lang::Key::SelectAll)))
+        .clicked()
+    {
+        actions.push(Action::SelectAll(index));
+        menu_close(ui);
+    }
+    if ui.button(lang::t(lang::Key::CalculateSizes)).clicked() {
+        actions.push(Action::CalcSizes(index));
+        menu_close(ui);
+    }
+    ui.separator();
+    ui.menu_button(format!("{}  >", lang::bi("新建", "New")), |ui| {
+        if ui.button(lang::t(lang::Key::NewFolder)).clicked() {
+            actions.push(Action::NewFolderDialog(PathBuf::new()));
+            menu_close(ui);
+        }
+        if ui
+            .button(lang::bi("文本文档", "Text Document"))
+            .clicked()
+        {
+            actions.push(Action::NewTextFile(PathBuf::new()));
+            menu_close(ui);
+        }
+    });
+    if ui
+        .button(format!(
+            "{}    Alt+Enter",
+            lang::bi("属性", "Properties")
+        ))
+        .clicked()
+    {
+        actions.push(Action::Properties(Vec::new()));
+        menu_close(ui);
+    }
+    ui.separator();
+    if ui
+        .button(format!("{}    Backspace", lang::t(lang::Key::Up)))
+        .clicked()
+    {
+        actions.push(Action::Up(index));
+        menu_close(ui);
+    }
+}
+
+// -------------------------------------------------------------- icon grids
+
+fn thumbnail_for(
+    thumbs: &mut HashMap<PathBuf, Thumb>,
+    ctx: &egui::Context,
+    path: &Path,
+    ext: &str,
+) -> Option<(egui::TextureId, Vec2)> {
+    if let Some(t) = thumbs.get(path) {
+        return t.tex.as_ref().map(|h| (h.id(), t.size));
+    }
+    let decodable = matches!(
+        ext,
+        "png" | "jpg" | "jpeg" | "gif" | "bmp" | "webp" | "ico" | "tif" | "tiff"
+    );
+    let mut tex = None;
+    let mut size = Vec2::ZERO;
+    if decodable {
+        if let Ok(meta) = std::fs::metadata(path) {
+            if meta.len() <= 32 * 1024 * 1024 {
+                if let Ok(img) = image::open(path) {
+                    let small = img.thumbnail(160, 160);
+                    let rgba = small.to_rgba8();
+                    size = Vec2::new(rgba.width() as f32, rgba.height() as f32);
+                    let dims = [rgba.width() as usize, rgba.height() as usize];
+                    let color = egui::ColorImage::from_rgba_unmultiplied(dims, rgba.as_raw());
+                    let handle = ctx.load_texture(
+                        format!("thumb:{}", path.display()),
+                        color,
+                        egui::TextureOptions::LINEAR,
+                    );
+                    tex = Some(handle);
+                }
+            }
+        }
+    }
+    let id = tex.as_ref().map(|h| h.id());
+    thumbs.insert(path.to_path_buf(), Thumb { tex, size });
+    id.map(|i| (i, size))
+}
+
+fn grid_body(
+    ui: &mut egui::Ui,
+    ctx: &egui::Context,
+    tab: &mut Tab,
+    thumbs: &mut HashMap<PathBuf, Thumb>,
+    sizes: &HashMap<PathBuf, u64>,
+    actions: &mut Vec<Action>,
+    active: bool,
+    index: usize,
+) {
+    if let Some(err) = &tab.error {
+        ui.painter().text(
+            egui::pos2(ui.max_rect().left() + 14.0, ui.max_rect().top() + 16.0),
+            Align2::LEFT_TOP,
+            err,
+            FontId::proportional(13.0),
+            crate::theme::current().error,
+        );
+        return;
+    }
+    let view = tab.view;
+    let (cell_w, cell_h, icon_s) = match view {
+        ViewMode::Icons => (102.0, 88.0, 34.0),
+        ViewMode::Tiles => (214.0, 54.0, 34.0),
+        ViewMode::Thumbnails => (138.0, 156.0, 110.0),
+        _ => (102.0, 88.0, 34.0),
+    };
+    let width = ui.available_width();
+    let cols = ((width / cell_w).floor() as usize).max(1);
+    let n = tab.row_count();
+    let rows = (n + cols - 1) / cols.max(1);
+    let mut scroll_target = tab.scroll_to.take();
+    // As in the list view: the space under the tiles belongs to the folder.
+    let available_h = ui.available_height();
+    let content_h = cell_h * rows.max(1) as f32;
+    let list_h = content_h.min(available_h);
+    // As in the list view: the rubber band may start below the last row.
+    let body_rect = ui.available_rect_before_wrap();
+    let mut cell_rects: Vec<(usize, Rect)> = Vec::new();
+    egui::ScrollArea::vertical()
+        .id_salt(("grid", index))
+        .auto_shrink([false, false])
+        .max_height(list_h)
+        .show_rows(ui, cell_h, rows.max(1), |ui, range| {
+            cell_rects.clear();
+            for row in range {
+                let (row_rect, _) =
+                    ui.allocate_exact_size(Vec2::new(width, cell_h), Sense::hover());
+                let painter = ui.painter().clone();
+                for col in 0..cols {
+                    let vi = row * cols + col;
+                    if vi >= n {
+                        break;
+                    }
+                    let Some(row) = tab.row_at(vi).cloned() else { continue };
+                    let e = &row.entry;
+                    let path = e.path.clone();
+                    let name = e.name.clone();
+                    let is_dir = e.is_dir;
+                    let size = e.size;
+                    let ext = e.ext.clone();
+                    let selected = tab.selected.contains(&path);
+                    let multi = tab.selected.len() > 1;
+                    let cell = Rect::from_min_size(
+                        egui::pos2(row_rect.left() + col as f32 * cell_w, row_rect.top()),
+                        Vec2::new(cell_w, cell_h),
+                    );
+                    cell_rects.push((vi, cell.shrink(2.0)));
+                    let resp = ui.interact(
+                        cell.shrink(2.0),
+                        ui.id().with(("cell", index, vi)),
+                        Sense::click(),
+                    );
+                    if selected {
+                        painter.rect_filled(
+                            cell.shrink(2.0),
+                            cr(if crate::theme::is_sage() { 8 } else { 3 }),
+                            if active { SEL_ACTIVE() } else { SEL_INACTIVE() },
+                        );
+                    } else if resp.hovered() {
+                        painter.rect_filled(cell.shrink(2.0), cr(3), HOVER());
+                    }
+                    // Matcha selects with a pale-green bar, so its text stays dark.
+                let ink = if selected && active && !crate::theme::is_sage() {
+                    Color32::WHITE
+                } else {
+                    TEXT()
+                };
+                    let dim = if selected && active {
+                        crate::theme::current().accent_soft
+                    } else {
+                        TEXT_DIM()
+                    };
+                    // Where this cell's name is drawn, so an in-place rename
+                    // field can be put over it - the same field the list uses.
+                    let editing_label = match &tab.renaming {
+                        Some((p, _)) => *p == path,
+                        None => false,
+                    };
+                    let label_rect;
+                    match view {
+                        ViewMode::Tiles => {
+                            let irect = Rect::from_min_size(
+                                egui::pos2(cell.left() + 8.0, cell.center().y - 16.0),
+                                Vec2::new(32.0, 32.0),
+                            );
+                            entry_icon(ctx, &painter, irect, &path, &ext, is_dir);
+                            label_rect = Rect::from_min_size(
+                                egui::pos2(irect.right() + 6.0, cell.top() + 5.0),
+                                Vec2::new(cell_w - 52.0, 20.0),
+                            );
+                            if !editing_label {
+                                let mut job = egui::text::LayoutJob::simple(
+                                    name.clone(),
+                                    FontId::proportional(13.0),
+                                    ink,
+                                    cell_w - 52.0,
+                                );
+                                job.wrap.max_rows = 1;
+                                job.wrap.break_anywhere = true;
+                                let galley = painter.layout_job(job);
+                                painter.galley(
+                                    egui::pos2(irect.right() + 8.0, cell.top() + 8.0),
+                                    galley,
+                                    ink,
+                                );
+                            }
+                            let sub = if is_dir {
+                                sizes
+                                    .get(&path)
+                                    .map(|b| format!("Folder • {}", format_size_auto(*b)))
+                                    .unwrap_or_else(|| "Folder".to_string())
+                            } else {
+                                format_size_auto(size)
+                            };
+                            painter.text(
+                                egui::pos2(irect.right() + 8.0, cell.top() + 30.0),
+                                Align2::LEFT_CENTER,
+                                sub,
+                                FontId::proportional(11.5),
+                                dim,
+                            );
+                        }
+                        ViewMode::Thumbnails => {
+                            let box_side = icon_s;
+                            let box_rect = Rect::from_min_size(
+                                egui::pos2(cell.center().x - box_side * 0.5, cell.top() + 6.0),
+                                Vec2::new(box_side, box_side),
+                            );
+                            painter.rect_filled(box_rect, cr(2), crate::theme::current().list_bg);
+                            painter.add(egui::Shape::closed_line(
+                                vec![
+                                    box_rect.left_top(),
+                                    box_rect.right_top(),
+                                    box_rect.right_bottom(),
+                                    box_rect.left_bottom(),
+                                ],
+                                Stroke::new(1.0_f32, BORDER()),
+                            ));
+                            let mut drew_image = false;
+                            if !is_dir {
+                                if let Some((id, dims)) = thumbnail_for(thumbs, ctx, &path, &ext) {
+                                    let pw = dims.x.max(1.0);
+                                    let ph = dims.y.max(1.0);
+                                    let scale =
+                                        (box_side / pw).min(box_side / ph).min(1.0) * 0.94;
+                                    let draw = Vec2::new(pw * scale, ph * scale);
+                                    let r = Rect::from_center_size(box_rect.center(), draw);
+                                    painter.image(
+                                        id,
+                                        r,
+                                        Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)),
+                                        Color32::WHITE,
+                                    );
+                                    drew_image = true;
+                                }
+                            }
+                            if !drew_image {
+                                let irect = Rect::from_center_size(
+                                    box_rect.center(),
+                                    Vec2::new(box_side * 0.55, box_side * 0.55),
+                                );
+                                entry_icon(ctx, &painter, irect, &path, &ext, is_dir);
+                            }
+                            label_rect = Rect::from_min_size(
+                                egui::pos2(
+                                    cell.center().x - (cell_w - 12.0) * 0.5,
+                                    box_rect.bottom() + 4.0,
+                                ),
+                                Vec2::new(cell_w - 12.0, 20.0),
+                            );
+                            if !editing_label {
+                                let mut job = egui::text::LayoutJob::simple(
+                                    name.clone(),
+                                    FontId::proportional(12.0),
+                                    ink,
+                                    cell_w - 12.0,
+                                );
+                                job.wrap.max_rows = 1;
+                                job.wrap.break_anywhere = true;
+                                let galley = painter.layout_job(job);
+                                painter.galley(
+                                    egui::pos2(
+                                        cell.center().x - galley.size().x * 0.5,
+                                        box_rect.bottom() + 6.0,
+                                    ),
+                                    galley,
+                                    ink,
+                                );
+                            }
+                        }
+                        _ => {
+                            let irect = Rect::from_min_size(
+                                egui::pos2(cell.center().x - icon_s * 0.5, cell.top() + 8.0),
+                                Vec2::new(icon_s, icon_s),
+                            );
+                            entry_icon(ctx, &painter, irect, &path, &ext, is_dir);
+                            label_rect = Rect::from_min_size(
+                                egui::pos2(
+                                    cell.center().x - (cell_w - 12.0) * 0.5,
+                                    irect.bottom() + 4.0,
+                                ),
+                                Vec2::new(cell_w - 12.0, 20.0),
+                            );
+                            if !editing_label {
+                                let mut job = egui::text::LayoutJob::simple(
+                                    name.clone(),
+                                    FontId::proportional(12.0),
+                                    ink,
+                                    cell_w - 12.0,
+                                );
+                                job.wrap.max_rows = 1;
+                                job.wrap.break_anywhere = true;
+                                let galley = painter.layout_job(job);
+                                painter.galley(
+                                    egui::pos2(
+                                        cell.center().x - galley.size().x * 0.5,
+                                        irect.bottom() + 6.0,
+                                    ),
+                                    galley,
+                                    ink,
+                                );
+                            }
+                        }
+                    }
+                    if editing_label {
+                        tab.rename_rect = Some([
+                            label_rect.left(),
+                            label_rect.top(),
+                            label_rect.right(),
+                            label_rect.bottom(),
+                        ]);
+                    }
+                    if scroll_target == Some(vi) {
+                        ui.scroll_to_rect(cell, Some(egui::Align::Center));
+                        scroll_target = None;
+                    }
+                    if resp.clicked() {
+                        let mods = ui.input(|i| i.modifiers);
+                        if mods.shift {
+                            let anchor = tab.cursor.min(n.saturating_sub(1));
+                            let (lo, hi) = if anchor <= vi { (anchor, vi) } else { (vi, anchor) };
+                            tab.selected.clear();
+                            for k in lo..=hi {
+                                if let Some(e) = tab.row_at(k) {
+                                    tab.selected.insert(e.entry.path.clone());
+                                }
+                            }
+                        } else if mods.command || mods.ctrl {
+                            if selected {
+                                tab.selected.remove(&path);
+                            } else {
+                                tab.selected.insert(path.clone());
+                            }
+                            tab.cursor = vi;
+                        } else {
+                            // Same slow click as in the list: clicking the one
+                            // selected tile again turns its name into a field,
+                            // but only after the double-click window closes.
+                            let slow_click = click_starts_rename(
+                                selected,
+                                tab.selected.len(),
+                                resp.double_clicked(),
+                            );
+                            tab.selected.clear();
+                            tab.selected.insert(path.clone());
+                            tab.cursor = vi;
+                            if slow_click {
+                                actions.push(Action::SlowClickRename(index, path.clone()));
+                            }
+                        }
+                        actions.push(Action::Focus(index));
+                    }
+                    if resp.double_clicked() {
+                        actions.push(Action::Open(index, path.clone()));
+                    }
+                    resp.context_menu(|ui| {
+                        row_menu(ui, actions, index, &path, is_dir, multi, tab.sort);
+                    });
+                }
+            }
+        });
+    marquee_select(ui, tab, actions, index, body_rect, &cell_rects);
+    let leftover = (available_h - list_h).max(0.0);
+    if leftover > 2.0 {
+        let (_, empty) = ui.allocate_exact_size(Vec2::new(width, leftover), Sense::click());
+        empty.context_menu(|ui| {
+            background_menu(ui, actions, index);
+        });
+    }
+    if n == 0 {
+        ui.painter().text(
+            egui::pos2(ui.max_rect().left() + 14.0, ui.max_rect().top() + 14.0),
+            Align2::LEFT_TOP,
+            lang::t(lang::Key::EmptyFolder),
+            FontId::proportional(13.0),
+            TEXT_DIM(),
+        );
+    }
+}
+
+// ------------------------------------------------------------------- a pane
+
+pub fn draw_pane(
+    ui: &mut egui::Ui,
+    ctx: &egui::Context,
+    pane: &mut Pane,
+    thumbs: &mut HashMap<PathBuf, Thumb>,
+    sizes: &HashMap<PathBuf, u64>,
+    active: bool,
+    actions: &mut Vec<Action>,
+    index: usize,
+    tree_open: &std::collections::HashSet<PathBuf>,
+) {
+    let full = ui.available_rect_before_wrap();
+    // 在窗格任意位置按下左键都切换到该窗格，包括路径栏、标题、滚动条和空白。
+    // 只靠行点击会把“点了一下路径栏再按 Ctrl+A”留给另一个窗格。
+    if ctx.input(|i| i.pointer.primary_pressed()) {
+        if let Some(pos) = ctx.input(|i| i.pointer.interact_pos()) {
+            let over_popup = ctx
+                .layer_id_at(pos)
+                .map(|layer| {
+                    !matches!(layer.order, egui::Order::Background | egui::Order::Tooltip)
+                })
+                .unwrap_or(false);
+            if full.contains(pos) && !over_popup {
+                actions.push(Action::Focus(index));
+            }
+        }
+    }
+    let painter = ui.painter().clone();
+    painter.rect_filled(full, cr(0), BG_PANE());
+    if active {
+        painter.rect_filled(
+            Rect::from_min_size(full.left_top(), Vec2::new(full.width(), 2.0)),
+            cr(0),
+            ACCENT(),
+        );
+    }
+    ui.scope(|ui| {
+        ui.set_width(full.width());
+        ui.spacing_mut().item_spacing = Vec2::new(0.0, 0.0);
+        // The folder-name strip above the buttons is only drawn when the pane
+        // holds more than one tab. With a single folder it only repeated what
+        // the list and the status bar already say, and the person asked for
+        // that directory row to go.
+        if pane.tabs.len() > 1 {
+            tab_strip(ui, pane, actions, index);
+        }
+        path_bar(ui, pane, actions, index);
+        let w = ui.available_width();
+        let status_h = 22.0;
+        let body_h = (ui.available_height() - status_h).max(60.0);
+        let (body_rect, _) = ui.allocate_exact_size(Vec2::new(w, body_h), Sense::hover());
+        let painter = ui.painter().clone();
+        painter.rect_filled(body_rect, cr(0), LIST_BG());
+        ui.scope_builder(egui::UiBuilder::new().max_rect(body_rect), |ui| {
+            ui.spacing_mut().item_spacing = Vec2::new(0.0, 0.0);
+            let tab = pane.tab_mut();
+            match tab.view {
+                ViewMode::Details => details_body(ui, ctx, tab, sizes, actions, active, index, false, tree_open),
+                ViewMode::List => details_body(ui, ctx, tab, sizes, actions, active, index, true, tree_open),
+                _ => grid_body(ui, ctx, tab, thumbs, sizes, actions, active, index),
+            }
+            rename_field(ui, tab, actions, index);
+        });
+        let tab = pane.tab();
+        status_bar(ui, tab, w, active);
+    });
+}
+
+// ------------------------------------------------------------------- rename
+
+/// Put the in-place rename field over the name it is replacing.
+///
+/// The details view records where the name would have been (`tab.rename_rect`);
+/// this draws the field there, gives it the keyboard once, pre-selects the name
+/// without its extension, and turns Enter into a commit and Escape into a
+/// cancel. Nothing touches the disk here, so the picture behaves the same
+/// whether the rename later succeeds or fails.
+fn rename_field(ui: &mut egui::Ui, tab: &mut Tab, actions: &mut Vec<Action>, index: usize) {
+    let Some((path, mut buf)) = tab.renaming.clone() else {
+        return;
+    };
+    let Some(r) = tab.rename_rect else {
+        return;
+    };
+    let rect = Rect::from_min_max(egui::pos2(r[0], r[1]), egui::pos2(r[2], r[3]));
+    let id = ui.id().with(("rename_field", index));
+    let resp = ui.put(
+        rect,
+        egui::TextEdit::singleline(&mut buf)
+            .id(id)
+            .font(font_row())
+            .margin(egui::Margin::symmetric(3, 0)),
+    );
+    if !tab.rename_focus {
+        resp.request_focus();
+        let stem = std::path::Path::new(&buf)
+            .file_stem()
+            .map(|s| s.to_string_lossy().chars().count())
+            .unwrap_or_else(|| buf.chars().count());
+        if let Some(mut state) = egui::TextEdit::load_state(ui.ctx(), id) {
+            state.cursor.set_char_range(Some(egui::text::CCursorRange::two(
+                egui::text::CCursor::new(0),
+                egui::text::CCursor::new(stem),
+            )));
+            state.store(ui.ctx(), id);
+        }
+        tab.rename_focus = true;
+    }
+    let (enter, esc) = ui.input(|i| {
+        (
+            i.key_pressed(egui::Key::Enter),
+            i.key_pressed(egui::Key::Escape),
+        )
+    });
+    tab.renaming = Some((path.clone(), buf.clone()));
+    if esc {
+        actions.push(Action::CancelRename(index));
+    } else if enter || resp.lost_focus() {
+        actions.push(Action::CommitRename(index, path, buf));
+    }
+}
+
+fn font_row() -> FontId {
+    FontId::proportional(13.2)
+}
+
+// --------------------------------------------------------------- folder tree
+
+#[allow(clippy::too_many_arguments)]
+pub fn tree_view(
+    ui: &mut egui::Ui,
+    open: &mut HashSet<PathBuf>,
+    current: &Path,
+    pane: usize,
+    actions: &mut Vec<Action>,
+    reveal: Option<&Path>,
+    path_tracing: bool,
+) -> bool {
+    let mut revealed = false;
+    // egui warns (in red, on screen) when two widgets share an ID. The same
+    // folder can appear twice in this tree (Desktop is both a quick-access
+    // item and a child of Home), so give each node a count-based salt.
+    let salt = std::cell::Cell::new(0usize);
+    let mut next_salt = || {
+        let n = salt.get();
+        salt.set(n + 1);
+        n
+    };
+    ui.spacing_mut().item_spacing = Vec2::new(0.0, 0.0);
+    // The whole tree scrolls as one, so a revealed folder really can be
+    // scrolled into view.
+    let scroll = egui::ScrollArea::vertical()
+        .id_salt(("tree", pane))
+        .auto_shrink([false, false])
+        .show(ui, |ui| {
+            ui.spacing_mut().item_spacing = Vec2::new(0.0, 0.0);
+            // Windows Explorer shows "This PC" as the root of the tree, and
+            // inside it only the four places everybody uses plus the drives.
+            // The other shell folders are left out, so the side panel does
+            // not turn into a long list of folders.
+            tree_virtual(ui, Path::new(model::THIS_PC), lang::bi("此电脑", "This PC"), current, pane, actions, Icon::Drive, path_tracing, open, reveal, &mut revealed, &mut next_salt);
+        });
+    let _ = scroll;
+    revealed
+}
+
+#[derive(Clone, Copy)]
+enum TreeIcon {
+    Folder,
+    Desktop,
+    Home,
+    Drive,
+    Recycle,
+}
+
+#[allow(clippy::too_many_arguments)]
+fn tree_virtual(
+    ui: &mut egui::Ui,
+    path: &Path,
+    label: &str,
+    current: &Path,
+    pane: usize,
+    actions: &mut Vec<Action>,
+    icon: Icon,
+    path_tracing: bool,
+    open: &mut HashSet<PathBuf>,
+    reveal: Option<&Path>,
+    revealed: &mut bool,
+    salt: &mut dyn FnMut() -> usize,
+) {
+    // 复用 `tree_node`，让“快速访问/此电脑/网络”等每个文件夹也带折叠箭头，
+    // 支持 `>` -> `v` 展开/折叠（`Network` 不可导航但仍可展开，由 tree_node 处理导航，
+    // 这里仍保留原“网络”不导航”的过滤）。
+    let kind = match icon {
+        Icon::Home => TreeIcon::Home,
+        Icon::View => TreeIcon::Desktop,
+        Icon::Drive => TreeIcon::Drive,
+        _ => TreeIcon::Folder,
+    };
+    let _ = icon;
+    tree_node(
+        ui,
+        path,
+        label.to_string(),
+        0,
+        open,
+        current,
+        pane,
+        actions,
+        reveal,
+        revealed,
+        kind,
+        path_tracing,
+        salt,
+    );
+}
+
+#[allow(clippy::too_many_arguments)]
+fn tree_node(
+    ui: &mut egui::Ui,
+    path: &Path,
+    label: String,
+    depth: usize,
+    open: &mut HashSet<PathBuf>,
+    current: &Path,
+    pane: usize,
+    actions: &mut Vec<Action>,
+    reveal: Option<&Path>,
+    revealed: &mut bool,
+    kind: TreeIcon,
+    path_tracing: bool,
+    salt: &mut dyn FnMut() -> usize,
+) {
+    // Depth is relative to the quick-access root, not the filesystem root;
+    // deep user paths therefore still expand to the selected directory.
+    if depth > 40 {
+        return;
+    }
+    // `tree_open` 里可能是 `\\?\` 前缀或未归一化大小写，做归一化匹配。
+    let is_open = open.contains(path) || open.iter().any(|o| tree_same(o, path));
+    let selected = tree_same(current, path);
+    // Tree Path Tracing：当前文件夹 == path，或 path 是当前文件夹的祖先目录。
+    let on_path = selected || (path_tracing && tree_on_path(current, path));
+    let reveal_this = reveal.map(|r| tree_same(r, path)).unwrap_or(false);
+    if selected && reveal_this {
+        ui.scroll_to_rect(
+            Rect::from_min_size(ui.cursor().min, Vec2::new(ui.available_width(), 22.0)),
+            Some(egui::Align::Center),
+        );
+        *revealed = true;
+    }
+    let node_id = salt();
+    let w = ui.available_width();
+    let (rect, resp) = ui.allocate_exact_size(Vec2::new(w, 22.0), Sense::click());
+    let painter = ui.painter().clone();
+    let sage = crate::theme::is_sage();
+    if selected {
+        let r = if sage { rect.shrink2(egui::vec2(3.0, 1.0)) } else { rect };
+        painter.rect_filled(r, cr(crate::theme::selection_radius()), SEL_INACTIVE());
+    } else if on_path {
+        painter.rect_filled(rect, cr(0), TRACE());
+    } else if resp.hovered() {
+        painter.rect_filled(rect, cr(if sage { 6 } else { 0 }), HOVER());
+    }
+    let indent = 4.0 + depth as f32 * 16.0;
+    // 折叠箭头放大并与“文件夹高度一致”，保证 `>` / `v` 清晰可见可点。
+    let arrow = rect.height().max(16.0);
+    let chev = Rect::from_min_size(
+        egui::pos2(rect.left() + indent, rect.center().y - arrow * 0.5),
+        Vec2::new(arrow, arrow),
+    );
+    let cresp = ui.interact(chev, ui.id().with(("tchev", pane, node_id)), Sense::click());
+    // The Recycle Bin and the network are not folders, so they get no arrow.
+    let expandable = !model::is_recycle_bin(path) && path != Path::new("\\\\ ");
+    if expandable {
+        icons::paint(
+            &painter,
+            if is_open {
+                Icon::ChevronDown
+            } else {
+                Icon::ChevronRight
+            },
+            chev.shrink(1.0),
+            TEXT_DIM(),
+        );
+    }
+    let double_open = (resp.double_clicked() || cresp.double_clicked())
+        && path != Path::new("\\\\ ");
+    if double_open {
+        // Directory Opus semantics: double-clicking a tree folder opens it in
+        // the file pane *and* leaves that branch expanded. A quick double
+        // click on the chevron must not collapse it again.
+        open.retain(|o| !tree_same(o, path));
+        open.insert(path.to_path_buf());
+        if model::is_recycle_bin(path) {
+            // The Recycle Bin is not a folder; it opens its own window.
+            actions.push(Action::OpenRecycle);
+        } else {
+            actions.push(Action::Navigate(pane, path.to_path_buf()));
+            actions.push(Action::Focus(pane));
+        }
+    } else {
+        if cresp.clicked() {
+            // 折叠箭头：切换展开。`is_open` 可能来自 `tree_same` 归一化匹配，
+            // `open.remove(path)` 单删可能失败，必须 `retain` 清掉所有等价键。
+            if is_open {
+                open.remove(path);
+                open.retain(|o| !tree_same(o, path));
+            } else {
+                open.insert(path.to_path_buf());
+            }
+        }
+        if resp.clicked() && !cresp.clicked() && path != Path::new("\\\\ ") {
+            // 点折叠箭头只折叠，不触发导航（否则“点了就折不住”）；网络节点不导航。
+            if model::is_recycle_bin(path) {
+                actions.push(Action::OpenRecycle);
+            } else {
+                actions.push(Action::Navigate(pane, path.to_path_buf()));
+                actions.push(Action::Focus(pane));
+            }
+        }
+    }
+    let is_open = open.contains(path) || open.iter().any(|o| tree_same(o, path));
+    let irect = Rect::from_min_size(
+        egui::pos2(rect.left() + indent + arrow + 3.0, rect.center().y - 7.0),
+        Vec2::new(14.0, 14.0),
+    );
+    match kind {
+        TreeIcon::Folder => icons::folder(&painter, irect, is_open, false),
+        TreeIcon::Desktop => icons::paint(&painter, Icon::View, irect, TEXT_DIM()),
+        TreeIcon::Home => icons::paint(&painter, Icon::Home, irect, TEXT_DIM()),
+        TreeIcon::Recycle => icons::paint(&painter, Icon::Delete, irect, TEXT_DIM()),
+        TreeIcon::Drive => icons::paint(&painter, Icon::Drive, irect, drive_colour(crate::drives::drives().iter().find(|d| d.root == *path).map(|d| d.kind).unwrap_or(crate::drives::DriveKind::Other))),
+    }
+    let label_ink = TEXT();
+    let mut job = egui::text::LayoutJob::simple(
+        label,
+        FontId::proportional(13.0),
+        label_ink,
+        (w - indent - 40.0).max(30.0),
+    );
+    job.wrap.max_rows = 1;
+    job.wrap.break_anywhere = true;
+    let galley = painter.layout_job(job);
+    painter.galley(
+        egui::pos2(irect.right() + 5.0, rect.center().y - galley.size().y * 0.5),
+        galley,
+        label_ink,
+    );
+    if is_open {
+        // "This PC" is a virtual path (a GUID), so `read_dir` fails on it and
+        // the arrow used to expand into nothing. Its children are the four
+        // places everybody uses, the drives, and the network - the same
+        // order Windows Explorer uses, minus the shell folders nobody opens.
+        let mut children: Vec<(String, PathBuf, TreeIcon)> = Vec::new();
+        if model::is_this_pc(path) {
+            for (label, folder, kind) in [
+                (
+                    lang::bi("桌面", "Desktop"),
+                    model::known_folder("desktop"),
+                    TreeIcon::Desktop,
+                ),
+                (
+                    lang::bi("文档", "Documents"),
+                    model::known_folder("documents"),
+                    TreeIcon::Folder,
+                ),
+                (
+                    lang::bi("下载", "Downloads"),
+                    model::known_folder("downloads"),
+                    TreeIcon::Folder,
+                ),
+                (
+                    lang::bi("图片", "Pictures"),
+                    model::known_folder("pictures"),
+                    TreeIcon::Folder,
+                ),
+            ] {
+                children.push((label.to_string(), folder, kind));
+            }
+            for drive in crate::drives::drives() {
+                let label = if lang::cur() == lang::Lang::Zh {
+                    format!("本地磁盘 ({})", drive.short())
+                } else {
+                    format!("Local Disk ({})", drive.short())
+                };
+                children.push((label, drive.root, TreeIcon::Drive));
+            }
+            // The Recycle Bin sits above the network, the way a file manager
+            // puts it: what was deleted, and what can be brought back.
+            children.push((
+                lang::bi("回收站", "Recycle Bin").to_string(),
+                PathBuf::from(model::RECYCLE_BIN),
+                TreeIcon::Recycle,
+            ));
+            children.push((
+                lang::bi("网络", "Network").to_string(),
+                PathBuf::from("\\\\ "),
+                TreeIcon::Folder,
+            ));
+        } else if let Ok(rd) = std::fs::read_dir(path) {
+            for item in rd.flatten() {
+                let p = item.path();
+                let ft = item.file_type();
+                let is_dir = ft.as_ref().map(|t| t.is_dir()).unwrap_or(false);
+                let is_link = ft.as_ref().map(|t| t.is_symlink()).unwrap_or(false);
+                if is_dir && !is_link {
+                    let n = item.file_name().to_string_lossy().to_string();
+                    // The folders Windows keeps for itself are noise here:
+                    // the Recycle Bin has its own entry in the tree.
+                    if n.starts_with('.') || model::is_system_folder(&n) {
+                        continue;
+                    }
+                    children.push((n, p, TreeIcon::Folder));
+                }
+            }
+            children.sort_by(|a, b| model::natural_cmp(&a.0, &b.0));
+        }
+        for (n, p, kind) in children {
+            tree_node(ui, &p, n, depth + 1, open, current, pane, actions, reveal, revealed, kind, path_tracing, salt);
+        }
+    }
+}
+
+// -------------------------------------------------------------- toolbar bits
+
+/// One toolbar button: a word (or a few letters), drawn larger than an icon button would be.
+///
+/// `selected` marks the view mode in use, so it stays visible while still being clickable.
+/// The width grows with the word, so changing language never cuts a button's label off.
+pub fn tool_button(
+    ui: &mut egui::Ui,
+    label: &str,
+    height: f32,
+    enabled: bool,
+    selected: bool,
+    tooltip: &str,
+) -> bool {
+    let font = FontId::proportional(13.0);
+    let tw = ui
+        .fonts(|f| f.layout_no_wrap(label.to_owned(), font.clone(), TEXT()).size().x);
+    let icon = toolbar_icon(label);
+    let width = (tw + if icon.is_some() { 38.0 } else { 22.0 }).max(46.0);
+    let (rect, resp) = ui.allocate_exact_size(Vec2::new(width, height), Sense::click());
+    let painter = ui.painter().clone();
+
+    // Flat, like the reference picture: nothing while idle, pale blue under the
+    // pointer, and one solid muted blue when the button stands for what is on.
+    if selected {
+        painter.rect_filled(rect, cr(3), SEL_ACTIVE());
+    } else if enabled && resp.is_pointer_button_down_on() {
+        painter.rect_filled(rect, cr(3), ACCENT());
+    } else if enabled && resp.hovered() {
+        painter.rect_filled(rect, cr(3), HOVER());
+    }
+
+    let down = enabled && resp.is_pointer_button_down_on();
+    // Matcha's selected tool button is a pale green tint, so its glyph must
+    // be dark; the other themes use a saturated blue and keep white glyphs.
+    let selected_ink = if crate::theme::is_sage() { TEXT() } else { Color32::WHITE };
+    let ink = if !enabled {
+        ICON_OFF()
+    } else if selected || down {
+        selected_ink
+    } else {
+        TEXT()
+    };
+    if let Some(icon) = icon {
+        icons::paint(
+            &painter,
+            icon,
+            Rect::from_center_size(
+                egui::pos2(rect.left() + 16.0, rect.center().y),
+                Vec2::splat(17.0),
+            ),
+            ink,
+        );
+        painter.text(
+            egui::pos2(rect.left() + 28.0, rect.center().y),
+            Align2::LEFT_CENTER,
+            label,
+            font,
+            ink,
+        );
+    } else {
+        painter.text(rect.center(), Align2::CENTER_CENTER, label, font, ink);
+    }
+    resp.on_hover_text(tooltip).clicked() && enabled
+}
+
+fn toolbar_icon(label: &str) -> Option<Icon> {
+    let zh = lang::cur() == lang::Lang::Zh;
+    let matches = |cn: &str, en: &str| label == if zh { cn } else { en };
+    if matches("新建文件夹", "New folder") || matches("新建", "New") {
+        Some(Icon::NewFolder)
+    } else if matches("复制", "Copy") || label.contains("到另一窗格") || label.contains("other pane") {
+        Some(Icon::Copy)
+    } else if matches("移动", "Move") {
+        Some(Icon::Move)
+    } else if matches("删除", "Delete") {
+        Some(Icon::Delete)
+    } else if matches("搜索", "Search") {
+        Some(Icon::Search)
+    } else if matches("查看", "View") {
+        Some(Icon::View)
+    } else if label.contains("批量") || label.contains("Batch") {
+        Some(Icon::BatchRename)
+    } else if label.contains("音频") || label.contains("Audio") {
+        Some(Icon::Audio)
+    } else if matches("属性", "Properties") {
+        Some(Icon::Properties)
+    } else if matches("详细信息", "Details") || matches("详细", "Details") {
+        Some(Icon::Details)
+    } else if matches("列表", "List") {
+        Some(Icon::List)
+    } else if matches("图标", "Icons") {
+        Some(Icon::Icons)
+    } else if matches("平铺", "Tiles") {
+        Some(Icon::Tiles)
+    } else if matches("缩略图", "Thumbnails") {
+        Some(Icon::Thumbs)
+    } else if label.contains("双窗") || label.contains("Dual") {
+        Some(Icon::Dual)
+    } else if label.contains("隐藏") || label.contains("Hidden") {
+        Some(Icon::Hidden)
+    } else if label.contains("计算") || label.contains("sizes") {
+        Some(Icon::Calc)
+    } else {
+        None
+    }
+}
+
+pub fn separator(ui: &mut egui::Ui) {
+    let h = 30.0_f32;
+    let (rect, _) = ui.allocate_exact_size(Vec2::new(9.0, h), Sense::hover());
+    let painter = ui.painter().clone();
+    painter.line_segment(
+        [
+            egui::pos2(rect.center().x, rect.top() + 3.0),
+            egui::pos2(rect.center().x, rect.bottom() - 3.0),
+        ],
+        Stroke::new(1.0_f32, crate::theme::current().border_strong),
+    );
+}
+
+/// Whether a plain click on a row or a tile should *queue* an in-place rename
+/// instead of only selecting it.
+///
+/// The rule is the one the person asked for: click a file once and it is simply
+/// selected; click that same file again and its name turns into a field you can
+/// type over. It only applies to the one selected item, because a rename acts on
+/// one name, and not to the second half of a double click, because that opens
+/// the file. A `true` result no longer renames immediately: the app holds the
+/// request past the double-click window so a fast second click can win.
+fn click_starts_rename(selected: bool, selection_len: usize, double_clicked: bool) -> bool {
+    selected && selection_len == 1 && !double_clicked
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{
+        click_starts_rename, details_body, tree_node, tree_same, Action, TreeIcon,
+    };
+    use std::path::PathBuf;
+
+    #[test]
+    fn dragging_with_the_left_button_selects_several_rows() {
+        use crate::panel::{Options, Tab};
+        use std::collections::HashMap;
+
+        let dir = std::env::temp_dir().join(format!(
+            "directoryfile-marquee-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        for name in ["a.txt", "b.txt", "c.txt", "d.txt", "e.txt", "f.txt", "g.txt", "h.txt"] {
+            std::fs::write(dir.join(name), b"x").unwrap();
+        }
+        let mut tab = Tab::new(dir.clone());
+        tab.reload(&Options::default());
+        let mut actions: Vec<Action> = Vec::new();
+        let sizes = HashMap::new();
+
+        let ctx = egui::Context::default();
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(800.0, 600.0));
+        let mut frame = |events: Vec<egui::Event>, tab: &mut Tab, actions: &mut Vec<Action>| {
+            let input = egui::RawInput {
+                screen_rect: Some(screen),
+                events,
+                ..Default::default()
+            };
+            let _ = ctx.run(input, |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| {
+                    let ctx = ui.ctx().clone();
+                    details_body(ui, &ctx, tab, &sizes, actions, true, 0, false, &std::collections::HashSet::new());
+                });
+            });
+        };
+
+        let press = egui::pos2(120.0, 100.0);
+        let release = egui::pos2(120.0, 190.0);
+        frame(
+            vec![
+                egui::Event::PointerMoved(press),
+                egui::Event::PointerButton {
+                    pos: press,
+                    button: egui::PointerButton::Primary,
+                    pressed: true,
+                    modifiers: Default::default(),
+                },
+            ],
+            &mut tab,
+            &mut actions,
+        );
+        frame(
+            vec![egui::Event::PointerMoved(release)],
+            &mut tab,
+            &mut actions,
+        );
+        frame(
+            vec![egui::Event::PointerButton {
+                pos: release,
+                button: egui::PointerButton::Primary,
+                pressed: false,
+                modifiers: Default::default(),
+            }],
+            &mut tab,
+            &mut actions,
+        );
+        assert!(
+            tab.selected.len() >= 2,
+            "drag selected {} rows",
+            tab.selected.len()
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_second_click_on_the_selected_file_starts_renaming() {
+        assert!(click_starts_rename(true, 1, false));
+    }
+
+    #[test]
+    fn a_first_click_a_double_click_or_a_multi_selection_just_selects_or_opens() {
+        // Nothing is selected yet: the click may only select.
+        assert!(!click_starts_rename(false, 0, false));
+        // The second half of a double click opens the file instead.
+        assert!(!click_starts_rename(true, 1, true));
+        // Several files are selected: a rename acts on one name, so it waits.
+        assert!(!click_starts_rename(true, 3, false));
+    }
+
+    #[test]
+    fn a_slow_second_click_queues_a_rename_but_a_double_click_does_not() {
+        // A `true` result is only a *request* now: the app holds it until the
+        // double-click window has passed. The important part is that the
+        // second half of a fast double click queues nothing at all.
+        assert!(click_starts_rename(true, 1, false), "slow second click queues a rename");
+        assert!(!click_starts_rename(true, 1, true), "double click must not queue one");
+        assert!(!click_starts_rename(true, 3, true), "nor a double click on a multi-selection");
+    }
+
+    #[test]
+    fn double_clicking_a_tree_folder_reveals_the_directories_below_it() {
+        use std::collections::HashSet;
+
+        let dir = std::env::temp_dir().join(format!(
+            "directoryfile-tree-double-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("child")).unwrap();
+
+        let ctx = egui::Context::default();
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(500.0, 200.0));
+        let pos = egui::pos2(120.0, 10.0);
+        let mut open: HashSet<PathBuf> = HashSet::new();
+        let mut actions: Vec<Action> = Vec::new();
+        let mut revealed = false;
+        let mut salt_value = 0usize;
+        let mut salt = || {
+            let n = salt_value;
+            salt_value += 1;
+            n
+        };
+
+        let mut frame = |t: f64, events: Vec<egui::Event>| {
+            let input = egui::RawInput {
+                screen_rect: Some(screen),
+                time: Some(t),
+                events,
+                ..Default::default()
+            };
+            let _ = ctx.run(input, |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| {
+                    tree_node(
+                        ui,
+                        &dir,
+                        "folder".into(),
+                        0,
+                        &mut open,
+                        &dir,
+                        0,
+                        &mut actions,
+                        None,
+                        &mut revealed,
+                        TreeIcon::Folder,
+                        false,
+                        &mut salt,
+                    );
+                });
+            });
+        };
+        let down = egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed: true,
+            modifiers: Default::default(),
+        };
+        let up = egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed: false,
+            modifiers: Default::default(),
+        };
+        frame(0.0, vec![egui::Event::PointerMoved(pos), down.clone()]);
+        frame(0.03, vec![up.clone()]);
+        frame(0.10, vec![egui::Event::PointerMoved(pos), down]);
+        frame(0.13, vec![up]);
+
+        assert!(
+            open.iter().any(|p| tree_same(p, &dir)),
+            "double click must leave the folder expanded: {open:?}"
+        );
+        assert!(
+            actions.iter().any(|a| matches!(a, Action::Navigate(0, p) if tree_same(p, &dir))),
+            "double click must open the folder in the file pane: {actions:?}"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+

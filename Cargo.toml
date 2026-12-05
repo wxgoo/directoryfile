@@ -1,0 +1,43 @@
+[package]
+name = "directory-file"
+version = "0.1.0"
+edition = "2021"
+description = "Directory File - a dual-pane desktop file manager, rebuilt from the evidence of a classic Windows file manager."
+
+[[bin]]
+name = "DirectoryFile"
+path = "src/main.rs"
+
+[dependencies]
+eframe = { version = "0.31", default-features = false, features = [
+    "default_fonts",
+    "glow",
+] }
+egui = "0.31"
+image = { version = "0.25", default-features = false, features = [
+    "png",
+    "jpeg",
+    "gif",
+    "bmp",
+] }
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+regex = "1"
+serde = { version = "1", features = ["derive"] }
+# Built-in reading: EPUB/DOCX/CBZ are zip containers, PDF is parsed directly.
+zip = { version = "2.4", default-features = false, features = ["deflate"] }
+lopdf = { version = "0.36", default-features = false }
+# Built-in extraction: TAR and TAR.GZ are read here; 7z/RAR need an external tool.
+tar = { version = "0.4", default-features = false }
+flate2 = "1"
+
+[target.'cfg(windows)'.build-dependencies]
+winresource = "0.1"
+
+# Registering this program as the folder handler Windows opens on a double
+# click. The keys live under HKEY_CURRENT_USER, so no administrator rights
+# are needed.
+[target.'cfg(windows)'.dependencies]
+winreg = "0.52"
+
+[profile.release]
+opt-level = 2

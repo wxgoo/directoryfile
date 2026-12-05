@@ -1,0 +1,15 @@
+# Build artefacts
+/target/
+/dist/
+
+# Screenshots made while working; only the few in docs/ are kept
+/shots/
+
+# Packages
+*.zip
+
+# Editors and system
+.vscode/
+.idea/
+Thumbs.db
+desktop.ini

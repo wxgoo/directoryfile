@@ -1,0 +1,696 @@
+{
+  "version": 1,
+  "values": [
+    {
+      "name": "pane navigation buttons",
+      "group": "drives",
+      "value": "back, forward, up, home, refresh",
+      "unit": "buttons at the left of each pane's path bar",
+      "estimated": true,
+      "source": "attachments/picture-2.png (a 233x34 strip with five small glyphs in a row at x=32, 56, 80, 102, 127, each about 14 px wide) beside attachments/picture-3.png (a 323x29 bar holding the path field)"
+    },
+    {
+      "name": "drive path",
+      "group": "drives",
+      "value": "GetLogicalDrives, GetLogicalDriveStringsW, GetDiskFreeSpaceExW, GetDiskFreeSpaceW",
+      "unit": "Windows API names in .rdata",
+      "source": "dopus.exe strings 0x141bf1f84, 0x141bf2556, 0x141bf1fc0, 0x141bf1fd6 (ev_f84c6ed0, ev_30cf3ade)"
+    },
+    {
+      "name": "drive button on each pane",
+      "group": "drives",
+      "value": "one button in the empty space straight after that pane's Refresh button, showing the pane's drive letter",
+      "unit": "placement",
+      "estimated": true,
+      "source": "which routine calls the drive APIs was not traced, and no drive-button string was found; the place came from the person's requests (attachments/picture-6.png moved it off the left-hand end, attachments/picture-8.png moved it back beside Refresh), the size is Directory File's own"
+    },
+    {
+      "name": "drive list contents",
+      "group": "drives",
+      "value": "letter, kind (fixed, removable, network, CD, RAM), free and total space",
+      "unit": "fields",
+      "estimated": true,
+      "source": "the four API names above say which facts are available; what dopus.exe shows per drive was not traced"
+    },
+    {
+      "name": "window and pane background",
+      "group": "colour",
+      "value": "#F0F0F0",
+      "unit": "hex colour",
+      "estimated": true,
+      "source": "attachments/picture-1.png, 67.5% of its pixels (tools/pic_report.py)"
+    },
+    {
+      "name": "control fill and border",
+      "group": "colour",
+      "value": "#E0E0E0 fill, #D0D0D0 and #A0A0A0 borders",
+      "unit": "hex colour",
+      "estimated": true,
+      "source": "attachments/picture-1.png, 9.2% and 4.0% of its pixels (tools/pic_report.py)"
+    },
+    {
+      "name": "dim placeholder text",
+      "group": "colour",
+      "value": "#808080",
+      "unit": "hex colour",
+      "estimated": true,
+      "source": "attachments/picture-1.png row 50 (tools/pic_rows.py)"
+    },
+    {
+      "name": "light blue band near the window top",
+      "group": "colour",
+      "value": "#90D0F0, 27 px tall, edges #B0D0F0",
+      "unit": "hex colour and pixels",
+      "estimated": true,
+      "source": "attachments/picture-1.png column x=700, y=4..31 (tools/pic_runs.py); what the band belongs to is not established, so it is not copied"
+    },
+    {
+      "name": "selected row or chosen button",
+      "group": "colour",
+      "value": "#6090C0 fill with white text",
+      "unit": "hex colour",
+      "estimated": true,
+      "source": "muted blue taken from the picture's band; 2747 such pixels in the toolbar of shots/now.png (tools/find_colour.py)"
+    },
+    {
+      "name": "pointer hover",
+      "group": "colour",
+      "value": "#C0E0F0",
+      "unit": "hex colour",
+      "estimated": true,
+      "source": "a paler version of the picture's band; dopus.exe's hover colour was not measured"
+    },
+    {
+      "name": "tab strip and column header greys",
+      "group": "colour",
+      "value": "#E4E4E4 strip, #E9E9E9 header",
+      "unit": "hex colour",
+      "estimated": true,
+      "source": "from the picture's #E0E0E0 boxes; the original's own greys are not in its strings"
+    },
+    {
+      "name": "dual pane modes",
+      "group": "window",
+      "value": "On, Off, Toggle, Horiz, Vert, ToggleLayout, Source, Dest, Right, Left, Remember",
+      "unit": "command keywords",
+      "source": "dopus.exe string 0x141831000, used by sub_14000fbe0 (ref 0x140010616)"
+    },
+    {
+      "name": "view pane inside one display",
+      "group": "window",
+      "value": "On, Off, Toggle, Horiz, Vert, ToggleLayout",
+      "unit": "command keywords",
+      "source": "dopus.exe string 0x141831000 (VIEWPANE/K), used by sub_14000fbe0"
+    },
+    {
+      "name": "focus sides",
+      "group": "window",
+      "value": "Left, Right, Source, Dest, Tree, Toggle, PathField",
+      "unit": "command keywords",
+      "source": "dopus.exe string 0x141831000 (SOURCE, DEST, FOCUS keywords)"
+    },
+    {
+      "name": "default split fraction",
+      "group": "window",
+      "value": 0.5,
+      "unit": "fraction of the pane area",
+      "estimated": true,
+      "source": "no default found in dopus.exe; only the splitter_pos setting at 0x141835f50, used by sub_140ab8bd0"
+    },
+    {
+      "name": "split fraction minimum",
+      "group": "window",
+      "value": 0.15,
+      "unit": "fraction of the pane area",
+      "estimated": true,
+      "source": "no clamp value found in dopus.exe"
+    },
+    {
+      "name": "split fraction maximum",
+      "group": "window",
+      "value": 0.85,
+      "unit": "fraction of the pane area",
+      "estimated": true,
+      "source": "no clamp value found in dopus.exe"
+    },
+    {
+      "name": "view modes",
+      "group": "views",
+      "value": "LargeIcons, SmallIcons, List, Details, Power, Thumbnails, Tiles",
+      "unit": "mode names",
+      "source": "dopus.exe string 0x14182cd00 (VIEW/K[...]), used by sub_14000fbe0"
+    },
+    {
+      "name": "view mode count",
+      "group": "views",
+      "value": 7,
+      "unit": "modes",
+      "source": "counted from VIEW/K[...] in dopus.exe string 0x14182cd00"
+    },
+    {
+      "name": "filepilot view modes",
+      "group": "views",
+      "value": "Details, List, Icons, Tiles, Thumbnails",
+      "unit": "mode names",
+      "source": "Directory File source; LargeIcons and SmallIcons folded into Icons, Power (preview) not implemented"
+    },
+    {
+      "name": "filepilot view mode count",
+      "group": "views",
+      "value": 5,
+      "unit": "modes",
+      "source": "Directory File source (ViewMode::ALL)"
+    },
+    {
+      "name": "sort columns",
+      "group": "sorting",
+      "value": "name, size, type, modified",
+      "unit": "sort keys",
+      "estimated": true,
+      "source": "SORTBY accepts field names such as name, modified and datetaken (dopus.exe strings 0x141845818 and 0x141845778, used by sub_1400116a0); these four are Directory File's set"
+    },
+    {
+      "name": "sort direction setting",
+      "group": "sorting",
+      "value": "On, Off, Toggle, ToggleSmart",
+      "unit": "SORTREVERSE values",
+      "source": "dopus.exe string 0x14183e1b8 'Set SORTREVERSE=toggle' used by sub_140ba8090; 0x141839d38 'sortreverse' used by sub_140b284e0"
+    },
+    {
+      "name": "sort numeric setting",
+      "group": "sorting",
+      "value": "On, Off, Toggle",
+      "unit": "SORTNUMERIC values",
+      "source": "dopus.exe string 0x141839d20 'sortnumeric' used by sub_140b284e0; SORTNUMERIC keyword in 0x141831000"
+    },
+    {
+      "name": "sort words setting",
+      "group": "sorting",
+      "value": "On, Off, Toggle",
+      "unit": "SORTWORDS values",
+      "source": "dopus.exe string 0x141831000 (SORTWORDS/K)"
+    },
+    {
+      "name": "folder ordering options",
+      "group": "sorting",
+      "value": "Folders, Files, Mixed, Cycle",
+      "unit": "SORTORDER values",
+      "source": "dopus.exe string 0x141831000 (SORTORDER/K, GROUPFOLDERSATTOP/K, KEEPFOLDERSALPHA/K)"
+    },
+    {
+      "name": "folders first by default",
+      "group": "sorting",
+      "value": true,
+      "unit": "true or false",
+      "estimated": true,
+      "source": "SORTORDER exists in dopus.exe but its default value was not found"
+    },
+    {
+      "name": "natural sort rule",
+      "group": "sorting",
+      "value": "digit runs compared by numeric value, leading zeros ignored, so img2 comes before img10",
+      "unit": "comparison rule",
+      "estimated": true,
+      "source": "no comparison routine found in dopus.exe (searched ev_95ee5973, ev_ca17baf7, ev_cd964641)"
+    },
+    {
+      "name": "size columns",
+      "group": "columns",
+      "value": "size, sizekb, sizeauto, disksize, disksizekb, disksizeauto",
+      "unit": "column names",
+      "source": "dopus.exe bundled sample script at string 0x141849d60"
+    },
+    {
+      "name": "size columns per group",
+      "group": "columns",
+      "value": 3,
+      "unit": "columns",
+      "source": "counted from the size/sizekb/sizeauto trio at dopus.exe string 0x141849d60"
+    },
+    {
+      "name": "size header click cycles format",
+      "group": "columns",
+      "value": "size to sizeauto, sizeauto to size, sizekb to size",
+      "unit": "behaviour",
+      "source": "dopus.exe sample script at string 0x141849d60 (COLUMNSREMOVE/COLUMNSADD pairs)"
+    },
+    {
+      "name": "size unit divisor",
+      "group": "columns",
+      "value": 1024,
+      "unit": "bytes per unit",
+      "estimated": true,
+      "source": "no size formatting routine found (searched ev_4243432b and ev_caad4647, which returned only the word 'bytes' at 0x1417d8a80)"
+    },
+    {
+      "name": "size decimal places below 10 units",
+      "group": "columns",
+      "value": 1,
+      "unit": "decimal places",
+      "estimated": true,
+      "source": "not found in dopus.exe"
+    },
+    {
+      "name": "size decimal places from 10 units",
+      "group": "columns",
+      "value": 2,
+      "unit": "decimal places",
+      "estimated": true,
+      "source": "not found in dopus.exe"
+    },
+    {
+      "name": "folder sizes on demand",
+      "group": "columns",
+      "value": "all, local, fixed, selected, off, toggle, skipjunctions",
+      "unit": "CALCFOLDERSIZES values",
+      "source": "dopus.exe string 0x141831000 (CALCFOLDERSIZES/K)"
+    },
+    {
+      "name": "date shows seconds",
+      "group": "columns",
+      "value": false,
+      "unit": "true or false",
+      "source": "derived: SHOWSECONDS=On,Off,Toggle exists in dopus.exe string 0x141831000, so seconds are opt-in; the format string itself was not found"
+    },
+    {
+      "name": "date format",
+      "group": "columns",
+      "value": "YYYY-MM-DD HH:MM",
+      "unit": "format",
+      "estimated": true,
+      "source": "no date format string found in dopus.exe"
+    },
+    {
+      "name": "quick filter command form",
+      "group": "filtering",
+      "value": "QUICKFILTER=VIEWFILTER with a pattern, !prev and !clear",
+      "unit": "command form",
+      "source": "dopus.exe string 0x141831000 (QUICKFILTER=VIEWFILTER)"
+    },
+    {
+      "name": "quick filter flags",
+      "group": "filtering",
+      "value": "showfiles, showdirs, hidefiles, hidedirs, disable, flatviewon, flatviewoff, regexpon, regexpoff, ignorediacriticson, anywordon, partialon, evalon",
+      "unit": "flags",
+      "source": "dopus.exe string 0x141831000 (QUICKFILTERFLAGS/O[...])"
+    },
+    {
+      "name": "quick filter match rule",
+      "group": "filtering",
+      "value": "space-separated words, all must match the name, * and ? wildcards",
+      "unit": "rule",
+      "estimated": true,
+      "source": "the original's flag set is richer and its matcher was not read"
+    },
+    {
+      "name": "hidden attribute mask",
+      "group": "filtering",
+      "value": 6,
+      "unit": "bit mask (FILE_ATTRIBUTE_HIDDEN 0x2 plus FILE_ATTRIBUTE_SYSTEM 0x4)",
+      "source": "Windows API constants; the original exposes the showhidden and HIDESYSTEMFILES toggles in dopus.exe string 0x141831000"
+    },
+    {
+      "name": "history commands",
+      "group": "navigation",
+      "value": "Go BACK, Go FORWARD, Go UP, Go CURRENT",
+      "unit": "command names",
+      "source": "dopus.exe strings matching ^Go (BACK|FORWARD|UP|CURRENT)$, evidence ev_e500865b"
+    },
+    {
+      "name": "tab limit",
+      "group": "navigation",
+      "value": "no limit, always at least one tab open",
+      "unit": "tabs",
+      "estimated": true,
+      "source": "no tab limit found in dopus.exe"
+    },
+    {
+      "name": "copy and move command variants",
+      "group": "operations",
+      "value": 81,
+      "unit": "strings matching ^(Copy|Move) [A-Z]",
+      "source": "dopus.exe string search, evidence ev_daf4c35d"
+    },
+    {
+      "name": "delete command variants",
+      "group": "operations",
+      "value": 15,
+      "unit": "strings matching ^Delete [A-Z]",
+      "source": "dopus.exe string search, evidence ev_4b018940"
+    },
+    {
+      "name": "rename command variants",
+      "group": "operations",
+      "value": 13,
+      "unit": "strings matching ^Rename ",
+      "source": "dopus.exe string search, evidence ev_a1dffdec"
+    },
+    {
+      "name": "conflict choices",
+      "group": "operations",
+      "value": "Replace, Skip Existing, Keep Both",
+      "unit": "choices",
+      "estimated": true,
+      "source": "the original's conflict prompt strings were not found"
+    },
+    {
+      "name": "duplicate name pattern",
+      "group": "operations",
+      "value": "name (2).ext, counting up",
+      "unit": "pattern",
+      "estimated": true,
+      "source": "not found in dopus.exe"
+    },
+    {
+      "name": "jobs bar setting",
+      "group": "operations",
+      "value": "On, Off, Toggle",
+      "unit": "JOBSBAR values",
+      "source": "dopus.exe string 0x141831000 (JOBSBAR/K)"
+    },
+    {
+      "name": "thumbnail source",
+      "group": "thumbnails",
+      "value": "the operating system shell thumbnail service, with cache, plugin and retry fallbacks",
+      "unit": "behaviour",
+      "source": "dopus.exe log strings 'GetShellThumbnailImage(%s) ...' used by sub_141211200, 'Thumbnail from cache' and 'GetThumbnailFromPlugin' used by sub_141213bb0"
+    },
+    {
+      "name": "thumbnail largest source file",
+      "group": "thumbnails",
+      "value": 33554432,
+      "unit": "bytes (32 MB)",
+      "estimated": true,
+      "source": "no thumbnail size limit found in dopus.exe"
+    },
+    {
+      "name": "thumbnail decode box",
+      "group": "thumbnails",
+      "value": 160,
+      "unit": "pixels per side",
+      "estimated": true,
+      "source": "SAVEFORMAT/...thumbsize shows the original's size is a setting, no default found"
+    },
+    {
+      "name": "status bar styles",
+      "group": "status bar",
+      "value": "Single, Dual, Independent, IndependentSame, Bottom, NoBottom, Glass, NoGlass",
+      "unit": "layouts",
+      "source": "dopus.exe string 0x141831000 (STATUSBARSTYLE/K)"
+    },
+    {
+      "name": "status bar item word",
+      "group": "status bar",
+      "value": "items",
+      "unit": "literal string",
+      "source": "dopus.exe string 0x1417db720, used by sub_140384ae0, sub_1407efda0 and sub_140a695b0"
+    },
+    {
+      "name": "status bar count sentence",
+      "group": "status bar",
+      "value": "N folders, M files",
+      "unit": "wording",
+      "estimated": true,
+      "source": "the exact sentence was not found in dopus.exe (searched ev_84900e1a)"
+    },
+    {
+      "name": "list control has a header row",
+      "group": "status bar",
+      "value": "ItemsView with a header and a list view",
+      "unit": "class names",
+      "source": "dopus.exe strings 0x1417d42f0 'ItemsView::Header', 0x1417d4688 'ItemsView::ListView' and 0x1417d4670 'ItemsView', used by sub_140384ae0 and sub_1407efda0"
+    },
+    {
+      "name": "default interface font",
+      "group": "text and fonts",
+      "value": "Segoe UI",
+      "unit": "font name",
+      "source": "dopus.exe string 0x14180bca0, used by sub_1406c43b0 at 0x1406c43de"
+    },
+    {
+      "name": "font is a setting per area",
+      "group": "text and fonts",
+      "value": "fontfiledisplay, fontfiledisplaygroups, fontfoldertabs, fontfoldertree, fontstatusbar, fontdialogs, fontlocationbar, fonttoolbars, fonttooltip, fonthotkeys, fontcode, fontthumbnaillabels",
+      "unit": "setting names",
+      "source": "dopus.exe strings 0x1417f99a0, 0x1417fa660, 0x1417fa820, 0x1417fa840, 0x1417fa940, 0x1417fa9c0, 0x1417fa9a0, 0x1417fa890, 0x1417fa808, 0x1417fa988, 0x1417fa6e0, 0x1417f9b70"
+    },
+    {
+      "name": "font install commands",
+      "group": "text and fonts",
+      "value": "InstallFont, INSTALLFONT, INSTALLFONT=user",
+      "unit": "command names",
+      "source": "dopus.exe strings 0x14180ef30 (sub_140734930), 0x14180f110 and 0x14180f138 (sub_140737e80)"
+    },
+    {
+      "name": "chinese text support comes from the system font",
+      "group": "text and fonts",
+      "value": "the program draws no letter shapes itself; any installed font can be chosen, so Chinese, Japanese and Korean letters appear as long as the chosen font has them",
+      "unit": "behaviour",
+      "source": "derived from the Segoe UI default at 0x14180bca0 and the per-area font settings listed above"
+    },
+    {
+      "name": "filepilot chinese font fallback files",
+      "group": "text and fonts",
+      "value": "msyh.ttc, msyh.ttf, simsun.ttc, simhei.ttf, Deng.ttf, msjh.ttc",
+      "unit": "font files",
+      "estimated": true,
+      "source": "Directory File choice: the original lets you pick a font in its settings instead, so no single file is named in dopus.exe"
+    },
+    {
+      "name": "interface text comes from a language library",
+      "group": "text and fonts",
+      "value": "LanguageStr, HasLanguage, LanguageCheck, ChangeLanguage, changelanguage.xml, Language pack could not be loaded!, Unable to open language library, English language library, user_interface:language, language_map",
+      "unit": "strings and setting names",
+      "source": "dopus.exe strings 0x1417cff80, 0x1417e57e0, 0x141861b0, 0x1418623e0, 0x1418617d8, 0x141861b30, 0x1417dc220, 0x14187dea0, 0x14185db30, 0x14185c788"
+    },
+    {
+      "name": "language command",
+      "group": "text and fonts",
+      "value": "LANGUAGE (also accepted by the FOLDER command), so a button or a hotkey can change the wording without the settings dialog",
+      "unit": "command keywords",
+      "source": "dopus.exe strings 0x141831000 (LANGUAGE/K/P) and 0x141861ec0 (FOLDER ... LANGUAGE/K)"
+    },
+    {
+      "name": "languages Directory File speaks",
+      "group": "text and fonts",
+      "value": "中文, English",
+      "unit": "languages",
+      "estimated": true,
+      "source": "Directory File choice: two built-in tables in src/lang.rs instead of a loadable language library; the original's own language library files were not examined"
+    },
+    {
+      "name": "default interface language",
+      "group": "text and fonts",
+      "value": "中文",
+      "unit": "language",
+      "estimated": true,
+      "source": "Directory File choice; the original's stored default was not found, because its wording is a loadable library that follows what is installed"
+    },
+    {
+      "name": "where the language is changed",
+      "group": "text and fonts",
+      "value": "语言 menu, plus --lang zh|en on the command line",
+      "unit": "places",
+      "estimated": true,
+      "source": "Directory File design; the original uses Set LANGUAGE=... or its ChangeLanguage screen (0x1418623e0)"
+    },
+    {
+      "name": "toolbar button height",
+      "group": "toolbar",
+      "value": 34.0,
+      "unit": "pixels",
+      "estimated": true,
+      "source": "Directory File choice, tall enough for a one-line word label in the 50 px toolbar; the original sizes its buttons from shipped images, which were not measured"
+    },
+    {
+      "name": "toolbar button minimum width",
+      "group": "toolbar",
+      "value": 46.0,
+      "unit": "pixels",
+      "estimated": true,
+      "source": "Directory File choice, so a one-letter word is still easy to hit"
+    },
+    {
+      "name": "toolbar label side padding",
+      "group": "toolbar",
+      "value": 22.0,
+      "unit": "pixels",
+      "estimated": true,
+      "source": "Directory File choice, added to the measured width of each label (ui::tool_button)"
+    },
+    {
+      "name": "toolbar label size",
+      "group": "toolbar",
+      "value": 13.5,
+      "unit": "points",
+      "estimated": true,
+      "source": "Directory File choice: words instead of icon shapes, which the original uses and Directory File does not copy"
+    },
+    {
+      "name": "toolbar height",
+      "group": "toolbar",
+      "value": 50,
+      "unit": "pixels",
+      "estimated": true,
+      "source": "Directory File choice; no toolbar height setting was found in the strings that were searched"
+    },
+    {
+      "name": "screenshot frames before capture",
+      "group": "self test",
+      "value": 120,
+      "unit": "frames",
+      "source": "Directory File --screenshot requirement: draw about 120 frames, then save the window and exit"
+    },
+    {
+      "name": "screenshot frame limit",
+      "group": "self test",
+      "value": 400,
+      "unit": "frames",
+      "source": "Directory File: the window closes at this frame even if the picture never arrives"
+    },
+    {
+      "name": "toast seconds",
+      "group": "self test",
+      "value": 3.5,
+      "unit": "seconds",
+      "estimated": true,
+      "source": "Directory File choice for short status messages"
+    },
+    {
+      "name": "column divider grab width",
+      "group": "columns",
+      "value": 6.0,
+      "unit": "pixels",
+      "estimated": true,
+      "source": "Directory File choice; picture-4.png shows the dividers but not how wide their hit area is"
+    },
+    {
+      "name": "narrowest name column",
+      "group": "columns",
+      "value": 90.0,
+      "unit": "pixels",
+      "estimated": true,
+      "source": "Directory File choice in src/columns.rs (MIN_NAME); neither picture states a minimum"
+    },
+    {
+      "name": "narrowest size or type column",
+      "group": "columns",
+      "value": 48.0,
+      "unit": "pixels",
+      "estimated": true,
+      "source": "Directory File choice in src/columns.rs (MIN_MID)"
+    },
+    {
+      "name": "narrowest modified column",
+      "group": "columns",
+      "value": 78.0,
+      "unit": "pixels",
+      "estimated": true,
+      "source": "Directory File choice in src/columns.rs (MIN_LAST), enough for a date and a time"
+    },
+    {
+      "name": "column widths are dragged and remembered",
+      "group": "columns",
+      "value": true,
+      "unit": "true or false",
+      "estimated": true,
+      "source": "picture-4.png is a heading row with a grey rule between the columns (#C4C4C4, 852 px, tools/find_colour.py); that a rule can be dragged is Directory File's reading of such a header, not something a picture shows"
+    },
+    {
+      "name": "renaming happens in the list",
+      "group": "rename",
+      "value": true,
+      "unit": "true or false",
+      "estimated": true,
+      "source": "picture-5.png is a list of names with nothing marking an edited row, so renaming in place is a judgement; Directory File draws the field with ui::rename_field"
+    },
+    {
+      "name": "renaming happens in every view, not only the lists",
+      "group": "rename",
+      "value": true,
+      "unit": "true or false",
+      "estimated": true,
+      "source": "the person asked on attachments/picture-9.png whether the rename can be cloned, so icon, tile and thumbnail cells now record where their name is drawn (ui::grid_body) and the same ui::rename_field is put over it; measured: shots/rename_grid.png holds 386 px of #CCE4F7 (the pre-selected name) at x=249..282, y=111..127, the same 386 px shots/rename.png holds in the list"
+    },
+    {
+      "name": "clicks that start an in-place rename",
+      "group": "rename",
+      "value": "the second click on the one already-selected file, list or tile; a double click opens instead",
+      "unit": "clicks",
+      "estimated": true,
+      "source": "the person reported that one click in a pane does not enter edit state (attachments/picture-9.png); the rule is ui::click_starts_rename, unit-tested, and no picture can show a click"
+    },
+    {
+      "name": "rename keys",
+      "group": "rename",
+      "value": "Enter writes the new name, Escape keeps the old one",
+      "unit": "keys",
+      "estimated": true,
+      "source": "Directory File choice; no keyboard shortcut table was found in dopus.exe's strings (fnd_4)"
+    },
+    {
+      "name": "path field along the top of a pane",
+      "group": "layout",
+      "value": false,
+      "unit": "true or false",
+      "estimated": true,
+      "source": "the person asked for the directory block at the top to go; ui::path_bar no longer draws it and ui::breadcrumbs was deleted, while Ctrl+L still opens the type-a-path box"
+    },
+    {
+      "name": "folder-name strip above a pane's buttons",
+      "group": "layout",
+      "value": false,
+      "unit": "true or false",
+      "estimated": true,
+      "source": "the person asked for the directory row above 返回/前进 to go (attachments/picture-8.png); ui::draw_pane only calls ui::tab_strip when a pane holds more than one tab, so a single folder shows no strip; measured: no #E4E4E4 band anywhere in shots/now.png (rows 76 and 90 are #F0F0F0 right up to the pane edge)"
+    },
+    {
+      "name": "a pane row, left to right",
+      "group": "layout",
+      "value": "navigation buttons, drive picker, type-a-path pencil, gap, quick filter",
+      "unit": "order of the parts",
+      "estimated": true,
+      "source": "attachments/picture-8.png shows the drive button at the far right and the person asked for it beside Refresh; measured in shots/now.png row 90: buttons x 204..309, drive picker x 314..374, pencil x 392..395, quick filter x 577..733"
+    },
+    {
+      "name": "drive picker button width",
+      "group": "layout",
+      "value": 62.0,
+      "unit": "pixels",
+      "estimated": true,
+      "source": "Directory File choice; neither strip states a width. The egui combo box that draws it was asked for 62 + 160 px, so it used to spill out and be clipped by the pane edge; it is now asked for 62 px, measured 314..374 in shots/now.png row 90"
+    },
+    {
+      "name": "drive picker distance after the Refresh button",
+      "group": "layout",
+      "value": 4.0,
+      "unit": "pixels",
+      "estimated": true,
+      "source": "Directory File choice, the same 4 px gap the other parts of the row use"
+    },
+    {
+      "name": "type-a-path button width",
+      "group": "layout",
+      "value": 26.0,
+      "unit": "pixels",
+      "estimated": true,
+      "source": "Directory File choice; it carries src/icons.rs's pencil, so the button is only as wide as an icon"
+    },
+    {
+      "name": "what picture-6.png is",
+      "group": "layout",
+      "value": "a 268 x 33 crop of Directory File's own path bar: the old drive button plus the start of the white path field",
+      "unit": "measurement",
+      "estimated": true,
+      "source": "tools/find_crop.py found it in shots/now.png at x=310 y=104 with 82.1 % of sampled pixels identical (80.3 % at x=852, the right pane); a crop cannot say what the sender meant by it"
+    },
+    {
+      "name": "what picture-7.png is",
+      "group": "layout",
+      "value": "a 1397 x 72 crop of both panes' tab strips and path rows, with the folder tree cut off at the left",
+      "unit": "measurement",
+      "estimated": true,
+      "source": "its palette is Directory File's own (#E4E4E4 28.2 %, #E0E0E0 5.1 %, #6090C0 and #3070B0 accents) and its #E8B34D drive dot sits 193 px left of the same dot in shots/now.png, i.e. at the tree's width; what was meant by the crop is inferred"
+    }
+  ]
+}

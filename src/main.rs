@@ -1,0 +1,138 @@
+//! Directory File — a dual-pane file manager.
+//! Hide the console window when launched from Explorer or a shortcut. The
+//! screenshot/help output is still attached if started from a console.
+#![cfg_attr(windows, windows_subsystem = "windows")]
+
+//! Usage: DirectoryFile [folder] [--screenshot <file.png>]
+
+mod app;
+mod audio_support;
+mod audio_tags;
+mod columns;
+mod clipboard;
+mod defaults;
+mod drives;
+mod icons;
+mod lang;
+mod model;
+mod ops;
+mod panel;
+mod preview;
+mod readme;
+mod recycle;
+mod rename_engine;
+mod sysicons;
+mod theme;
+mod tools;
+mod trash;
+mod ui;
+
+use std::path::PathBuf;
+
+fn print_help() {
+    println!("Directory File — a two-pane file manager");
+    println!();
+    println!("Usage: DirectoryFile [folder] [--screenshot <file.png>]");
+    println!();
+    println!("  folder                 start in this folder (default: your home folder)");
+    println!("  --screenshot <file>    draw the window, save it as a PNG, then exit");
+    println!("  --lang zh|en           start in Chinese (default) or English");
+    println!("  --theme cool|dark|warm|xp|sage|opus      start with a colour theme");
+    println!("                        system = follow Windows, time = follow the clock");
+    println!("  --set-default          register this program as the program Windows");
+    println!("                        opens folders with, then exit");
+    println!("  --restore-default      give the folders back to Windows Explorer");
+    println!("  -h, --help             show this text");
+}
+
+fn main() -> eframe::Result<()> {
+    let mut screenshot: Option<PathBuf> = None;
+    let mut lang: Option<lang::Lang> = None;
+    let mut theme: Option<theme::Theme> = None;
+    let mut start: Option<PathBuf> = None;
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let mut i = 0;
+    while i < args.len() {
+        let arg = args[i].clone();
+        match arg.as_str() {
+            "--screenshot" => {
+                if let Some(value) = args.get(i + 1) {
+                    screenshot = Some(PathBuf::from(value));
+                    i += 2;
+                    continue;
+                } else {
+                    eprintln!("--screenshot needs a file name, for example: --screenshot shots/now.png");
+                }
+            }
+            "--lang" => {
+                match args.get(i + 1).map(|s| s.as_str()) {
+                    Some("zh") => lang = Some(crate::lang::Lang::Zh),
+                    Some("en") => lang = Some(crate::lang::Lang::En),
+                    _ => eprintln!("--lang needs zh or en"),
+                }
+                i += 2;
+                continue;
+            }
+            "--theme" => {
+                match args.get(i + 1).map(|s| s.as_str()) {
+                    Some("cool") => theme = Some(theme::Theme::Cool),
+                    Some("dark") => theme = Some(theme::Theme::Dark),
+                    Some("warm") => theme = Some(theme::Theme::Warm),
+                    Some("xp") => theme = Some(theme::Theme::Xp),
+                    Some("sage") => theme = Some(theme::Theme::Sage),
+                    Some("opus") => theme = Some(theme::Theme::Opus),
+                    Some("system") => theme = Some(theme::Theme::System),
+                    Some("time") => theme = Some(theme::Theme::TimeOfDay),
+                    _ => eprintln!(
+                        "--theme needs cool, dark, warm, xp, sage, opus, system or time"
+                    ),
+                }
+                i += 2;
+                continue;
+            }
+            "--set-default" => {
+                match defaults::register() {
+                    Ok(()) => {
+                        println!(
+                            "registered: {}",
+                            defaults::handler_command()
+                        );
+                        println!("double-clicking a folder now opens this program.");
+                        return Ok(());
+                    }
+                    Err(e) => {
+                        eprintln!("could not register: {e}");
+                        return Ok(());
+                    }
+                }
+            }
+            "--restore-default" => {
+                match defaults::restore_explorer() {
+                    Ok(()) => {
+                        println!("Windows Explorer handles folders again.");
+                        return Ok(());
+                    }
+                    Err(e) => {
+                        eprintln!("could not restore Explorer: {e}");
+                        return Ok(());
+                    }
+                }
+            }
+            "-h" | "--help" => {
+                print_help();
+                return Ok(());
+            }
+            other if other.starts_with('-') => {
+                eprintln!("unknown option: {other} (try --help)");
+            }
+            other => {
+                start = Some(PathBuf::from(other));
+            }
+        }
+        i += 1;
+    }
+    if let Some(t) = theme {
+        theme::set_for_session(t);
+    }
+    app::run(screenshot, start, lang)
+}

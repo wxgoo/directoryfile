@@ -1,0 +1,85 @@
+[
+  {
+    "before": "self test",
+    "rows": [
+      {
+        "name": "interface text comes from a language library",
+        "group": "text and fonts",
+        "value": "LanguageStr, HasLanguage, LanguageCheck, ChangeLanguage, changelanguage.xml, Language pack could not be loaded!, Unable to open language library, English language library, user_interface:language, language_map",
+        "unit": "strings and setting names",
+        "source": "dopus.exe strings 0x1417cff80, 0x1417e57e0, 0x141861b0, 0x1418623e0, 0x1418617d8, 0x141861b30, 0x1417dc220, 0x14187dea0, 0x14185db30, 0x14185c788"
+      },
+      {
+        "name": "language command",
+        "group": "text and fonts",
+        "value": "LANGUAGE (also accepted by the FOLDER command), so a button or a hotkey can change the wording without the settings dialog",
+        "unit": "command keywords",
+        "source": "dopus.exe strings 0x141831000 (LANGUAGE/K/P) and 0x141861ec0 (FOLDER ... LANGUAGE/K)"
+      },
+      {
+        "name": "languages FilePilot speaks",
+        "group": "text and fonts",
+        "value": "中文, English",
+        "unit": "languages",
+        "estimated": true,
+        "source": "FilePilot choice: two built-in tables in src/lang.rs instead of a loadable language library; the original's own language library files were not examined"
+      },
+      {
+        "name": "default interface language",
+        "group": "text and fonts",
+        "value": "中文",
+        "unit": "language",
+        "estimated": true,
+        "source": "FilePilot choice; the original's stored default was not found, because its wording is a loadable library that follows what is installed"
+      },
+      {
+        "name": "where the language is changed",
+        "group": "text and fonts",
+        "value": "语言 menu, plus --lang zh|en on the command line",
+        "unit": "places",
+        "estimated": true,
+        "source": "FilePilot design; the original uses Set LANGUAGE=... or its ChangeLanguage screen (0x1418623e0)"
+      },
+      {
+        "name": "toolbar button height",
+        "group": "toolbar",
+        "value": 34.0,
+        "unit": "pixels",
+        "estimated": true,
+        "source": "FilePilot choice, tall enough for a one-line word label in the 50 px toolbar; the original sizes its buttons from shipped images, which were not measured"
+      },
+      {
+        "name": "toolbar button minimum width",
+        "group": "toolbar",
+        "value": 46.0,
+        "unit": "pixels",
+        "estimated": true,
+        "source": "FilePilot choice, so a one-letter word is still easy to hit"
+      },
+      {
+        "name": "toolbar label side padding",
+        "group": "toolbar",
+        "value": 22.0,
+        "unit": "pixels",
+        "estimated": true,
+        "source": "FilePilot choice, added to the measured width of each label (ui::tool_button)"
+      },
+      {
+        "name": "toolbar label size",
+        "group": "toolbar",
+        "value": 13.5,
+        "unit": "points",
+        "estimated": true,
+        "source": "FilePilot choice: words instead of icon shapes, which the original uses and FilePilot does not copy"
+      },
+      {
+        "name": "toolbar height",
+        "group": "toolbar",
+        "value": 50,
+        "unit": "pixels",
+        "estimated": true,
+        "source": "FilePilot choice; no toolbar height setting was found in the strings that were searched"
+      }
+    ]
+  }
+]

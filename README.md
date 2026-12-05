@@ -1,0 +1,128 @@
+<div align="center">
+
+<img src="docs/icon.png" width="96" alt="Directory File">
+
+# Directory File
+
+**一个用 Rust + eframe/egui 写的 Windows 双栏文件管理器**
+*A two-pane file manager for Windows, written in Rust with eframe/egui*
+
+[English](#english) · [功能](#功能-features) · [截图](#截图-screenshots) · [编译](#编译-building) · [主题](#主题-themes)
+
+</div>
+
+---
+
+## 简介
+
+Directory File（内部代号 **FilePilot**）是一个**双栏**文件管理器：左边是文件夹树，
+中间是一条命令栏，右边是文件列表。目标是把经典 Windows 文件管理器的那些好用之处
+——地址栏每一段都能点、回收站能还原、批量改名带预览、预览区能翻页——重新做一遍，
+并且不依赖任何外部程序。
+
+* **纯 Rust 实现**，界面用 eframe/egui 0.31，没有 C++/MFC，也没有 WebView。
+* **不装第三方东西也能干活**：解压 zip/tar/tar.gz、读 EPUB/DOCX/PDF/CBZ、算 MD5、
+  改音频标签、批量改名、写 CSV 导出清单，全部内置。
+* **和 Windows 好好相处**：剪贴板互通（可以在资源管理器里复制、在这里粘贴）、
+  删除进回收站可还原、可注册成默认资源管理器。
+
+## 功能 Features
+
+| | |
+|---|---|
+| **双栏 + 文件夹树** | 「此电脑」为根，下面是桌面/文档/下载/图片、磁盘、回收站、网络；双击树节点展开并打开 |
+| **回收站** | 树里的回收站列出所有盘的内容，可**还原**、**永久删除**、**清空**；删除默认进回收站，Shift+Delete 才是永久删 |
+| **剪贴板互通** | 复制/剪切写到系统剪贴板（含剪切标记），粘贴能从资源管理器、其它程序取文件 |
+| **就地改名** | F2 直接在列表里改名字，不弹窗；多选可批量改名，支持序号/扩展名/大小写等规则 |
+| **预览区** | F3 打开预览窗：图片、文本、Markdown、EPUB、DOCX、PDF、CBZ、音频（播放与标签编辑） |
+| **内置解压** | zip/jar、tar、tar.gz/tgz、单个 .gz 直接解，7z/rar/iso 交给外部程序 |
+| **压缩打包** | 右键「压缩为 ZIP…」，文件夹在压缩包里保留目录结构 |
+| **查找** | Alt+F7 按名字/大小/时间过滤；结果可批量改名或复制 |
+| **导出清单** | 把当前目录导成 CSV，交给 Excel 之类的工具 |
+| **主题** | 冷灰蓝、暗夜、暖米黄、**Windows XP (Luna)**、抹茶绿、Opus 经典银蓝，外加跟随系统/按时间切换 |
+| **其它** | 缩略图、标签页、批量重命名、属性、哈希、音频标签、媒体库、书签 |
+
+## 截图 Screenshots
+
+XP 复古主题（Windows Luna 蓝）：
+
+![XP 主题](docs/screenshot-xp.png)
+
+Opus 经典银蓝主题：
+
+![Opus 主题](docs/screenshot-opus.png)
+
+暖米黄主题：
+
+![暖米黄主题](docs/screenshot-warm.png)
+
+## 编译 Building
+
+需要 Rust（<https://rustup.rs>）：
+
+```bash
+git clone https://github.com/wxgoo/directoryfile.git
+cd directoryfile
+cargo build --release          # 产物在 target/release/DirectoryFile.exe
+cargo test                     # 149 个单元测试
+```
+
+命令行参数：
+
+```
+DirectoryFile.exe [文件夹] [--theme xp|opus|warm|cool|dark|sage|system|time]
+                          [--lang zh|en] [--screenshot 输出.png]
+                          [--set-default] [--restore-default]
+```
+
+`--set-default` 把自己注册成 Windows 的默认资源管理器（双击文件夹即本程序打开），
+`--restore-default` 再还回去。
+
+## 主题 Themes
+
+| 主题 | 说明 |
+|---|---|
+| 冷灰蓝 / Cool | 默认的冷色调 |
+| 暗夜 / Dark | 深色 |
+| 暖米黄 / Warm | 唯一的暖色系 |
+| **XP 复古 / Windows XP (Luna)** | 蓝窗框、米灰边框、淡黄文件夹图标 |
+| 抹茶绿 / Matcha | 灰绿窗体、叶片绿的文件夹 |
+| Opus 经典银蓝 | 银灰窗体、白列表、经典蓝选中与蓝色文件名 |
+| 跟随系统 / 按时间切换 | 读 Windows 的深浅色，或 19:00–07:00 自动变暗 |
+
+## 说明 Notes
+
+* 这是一个**原创程序**：借鉴的是行为，不是任何其它程序的代码、图标或名字。
+* 来源项目：[MultiTool Office Next](https://github.com/d8349565/MultiTool-Office-Next.git)（原作者 Lee），Apache-2.0。
+  详见 [NOTICE](MULTITOOL-NOTICE.txt) 与 [LICENSE](LICENSE)。
+* 开发过程中的取舍与实现细节都记在 [MECHANICS.md](MECHANICS.md) 里——从剪贴板的
+  OLE 数据对象到回收站 `$I` 文件的解析，都写了为什么这么做。
+
+---
+
+<div align="center">
+
+## English
+
+**Directory File** (code name **FilePilot**) is a two-pane file manager for
+Windows, written in Rust with eframe/egui 0.31. Folder tree on the left, a
+column of commands in the middle, file list on the right.
+
+It does the everyday things well and needs no extra tools installed: archives
+(zip/tar/tar.gz) are unpacked in-process, EPUB/DOCX/PDF/CBZ can be read, files
+can be renamed in place with a batch mode, pictures and audio can be previewed,
+and the clipboard talks to Explorer in both directions. Deleted files go to the
+Recycle Bin and can be put back.
+
+Six colour themes (cool, dark, warm, **Windows XP / Luna**, matcha, Directory
+Opus silver-blue) plus two automatic ones.
+
+This is an original program: its *behaviour* was studied, not anybody else's
+code, logos or names.
+
+Build with `cargo build --release`, test with `cargo test`.
+
+Derived from [MultiTool Office Next](https://github.com/d8349565/MultiTool-Office-Next.git)
+by Lee, Apache-2.0 — see [NOTICE](MULTITOOL-NOTICE.txt) and [LICENSE](LICENSE).
+
+</div>

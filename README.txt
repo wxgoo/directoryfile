@@ -1,0 +1,259 @@
+Directory File - source code
+============================
+
+A two-pane file manager written in Rust with eframe/egui 0.31.
+It is an original program; only its behaviour was studied, not any other
+program's code, logos or names.
+
+How to build and run
+--------------------
+Install Rust (https://rustup.rs), then in this folder:
+
+    cargo build                 # compile
+    cargo test                  # 149 unit tests
+    cargo run -- --screenshot shots/now.png
+                                # draw the window once, save it as a PNG, exit
+
+The app only ever draws a window on request:
+  cargo run -- --screenshot shots/chinese.png sample_zh   # show app/sample_zh
+  cargo run -- --screenshot shots/english.png --lang en sample_zh
+
+Colour themes
+-------------
+Six built-in themes: Cool grey-blue, Dark night, Warm beige, Windows XP (Luna),
+Matcha green and Directory Opus (silver chrome, white lists, classic blue
+selection and blue folder names), plus two automatic ones: "跟随系统 / Follow
+the system" takes the light or dark setting from Windows itself, and "按时间
+切换 / By time of day" is dark from 19:00 until 07:00. Matcha is a
+deliberately different hue and
+value: a grey-green window, off-white content, leaf-green folder glyphs and
+pale-green selection pills. Pick one from View > Theme in the menu bar; the
+choice is remembered in APPDATA/DirectoryFile/theme.txt. You can also start
+with a specific theme for screenshots:
+
+  DirectoryFile.exe --screenshot shot.png --theme opus [folder]
+  --theme cool | dark | warm | xp | sage | opus | system | time
+                                system = follow Windows, time = follow the clock
+
+The Directory Opus theme also brings larger navigation buttons with
+right-click Back/Forward history and a Locations menu, and a split breadcrumb
+field: each path segment is a button, its little › / ▾ arrow lists the child
+folders below it, and the right side still offers path editing and the current
+folder list. Right-click a details column heading for the Sort By menu.
+The folder tree on the left is built like Explorer's: "This PC" is the only
+root and it is open at start-up. Inside it come 桌面 (Desktop), 文档
+(Documents), 下载 (Downloads) and 图片 (Pictures), then the drives, then the
+Recycle Bin and the network. The other shell folders are left out so the
+panel stays short. Double-clicking a tree folder reveals the child folders
+below it and opens it in the active file pane.
+
+Clicking 回收站 / Recycle Bin opens a window with everything in the bins of
+every drive: the name, the path the file had, and check boxes. 还原 puts the
+files back where they were, 永久删除 removes them from the bin for good, and
+清空回收站 empties every bin.
+
+The window opens maximized; $RECYCLE.BIN and "System Volume Information" are
+left out of the tree and of the file list.
+
+Self-test switches used while checking the layout (development only):
+  FILEPILOT_RENAME_DEMO=1        open the in-place rename field in the list
+  FILEPILOT_GRID_RENAME_DEMO=1   the same field in the tile view
+  FILEPILOT_COLS_DEMO=1          widen the name column
+  FILEPILOT_EXPAND_DEMO=a|b/c    open one or more folders in place, e.g.
+                                FILEPILOT_EXPAND_DEMO=项目资料|项目资料/设计
+                                (paths are relative to the pane's folder)
+  FILEPILOT_MENU_DEMO=1          draw a stand-in view menu made of the same
+                                egui selectable_labels, to check that a
+                                selected item keeps readable text in every
+                                theme (no solid colour blocks)
+  FILEPILOT_TOOL_DEMO=viewer     open the resizable F3 preview dock on the
+                                first file in the start folder (used for the
+                                preview-*.png self-checks)
+  FILEPILOT_EXTRACT_DEMO=1       build a sample archive next to the start
+                                folder and unpack it, so the screenshot shows
+                                the built-in extraction working
+  FILEPILOT_EXTRACT_MENU_DEMO=1  draw the archive commands of the right-click
+                                menu as a stand-in, to check their layout
+  FILEPILOT_DIALOG_DEMO=1        open the Properties dialog at start-up, so a
+                                screenshot can check its close button
+
+Folders in the file list have a `>` / `v` arrow. Clicking it - or pressing
+Right on a folder - reveals that folder's children as indented rows in the
+same list; pressing Left on an open folder folds them again. Each pane keeps
+its own expansion state; the sidebar tree is unaffected.
+
+What is in here
+---------------
+  src/main.rs      start-up, command line, the --screenshot self-test
+  src/app.rs       the window: menus, toolbar, panes, actions
+  src/panel.rs     a pane, its tabs, the folder tree, selection
+  src/model.rs     reading folders, sorting, formatting, thumbnails
+  src/ops.rs       copy, move, rename, delete, new folder, zip
+  src/ui.rs        everything that is drawn: path row, lists, icon views,
+                   the in-place rename field, the folder tree
+  src/preview.rs   F3 built-in preview: text/book/image/media loaders, the
+                   SWF header reader and the audio/video players
+  src/defaults.rs  registering this program as the program Windows opens
+                   folders with, and giving them back to Explorer
+  src/readme.rs    the manual shown by F1 / Help > About, in Chinese and
+                   in English
+  src/columns.rs   the four details columns and their dragged widths
+  src/drives.rs    the machine's drives and their free space
+  src/icons.rs     the small drawn glyphs
+  src/lang.rs      the Chinese/English word list
+
+  MECHANICS.md     what Directory File copies from the original and what was
+                   guessed, with the evidence for each row
+  mechanics.json   the same rules as data
+  tools/           the small Python helpers used to measure screenshots, and
+                   make_icon.py which draws the program icon
+  sample_zh/       a folder of Chinese-named files used by the screenshots
+
+The screenshots (the shots/ folder) are left out of this archive: they are
+what the program draws, and the commands above make them again.
+
+Opening and renaming
+--------------------
+Double-click a file (or press Enter) to open it with its associated Windows
+program. The Windows shell is called directly, so no cmd/console window
+flashes first. Folders open in the same pane.
+
+Click a file once to select it, then click that same file once more (a *slow*
+second click) to turn its name into an edit field; F2 does the same. A quick
+double click always opens instead of renaming: the rename waits 330 ms (just
+past egui's 0.3 s double-click window) and is cancelled by the second click.
+
+Ctrl+click adds files to the selection, Shift+click takes a range, and a drag
+selects a block. The middle column's 复制 / 移动 buttons (F5 / F6) copy or move
+the whole selection to the other pane - including files inside a folder that
+was opened in place - and the panes keep that selection when they are
+refreshed.
+
+Copy (Ctrl+C) and cut (Ctrl+X) put the files on the Windows clipboard, so
+they can be pasted into Explorer or any other program; paste (Ctrl+V) takes
+the files from the clipboard, wherever they were copied - in Explorer, in
+another program, or here. Ctrl+Shift+V pastes into the other pane. Windows 11
+keeps copied files in an OLE data object rather than in the plain file list
+format, so the program asks the clipboard for the list in both ways.
+
+The desktop: 工具 > 双击桌面时打开本程序 / Tools > Open this program when the
+desktop is double-clicked makes a double-click on the empty desktop open
+this program with the desktop shown (the command line has
+--set-desktop-handler and --restore-desktop-handler for the same thing).
+The switch shows a tick when it is on and a cross when it is off. The shell
+reads its handlers when it starts, so the menu has
+工具 > 重启资源管理器（让设置生效）/ Restart Windows Explorer to make the
+change reach the desktop.
+
+The middle column between the two file panes holds the commands - search,
+view, copy, move, batch rename, audio tags, new folder, properties - as
+icons without words; the name and the shortcut show up when the mouse rests
+on one.
+
+The right-click menu on an empty place reads like Explorer's: 查看 (view),
+排序方式 (sort by), 刷新 (refresh), 粘贴 (paste), 新建 (new), 属性
+(properties), and the commands that work on the folder. It opens both in an
+empty folder and in the space under the last file.
+
+Delete moves the files to the Recycle Bin, where they can be brought back;
+Shift+Delete deletes them for good. The confirmation window says which of
+the two is going to happen.
+
+"压缩为 ZIP…" in the context menu packs the selection into a zip archive
+(folders keep their names inside it). "在此处打开命令行" opens a command line
+in that folder.
+
+Every dialog (new folder, rename, delete, conflict, properties, path) has a
+close button in the top right of its title bar, so it can be dismissed
+without scrolling down to the button at the bottom.
+
+Built-in preview (F3)
+---------------------
+Select a file and press F3 (or the "查看 / View" toolbar button) to open the
+resizable right-hand preview dock instead of launching an external program.
+Loading happens on a worker thread, so a large book or an ffmpeg conversion
+never freezes the window. "跟随选中文件 / Follow selection" is on by default:
+clicking another file in the list previews it immediately. Esc, the dock's ✕
+button, or F3 on the same file closes it.
+
+  Text        .txt/.md/.json/.xml/.csv/.log/.rs/... UTF-8, with a GBK/CP936
+              fallback for old Chinese files; binary data falls back to a hex
+              dump. Binary files show the first 2 MB.
+  Images      .png/.jpg/.jpeg/.gif/.bmp/.webp/.ico/.tga, scaled to fit.
+  Books       .epub (container.xml -> OPF spine -> XHTML chapters, cover),
+              .docx (word/document.xml paragraphs), .cbz (zip of comic pages
+              with page navigation), .pdf (lopdf text extraction, one chapter
+              per page; scanned/image PDFs with no reliable text layer fall
+              back to embedded page images with page navigation, first 40
+              pages), .fb2/.rtf (tags stripped).
+  Audio       .mp3/.wav/.flac/.ogg/.m4a/.aac/... tags + ffprobe metadata,
+              keyframe/cover strip, and built-in playback: ffmpeg decodes to
+              a temporary WAV on a worker thread and WinMM PlaySoundW plays
+              it asynchronously. Play / Stop, elapsed time.
+  Video       .mp4/.mkv/.avi/.mov/... tags + ffprobe metadata, first frame
+              and 6 keyframes, and built-in silent frame playback: ffmpeg
+              pipes raw RGB24 at 480x270 / 12 fps into an egui texture.
+              Play frames / Stop. Sound needs "Open externally".
+  Flash/SWF   Parses the SWF header (signature, version, compression, stage
+              size, frame rate, frame count) and explains that Flash Player
+              was discontinued in 2020 and a full ActionScript VM is not
+              bundled. If Ruffle is installed a button opens the SWF there.
+  Unsupported .mobi/.azw/.azw3/.chm/.djvu/.cbr/.xps/.ps say so explicitly
+              instead of showing garbage; use "用系统程序打开".
+
+Audio/video metadata and playback need ffmpeg/ffprobe on PATH; without them
+the preview still shows tags and file size plus a clear message. All console
+helpers are launched with CREATE_NO_WINDOW, so nothing flashes a black box.
+The players stop when the window closes or the file changes (their Drop
+implementations kill ffmpeg and free the temporary WAV).
+
+Archives (right click)
+----------------------
+Right-clicking an archive adds three commands to the menu:
+
+  解压到当前文件夹 / Extract here
+        unpacks it into the folder that holds it
+  解压到 <名字> / Extract to <name>
+        unpacks it into a new folder of its own (the name is free if it is
+        taken) and opens that folder when the job finishes
+  使用外部解压程序 / Extract with an external program
+        hands the file to 7-Zip, WinRAR or the tar that ships with Windows
+
+Built in: .zip/.jar, .tar, .tar.gz/.tgz and a single .gz. Everything else
+(.7z, .rar, .iso, .bz2, .xz) is unpacked by the outside program when one is
+installed; the menu says so plainly when there is none. Extraction runs on a
+worker thread with a progress line and a stop button, entries that would
+escape the target folder are refused, and several selected archives are
+unpacked one after the other.
+
+Default file manager
+--------------------
+Windows has no file-manager picker of its own, so "工具 / Tools > 设置为默认
+资源管理器 / Set as the default file manager" writes the shell keys for
+folders, drives and "This PC" under HKEY_CURRENT_USER. Double-clicking a
+folder in Explorer then opens this program with that folder, and the entry in
+the Explorer context menu is named "Directory File" with the program's icon
+instead of the raw command line. The same menu offers "恢复 Windows 资源管理器
+/ Restore Windows Explorer" to put Explorer back. No administrator rights are
+needed and only your own account is changed - but the registration points at
+the program's current path, so run it from a fixed place before you register
+it.
+
+The same two commands work from the command line, which is handy for a
+shortcut:
+
+  DirectoryFile.exe --set-default      register this program, then exit
+  DirectoryFile.exe --restore-default   give the folders back to Explorer
+
+The manual
+----------
+F1, or 帮助 / Help > 关于 Directory File, opens the manual in a window.
+It is written twice - Chinese and English - and the window shows the one that
+matches the language chosen in the menu, changing with it while the window is
+open. The window has a close button in its title bar.
+
+Searching
+---------
+In the search window (Alt+F7) the name field starts the search when Enter is
+pressed; the location field and the "containing text" field do the same. The
+button is still there for the times when the mouse is the faster way.
