@@ -497,6 +497,42 @@ fn folder_children(path: &Path) -> Vec<(String, PathBuf)> {
     out
 }
 
+/// One breadcrumb label: text only, with an underline on hover - never a
+/// button plate around it.
+fn crumb_text(
+    ui: &mut egui::Ui,
+    p: &egui::Painter,
+    id: egui::Id,
+    label: &str,
+    x: &mut f32,
+    cy: f32,
+    ink: Color32,
+) -> egui::Response {
+    let font = FontId::proportional(12.5);
+    let w = ui.fonts(|f| f.layout_no_wrap(label.to_string(), font.clone(), ink).size().x);
+    let rect = Rect::from_min_size(egui::pos2(*x, cy - 11.0), Vec2::new(w, 22.0));
+    *x += w;
+    let resp = ui.interact(rect, id, Sense::click());
+    let hot = resp.hovered() || resp.is_pointer_button_down_on();
+    p.text(
+        egui::pos2(rect.left(), cy),
+        Align2::LEFT_CENTER,
+        label,
+        font,
+        if hot { ACCENT() } else { ink },
+    );
+    if hot {
+        p.line_segment(
+            [
+                egui::pos2(rect.left(), rect.bottom() - 1.0),
+                egui::pos2(rect.right(), rect.bottom() - 1.0),
+            ],
+            Stroke::new(1.0, ACCENT()),
+        );
+    }
+    resp
+}
+
 fn path_field(
     ui: &mut egui::Ui,
     pane: &mut Pane,
@@ -504,16 +540,10 @@ fn path_field(
     index: usize,
     rect: Rect,
 ) {
+    // The address strip is plain text on the toolbar, not a framed input:
+    // only the editable path field (when active) draws its own box.
     let painter = ui.painter().clone();
-    painter.rect_filled(rect, cr(3), crate::theme::current().list_bg);
-    // Directory Opus frames its location field in blue; other themes keep
-    // their usual neutral border.
-    let frame_ink = if crate::theme::is_opus() {
-        ACCENT()
-    } else {
-        crate::theme::current().search_border
-    };
-    painter.rect_stroke(rect, cr(3), Stroke::new(1.0_f32, frame_ink), egui::StrokeKind::Outside);
+    painter.rect_filled(rect, cr(3), BG_PANE());
 
     let mut navigate: Option<PathBuf> = None;
     let mut begin_edit = false;
@@ -545,20 +575,10 @@ fn path_field(
             tab.path_text = pretty_path(&tab.path);
         }
     } else {
-        // Split the field into a fixed-width right-hand control area and a
-        // breadcrumb area. Every crumb is now a split control: the name
-        // navigates, the small arrow lists that folder's child directories,
-        // exactly like the Directory Opus location field.
-        let inner = rect.shrink2(Vec2::new(3.0, 1.0));
-        let right_w = 54.0_f32.min(inner.width() * 0.3).max(36.0);
-        let right_rect = Rect::from_min_size(
-            egui::pos2(inner.right() - right_w, inner.top()),
-            Vec2::new(right_w, inner.height()),
-        );
-        let crumb_rect = Rect::from_min_max(
-            inner.min,
-            egui::pos2((right_rect.left() - 3.0).max(inner.left() + 20.0), inner.max.y),
-        );
+        // Plain, box-free breadcrumb: labels and enlarged chevrons only.
+        let inner = rect.shrink2(Vec2::new(4.0, 1.0));
+        let cy = inner.center().y;
+        let p = ui.painter().clone();
         let current = tab.path.clone();
         let this_pc = model::is_this_pc(&current);
         let drive_label = if this_pc {
@@ -590,217 +610,185 @@ fn path_field(
             }
         }
         let all_crumbs = crumbs.clone();
-        let crumb_budget = (crumb_rect.width() - 84.0).max(70.0);
-        let mut shown_crumbs: Vec<(String, PathBuf)> = Vec::new();
-        let mut used_width = 0.0_f32;
+        let font = FontId::proportional(12.5);
+        let text_w = |s: &str| {
+            ui.fonts(|f| f.layout_no_wrap(s.to_string(), font.clone(), TEXT()).size().x)
+        };
+        // Explorer keeps one dropdown chevron at the far right and nothing
+        // else; the crumbs grow up to that point.
+        let right_start = inner.right() - 24.0;
+        let this_pc_label = lang::bi("此电脑", "This PC").to_string();
+        let fixed = 20.0
+            + text_w(&this_pc_label) + 17.0
+            + text_w(&drive_label) + 17.0;
+        let budget = (right_start - inner.left() - 6.0 - fixed).max(40.0);
+        let mut shown: Vec<(String, PathBuf)> = Vec::new();
+        let mut used = 0.0_f32;
         let mut omitted = false;
         for (label, path) in crumbs.iter().rev() {
-            let text_w = ui.fonts(|f| {
-                f.layout_no_wrap(label.clone(), FontId::proportional(12.0), TEXT())
-                    .size()
-                    .x
-            });
-            let width = text_w + 30.0;
-            if used_width + width > crumb_budget && !shown_crumbs.is_empty() {
+            let w = text_w(label) + 17.0;
+            if used + w > budget && !shown.is_empty() {
                 omitted = true;
                 break;
             }
-            used_width += width;
-            shown_crumbs.push((label.clone(), path.clone()));
+            used += w;
+            shown.push((label.clone(), path.clone()));
         }
-        shown_crumbs.reverse();
-        let last = shown_crumbs.len().saturating_sub(1);
+        shown.reverse();
 
-        ui.scope_builder(
-            egui::UiBuilder::new()
-                .max_rect(crumb_rect)
-                .layout(egui::Layout::left_to_right(egui::Align::Center)),
-            |ui| {
-                ui.spacing_mut().item_spacing = Vec2::new(1.0, 0.0);
-                ui.spacing_mut().button_padding = Vec2::new(4.0, 2.0);
-                ui.visuals_mut().widgets.inactive.bg_fill = Color32::TRANSPARENT;
-                ui.visuals_mut().widgets.inactive.weak_bg_fill = Color32::TRANSPARENT;
-                ui.visuals_mut().widgets.hovered.bg_fill = HOVER();
-                ui.visuals_mut().widgets.hovered.weak_bg_fill = HOVER();
-                ui.visuals_mut().widgets.active.bg_fill = HOVER();
-                ui.visuals_mut().widgets.active.weak_bg_fill = HOVER();
+        let mut x = inner.left();
+        // Explorer puts a folder glyph before the "This PC" crumb.
+        let icon_rect = Rect::from_min_size(egui::pos2(x, cy - 10.0), Vec2::new(18.0, 20.0));
+        x += 20.0;
+        icons::folder(&p, icon_rect, false, false);
 
-                // The little folder/drive square at the start of the field.
-                let (drive_icon_rect, drive_icon_resp) =
-                    ui.allocate_exact_size(Vec2::new(21.0, 24.0), Sense::click());
-                let hot_drive = drive_icon_resp.hovered() || drive_icon_resp.is_pointer_button_down_on();
-                if hot_drive {
-                    ui.painter().rect_filled(drive_icon_rect, cr(2), HOVER());
-                }
-                icons::paint(ui.painter(), Icon::Drive, drive_icon_rect.shrink2(Vec2::new(2.0, 4.0)), ACCENT());
-                if drive_icon_resp
-                    .on_hover_text(lang::bi("转到驱动器根目录", "Go to drive root"))
-                    .clicked()
-                {
-                    navigate = Some(drive_root.clone());
-                }
-
-                let drive_resp = ui.add(
-                    egui::Button::new(
-                        egui::RichText::new(drive_label.clone())
-                            .size(12.5)
-                            .color(ACCENT())
-                            .strong(),
-                    )
-                    .fill(Color32::TRANSPARENT)
-                    .stroke(Stroke::NONE)
-                    .min_size(Vec2::new(0.0, 24.0)),
-                );
-                if drive_resp
-                    .on_hover_text(lang::bi("转到驱动器根目录", "Go to drive root"))
-                    .clicked()
-                {
-                    navigate = Some(drive_root.clone());
-                }
-                let drive_menu_id = ui.make_persistent_id(("drive_crumb", index));
-                let drive_arrow = ui
-                    .small_button("›")
-                    .on_hover_text(lang::bi("常用位置与磁盘", "Locations and drives"));
-                if drive_arrow.clicked() {
-                    ui.memory_mut(|m| m.toggle_popup(drive_menu_id));
-                }
-                egui::popup::popup_below_widget(
-                    ui,
-                    drive_menu_id,
-                    &drive_arrow,
-                    egui::popup::PopupCloseBehavior::CloseOnClickOutside,
-                    |ui| {
-                        ui.set_min_width(220.0);
-                        for (label, path) in [
-                            (lang::bi("桌面", "Desktop").to_string(), model::known_folder("desktop")),
-                            (lang::t(lang::Key::ThisComputer).to_string(), PathBuf::from(model::THIS_PC)),
-                        ] {
-                            if ui.button(label).clicked() {
-                                navigate = Some(path);
-                                ui.memory_mut(|m| m.close_popup());
-                            }
-                        }
-                        ui.separator();
-                        for drive in crate::drives::drives() {
-                            if ui.button(drive.detail()).clicked() {
-                                navigate = Some(drive.root);
-                                ui.memory_mut(|m| m.close_popup());
-                            }
-                        }
-                    },
-                );
-
-                if omitted {
-                    ui.menu_button("…", |ui| {
-                        for (label, path) in &all_crumbs {
-                            if ui.button(label.as_str()).clicked() {
-                                navigate = Some(path.clone());
-                                ui.close_menu();
-                            }
-                        }
-                    });
-                }
-
-                for (i, (label, path)) in shown_crumbs.into_iter().enumerate() {
-                    let is_last = i == last;
-                    let txt = if is_last {
-                        egui::RichText::new(label.clone()).size(12.5).strong().color(TEXT())
-                    } else {
-                        egui::RichText::new(label.clone()).size(12.0).color(TEXT())
-                    };
-                    let crumb_resp = ui
-                        .add(
-                            egui::Button::new(txt)
-                                .fill(Color32::TRANSPARENT)
-                                .stroke(Stroke::NONE)
-                                .min_size(Vec2::new(0.0, 24.0)),
-                        )
-                        .on_hover_text(format!("{}：{}", lang::bi("文件夹", "Folder"), label));
-                    if crumb_resp.clicked() {
-                        navigate = Some(path.clone());
-                    }
-                    let menu_id = ui.make_persistent_id(("crumb_children", index, i));
-                    let arrow_resp = ui
-                        .small_button(if is_last { "▾" } else { "›" })
-                        .on_hover_text(lang::bi("打开下级目录列表", "Open child folders"));
-                    if arrow_resp.clicked() {
-                        ui.memory_mut(|m| m.toggle_popup(menu_id));
-                    }
-                    let menu_path = path.clone();
-                    egui::popup::popup_below_widget(
-                        ui,
-                        menu_id,
-                        &arrow_resp,
-                        egui::popup::PopupCloseBehavior::CloseOnClickOutside,
-                        |ui| {
-                            ui.set_min_width(220.0);
-                            ui.label(egui::RichText::new(label.as_str()).strong());
-                            ui.separator();
-                            let children = folder_children(&menu_path);
-                            if children.is_empty() {
-                                ui.label(
-                                    egui::RichText::new(lang::bi("没有子文件夹", "No subfolders"))
-                                        .color(TEXT_DIM()),
-                                );
-                            }
-                            for (name, child) in children {
-                                if ui.button(name).clicked() {
-                                    navigate = Some(child);
-                                    ui.memory_mut(|m| m.close_popup());
-                                }
-                            }
-                        },
-                    );
-                }
-            },
+        // "此电脑 > C:" - both plain text, both clickable.
+        let pc_resp = crumb_text(
+            ui, &p, ui.id().with(("path_this_pc", index)), &this_pc_label,
+            &mut x, cy, TEXT(),
         );
+        if pc_resp.clicked() {
+            navigate = Some(PathBuf::from(model::THIS_PC));
+        }
+        icons::paint_weighted(
+            &p,
+            Icon::ChevronRight,
+            Rect::from_center_size(egui::pos2(x + 7.0, cy), Vec2::splat(15.0)),
+            TEXT_DIM(),
+            1.5,
+        );
+        x += 17.0;
+        let drive_resp = crumb_text(
+            ui, &p, ui.id().with(("path_drive", index)), &drive_label,
+            &mut x, cy, ACCENT(),
+        );
+        if drive_resp.clicked() {
+            navigate = Some(drive_root.clone());
+        }
+        icons::paint_weighted(
+            &p,
+            Icon::ChevronRight,
+            Rect::from_center_size(egui::pos2(x + 7.0, cy), Vec2::splat(15.0)),
+            TEXT_DIM(),
+            1.5,
+        );
+        x += 17.0;
 
-        ui.scope_builder(
-            egui::UiBuilder::new()
-                .max_rect(right_rect)
-                .layout(egui::Layout::right_to_left(egui::Align::Center)),
-            |ui| {
-                ui.spacing_mut().item_spacing = Vec2::new(2.0, 0.0);
-                if ui
-                    .small_button("✎")
-                    .on_hover_text(lang::t(lang::Key::TypePath))
-                    .clicked()
-                {
-                    begin_edit = true;
-                }
-                let current_id = ui.make_persistent_id(("current_children", index));
-                let current_arrow = ui.small_button("▾");
-                if current_arrow.clicked() {
-                    ui.memory_mut(|m| m.toggle_popup(current_id));
-                }
-                let current_for_menu = current.clone();
-                egui::popup::popup_below_widget(
-                    ui,
-                    current_id,
-                    &current_arrow,
-                    egui::popup::PopupCloseBehavior::CloseOnClickOutside,
-                    |ui| {
-                        ui.set_min_width(220.0);
-                        if ui.button(lang::bi("输入路径…", "Type path…")).clicked() {
-                            begin_edit = true;
+        if omitted {
+            let resp = crumb_text(
+                ui, &p, ui.id().with(("path_omitted", index)), "…",
+                &mut x, cy, TEXT_DIM(),
+            );
+            let menu_id = ui.make_persistent_id(("path_omitted_menu", index));
+            if resp.clicked() {
+                ui.memory_mut(|m| m.toggle_popup(menu_id));
+            }
+            egui::popup::popup_below_widget(
+                ui,
+                menu_id,
+                &resp,
+                egui::popup::PopupCloseBehavior::CloseOnClickOutside,
+                |ui| {
+                    ui.set_min_width(220.0);
+                    for (label, path) in &all_crumbs {
+                        if ui.button(label.as_str()).clicked() {
+                            navigate = Some(path.clone());
                             ui.memory_mut(|m| m.close_popup());
                         }
-                        ui.separator();
-                        let children = folder_children(&current_for_menu);
-                        if children.is_empty() {
-                            ui.label(
-                                egui::RichText::new(lang::bi("没有子文件夹", "No subfolders"))
-                                    .color(TEXT_DIM()),
-                            );
-                        }
-                        for (name, child) in children {
-                            if ui.button(name).clicked() {
-                                navigate = Some(child);
-                                ui.memory_mut(|m| m.close_popup());
-                            }
-                        }
-                    },
+                    }
+                },
+            );
+        }
+
+        let last = shown.len().saturating_sub(1);
+        for (i, (label, path)) in shown.into_iter().enumerate() {
+            let is_last = i == last;
+            let resp = crumb_text(
+                ui, &p, ui.id().with(("path_crumb", index, i)), &label,
+                &mut x, cy, TEXT(),
+            );
+            if resp.clicked() {
+                navigate = Some(path.clone());
+            }
+            if !is_last {
+                // A separator only: Explorer has no per-crumb arrow plates.
+                icons::paint_weighted(
+                    &p,
+                    Icon::ChevronRight,
+                    Rect::from_center_size(egui::pos2(x + 7.0, cy), Vec2::splat(15.0)),
+                    TEXT_DIM(),
+                    1.5,
                 );
+                x += 17.0;
+            }
+        }
+
+        // Clicking the empty tail of the address strip edits the path, the
+        // way Explorer does - no pencil glyph needed.
+        let edit_rect = Rect::from_min_max(
+            egui::pos2((x + 4.0).min(right_start - 4.0), inner.top()),
+            egui::pos2(right_start - 2.0, inner.bottom()),
+        );
+        if edit_rect.width() > 10.0 {
+            let resp = ui
+                .interact(edit_rect, ui.id().with(("path_edit", index)), Sense::click())
+                .on_hover_text(lang::t(lang::Key::TypePath));
+            if resp.hovered() {
+                p.line_segment(
+                    [
+                        egui::pos2(edit_rect.left(), edit_rect.bottom() - 1.0),
+                        egui::pos2(edit_rect.right(), edit_rect.bottom() - 1.0),
+                    ],
+                    Stroke::new(1.0, ACCENT()),
+                );
+            }
+            if resp.clicked() {
+                begin_edit = true;
+            }
+        }
+        // One dropdown chevron at the end, as in Explorer.
+        let child_rect = Rect::from_min_size(
+            egui::pos2(inner.right() - 22.0, cy - 11.0),
+            Vec2::new(18.0, 22.0),
+        );
+        let child = ui.interact(child_rect, ui.id().with(("path_children", index)), Sense::click());
+        icons::paint_weighted(
+            &p,
+            Icon::ChevronDown,
+            Rect::from_center_size(child_rect.center(), Vec2::splat(15.0)),
+            if child.hovered() { ACCENT() } else { TEXT_DIM() },
+            1.5,
+        );
+        let current_id = ui.make_persistent_id(("current_children", index));
+        if child.clicked() {
+            ui.memory_mut(|m| m.toggle_popup(current_id));
+        }
+        let current_for_menu = current.clone();
+        egui::popup::popup_below_widget(
+            ui,
+            current_id,
+            &child,
+            egui::popup::PopupCloseBehavior::CloseOnClickOutside,
+            |ui| {
+                ui.set_min_width(220.0);
+                if ui.button(lang::bi("输入路径…", "Type path…")).clicked() {
+                    begin_edit = true;
+                    ui.memory_mut(|m| m.close_popup());
+                }
+                ui.separator();
+                let children = folder_children(&current_for_menu);
+                if children.is_empty() {
+                    ui.label(
+                        egui::RichText::new(lang::bi("没有子文件夹", "No subfolders"))
+                            .color(TEXT_DIM()),
+                    );
+                }
+                for (name, child_path) in children {
+                    if ui.button(name).clicked() {
+                        navigate = Some(child_path);
+                        ui.memory_mut(|m| m.close_popup());
+                    }
+                }
             },
         );
     }
