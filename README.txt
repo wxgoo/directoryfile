@@ -10,7 +10,7 @@ How to build and run
 Install Rust (https://rustup.rs), then in this folder:
 
     cargo build                 # compile
-    cargo test                  # 155 unit tests
+    cargo test                  # 157 unit tests
     cargo run -- --screenshot shots/now.png
                                 # draw the window once, save it as a PNG, exit
 
@@ -36,10 +36,12 @@ with a specific theme for screenshots:
                                 system = follow Windows, time = follow the clock
 
 The Directory Opus theme also brings larger navigation buttons with
-right-click Back/Forward history and a Locations menu, and a split breadcrumb
-field: each path segment is a button, its little › / ▾ arrow lists the child
-folders below it, and the right side still offers path editing and the current
-folder list. Right-click a details column heading for the Sort By menu.
+right-click Back/Forward history and a Locations menu. The address bar reads
+like Windows Explorer: plain text crumbs, one ▾ beside the last folder name.
+That menu has a "Quick access" section on top - the eight most recently visited
+folders, kept in APPDATA/DirectoryFile/recent_dirs.txt so they survive a
+restart - and the current folder's subfolders below it. Right-click a details
+column heading for the Sort By menu.
 The folder tree on the left is built like Explorer's: "This PC" is the only
 root and it is open at start-up. Inside it come 桌面 (Desktop), 文档
 (Documents), 下载 (Downloads) and 图片 (Pictures), then the drives, then the
@@ -76,6 +78,8 @@ Self-test switches used while checking the layout (development only):
                                 menu as a stand-in, to check their layout
   FILEPILOT_DIALOG_DEMO=1        open the Properties dialog at start-up, so a
                                 screenshot can check its close button
+  FILEPILOT_QUICK_ACCESS_DEMO=1  keep the address-bar ▾ menu open, to check
+                                the Quick access list in a screenshot
 
 Folders in the file list have a `>` / `v` arrow. Clicking it - or pressing
 Right on a folder - reveals that folder's children as indented rows in the

@@ -3,6 +3,7 @@
 //! MECHANICS.md.
 
 use std::cmp::Ordering;
+use std::collections::HashSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
@@ -751,6 +752,97 @@ pub fn save_last_dir(path: &Path) {
     let _ = fs::write(file, plain.as_bytes());
 }
 
+// ------------------------------------------------------------ quick access
+
+/// How many recently visited folders the address-bar menu keeps. Explorer
+/// shows a short "Frequent places" list, not a complete navigation log.
+pub const MAX_RECENT_DIRS: usize = 8;
+
+fn recent_dir_file() -> PathBuf {
+    state_dir().join("recent_dirs.txt")
+}
+
+/// Compare folders the way Windows does: `\\?\` prefixes, trailing slashes
+/// and letter case are not meaningful for "have we already seen this folder?".
+fn folder_key(path: &Path) -> String {
+    let s = pretty_path(path)
+        .trim_start_matches(r"\\?\")
+        .trim_end_matches('\\')
+        .to_string();
+    if cfg!(windows) { s.to_lowercase() } else { s }
+}
+
+/// Read the file at `file`, dropping folders that no longer exist and
+/// duplicates (the newest occurrence wins). Newest first, one per line.
+fn read_recent_from(file: &Path) -> Vec<PathBuf> {
+    let Ok(text) = fs::read_to_string(file) else {
+        return Vec::new();
+    };
+    let mut seen = HashSet::new();
+    let mut out = Vec::new();
+    for line in text.lines() {
+        let line = line.trim();
+        if line.is_empty() {
+            continue;
+        }
+        let path = PathBuf::from(line);
+        if !path.is_dir() || is_this_pc(&path) {
+            continue;
+        }
+        if seen.insert(folder_key(&path)) {
+            out.push(path);
+        }
+        if out.len() == MAX_RECENT_DIRS {
+            break;
+        }
+    }
+    out
+}
+
+/// The folders shown under "Quick access" in the address-bar drop-down.
+pub fn recent_dirs() -> Vec<PathBuf> {
+    read_recent_from(&recent_dir_file())
+}
+
+/// Write `dirs` to `file`, newest first. Exposed for tests so the persistence
+/// rules can be checked without touching the real profile.
+fn write_recent_to(dirs: &[PathBuf], file: &Path) {
+    if let Some(parent) = file.parent() {
+        if fs::create_dir_all(parent).is_err() {
+            return;
+        }
+    }
+    let text = dirs
+        .iter()
+        .map(|p| {
+            p.to_string_lossy()
+                .trim_start_matches(r"\\?\")
+                .trim_end_matches('\\')
+                .to_string()
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
+    let _ = fs::write(file, if text.is_empty() { text } else { text + "\n" }.as_bytes());
+}
+
+/// Move `path` to the front of the recent list. Revisiting a folder refreshes
+/// its position; a deleted folder is already skipped by `read_recent_from`.
+fn remember_dir_to(path: &Path, file: &Path) {
+    if !path.is_dir() || is_this_pc(path) {
+        return;
+    }
+    let mut dirs = read_recent_from(file);
+    dirs.retain(|p| folder_key(p) != folder_key(path));
+    dirs.insert(0, path.to_path_buf());
+    dirs.truncate(MAX_RECENT_DIRS);
+    write_recent_to(&dirs, file);
+}
+
+/// Called whenever the active pane settles on a new folder.
+pub fn remember_dir(path: &Path) {
+    remember_dir_to(path, &recent_dir_file());
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -791,6 +883,51 @@ mod tests {
         assert_eq!(picked, fs::canonicalize(&cli).unwrap());
         let _ = fs::remove_dir_all(&cli);
         let _ = fs::remove_dir_all(&saved);
+    }
+
+    #[test]
+    fn recent_dirs_are_newest_first_and_revisiting_moves_them_up() {
+        let root = std::env::temp_dir().join("directory-file-recent-order");
+        let file = std::env::temp_dir().join("directory-file-recent-order.txt");
+        let _ = fs::remove_dir_all(&root);
+        let _ = fs::remove_file(&file);
+        fs::create_dir_all(&root).unwrap();
+        let a = root.join("a");
+        let b = root.join("b");
+        let c = root.join("c");
+        for p in [&a, &b, &c] {
+            fs::create_dir(p).unwrap();
+        }
+        remember_dir_to(&a, &file);
+        remember_dir_to(&b, &file);
+        remember_dir_to(&c, &file);
+        remember_dir_to(&a, &file);
+        let got = read_recent_from(&file);
+        assert_eq!(got, vec![a.clone(), c.clone(), b.clone()]);
+        let _ = fs::remove_dir_all(&root);
+        let _ = fs::remove_file(&file);
+    }
+
+    #[test]
+    fn recent_dirs_are_capped_and_deleted_folders_disappear() {
+        let root = std::env::temp_dir().join("directory-file-recent-cap");
+        let file = std::env::temp_dir().join("directory-file-recent-cap.txt");
+        let _ = fs::remove_dir_all(&root);
+        let _ = fs::remove_file(&file);
+        fs::create_dir_all(&root).unwrap();
+        for i in 0..MAX_RECENT_DIRS + 3 {
+            let p = root.join(format!("d{i}"));
+            fs::create_dir(&p).unwrap();
+            remember_dir_to(&p, &file);
+        }
+        let got = read_recent_from(&file);
+        assert_eq!(got.len(), MAX_RECENT_DIRS);
+        assert_eq!(got[0], root.join(format!("d{}", MAX_RECENT_DIRS + 2)));
+        let gone = got.last().unwrap().clone();
+        fs::remove_dir(&gone).unwrap();
+        assert!(!read_recent_from(&file).contains(&gone));
+        let _ = fs::remove_dir_all(&root);
+        let _ = fs::remove_file(&file);
     }
 
     /// The tree's "桌面" entry has to open the desktop, not the user folder.

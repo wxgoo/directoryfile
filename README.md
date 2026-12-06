@@ -32,6 +32,7 @@ Directory File（内部代号 **FilePilot**）是一个**双栏**文件管理器
 |---|---|
 | **双栏 + 文件夹树** | 「此电脑」为根，下面是桌面/文档/下载/图片、磁盘、回收站、网络；双击树节点展开并打开 |
 | **记住上次目录** | 下次启动回到上次停留的文件夹；盘符或目录已不存在时自动打开「下载」目录，而不是用户主目录 |
+| **地址栏快速访问** | 点最后一段目录名旁的小箭头，菜单上半部分是「快速访问」：最近访问过的 8 个目录（重启后仍在），下半部分是当前文件夹的子目录 |
 | **回收站** | 树里的回收站列出所有盘的内容，可**还原**、**永久删除**、**清空**；删除默认进回收站，Shift+Delete 才是永久删 |
 | **撤销删除** | 删除后按 **Ctrl+Z** 直接把最近一次删的项目还原到原位置（不用打开回收站）；永久删除会提示无法撤销 |
 | **剪贴板互通** | 复制/剪切写到系统剪贴板（含剪切标记），粘贴能从资源管理器、其它程序取文件 |
@@ -66,7 +67,7 @@ Opus 经典银蓝主题：
 git clone https://github.com/wxgoo/directoryfile.git
 cd directoryfile
 cargo build --release          # 产物在 target/release/DirectoryFile.exe
-cargo test                     # 155 个单元测试
+cargo test                     # 157 个单元测试
 ```
 
 命令行参数：
@@ -125,6 +126,9 @@ Six colour themes (cool, dark, warm, **Windows XP / Luna**, matcha, Directory
 Opus silver-blue) plus two automatic ones. On start-up it restores the last
 visited folder (stored in `%APPDATA%\DirectoryFile\last_dir.txt`); if that
 drive or folder is gone it opens Downloads instead of the user profile.
+The address bar's drop-down lists **Quick access** — the eight most recently
+visited folders, kept in `%APPDATA%\DirectoryFile\recent_dirs.txt` — above the
+current folder's subfolders, just like Explorer.
 
 This is an original program: its *behaviour* was studied, not anybody else's
 code, logos or names.

@@ -499,6 +499,24 @@ fn folder_children(path: &Path) -> Vec<(String, PathBuf)> {
     out
 }
 
+/// One folder row inside the address-bar menu: a folder glyph, the short
+/// name, and the full path on hover. Same shape as Explorer's menu entries.
+fn menu_folder_row(ui: &mut egui::Ui, label: &str, full_path: &str) -> egui::Response {
+    // The default Ui layout is vertical: without `horizontal` the icon and
+    // the label would land on two separate lines.
+    ui.horizontal(|ui| {
+        let (icon_rect, _) = ui.allocate_exact_size(Vec2::new(18.0, 20.0), Sense::hover());
+        icons::folder(ui.painter(), icon_rect, false, false);
+        ui.add(
+            egui::Button::new(egui::RichText::new(label).size(12.5))
+                .frame(false)
+                .min_size(Vec2::new(0.0, 22.0)),
+        )
+        .on_hover_text(full_path)
+    })
+    .inner
+}
+
 /// One breadcrumb label: text only, with an underline on hover - never a
 /// button plate around it.
 fn crumb_text(
@@ -741,6 +759,10 @@ fn path_field(
             1.5,
         );
         let current_id = ui.make_persistent_id(("current_children", index));
+        // Self-check only: hold the menu open for a screenshot of Quick access.
+        if index == 0 && std::env::var_os("FILEPILOT_QUICK_ACCESS_DEMO").is_some() {
+            ui.memory_mut(|m| m.open_popup(current_id));
+        }
         if child.clicked() {
             ui.memory_mut(|m| m.toggle_popup(current_id));
         }
@@ -751,12 +773,49 @@ fn path_field(
             &child,
             egui::popup::PopupCloseBehavior::CloseOnClickOutside,
             |ui| {
-                ui.set_min_width(220.0);
-                if ui.button(lang::bi("输入路径…", "Type path…")).clicked() {
+                ui.set_min_width(280.0);
+                if ui.button(lang::t(lang::Key::TypePath)).clicked() {
                     begin_edit = true;
                     ui.memory_mut(|m| m.close_popup());
                 }
                 ui.separator();
+
+                // Explorer's address-bar menu starts with "Frequent places".
+                // These are real folders the person has visited, persisted in
+                // %APPDATA%\DirectoryFile\recent_dirs.txt so they survive a
+                // restart, newest first.
+                ui.label(
+                    egui::RichText::new(lang::t(lang::Key::QuickAccess))
+                        .strong()
+                        .size(12.0)
+                        .color(TEXT_DIM()),
+                );
+                let recent = model::recent_dirs();
+                if recent.is_empty() {
+                    ui.label(
+                        egui::RichText::new(lang::t(lang::Key::NoRecentFolders))
+                            .size(11.0)
+                            .color(TEXT_DIM()),
+                    );
+                }
+                for path in recent {
+                    let label = path
+                        .file_name()
+                        .map(|n| n.to_string_lossy().into_owned())
+                        .unwrap_or_else(|| pretty_path(&path));
+                    if menu_folder_row(ui, &label, &pretty_path(&path)).clicked() {
+                        navigate = Some(path);
+                        ui.memory_mut(|m| m.close_popup());
+                    }
+                }
+
+                ui.separator();
+                ui.label(
+                    egui::RichText::new(lang::t(lang::Key::Subfolders))
+                        .strong()
+                        .size(12.0)
+                        .color(TEXT_DIM()),
+                );
                 let children = folder_children(&current_for_menu);
                 if children.is_empty() {
                     ui.label(
@@ -765,7 +824,8 @@ fn path_field(
                     );
                 }
                 for (name, child_path) in children {
-                    if ui.button(name).clicked() {
+                    let hint = pretty_path(&child_path);
+                    if menu_folder_row(ui, &name, &hint).clicked() {
                         navigate = Some(child_path);
                         ui.memory_mut(|m| m.close_popup());
                     }
