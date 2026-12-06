@@ -31,6 +31,7 @@ Directory File（内部代号 **FilePilot**）是一个**双栏**文件管理器
 | | |
 |---|---|
 | **双栏 + 文件夹树** | 「此电脑」为根，下面是桌面/文档/下载/图片、磁盘、回收站、网络；双击树节点展开并打开 |
+| **记住上次目录** | 下次启动回到上次停留的文件夹；盘符或目录已不存在时自动打开「下载」目录，而不是用户主目录 |
 | **回收站** | 树里的回收站列出所有盘的内容，可**还原**、**永久删除**、**清空**；删除默认进回收站，Shift+Delete 才是永久删 |
 | **剪贴板互通** | 复制/剪切写到系统剪贴板（含剪切标记），粘贴能从资源管理器、其它程序取文件 |
 | **就地改名** | F2 直接在列表里改名字，不弹窗；多选可批量改名，支持序号/扩展名/大小写等规则 |
@@ -64,7 +65,7 @@ Opus 经典银蓝主题：
 git clone https://github.com/wxgoo/directoryfile.git
 cd directoryfile
 cargo build --release          # 产物在 target/release/DirectoryFile.exe
-cargo test                     # 149 个单元测试
+cargo test                     # 152 个单元测试
 ```
 
 命令行参数：
@@ -77,6 +78,10 @@ DirectoryFile.exe [文件夹] [--theme xp|opus|warm|cool|dark|sage|system|time]
 
 `--set-default` 把自己注册成 Windows 的默认资源管理器（双击文件夹即本程序打开），
 `--restore-default` 再还回去。
+
+不带文件夹参数时，程序读取 `%APPDATA%\DirectoryFile\last_dir.txt` 回到上次停留的位置；
+这个文件不存在、指向的盘符/目录已失效时，会打开系统的「下载」文件夹。想清空记忆，
+删掉这个文件即可。
 
 ## 主题 Themes
 
@@ -115,7 +120,9 @@ and the clipboard talks to Explorer in both directions. Deleted files go to the
 Recycle Bin and can be put back.
 
 Six colour themes (cool, dark, warm, **Windows XP / Luna**, matcha, Directory
-Opus silver-blue) plus two automatic ones.
+Opus silver-blue) plus two automatic ones. On start-up it restores the last
+visited folder (stored in `%APPDATA%\DirectoryFile\last_dir.txt`); if that
+drive or folder is gone it opens Downloads instead of the user profile.
 
 This is an original program: its *behaviour* was studied, not anybody else's
 code, logos or names.

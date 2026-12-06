@@ -48,6 +48,43 @@ pub fn cr(n: u8) -> egui::CornerRadius {
     egui::CornerRadius::same(n)
 }
 
+/// The card shown when a folder has no visible rows. A single 13px line in
+/// the top-left corner looks like a rendering mistake; a centred card with a
+/// folder glyph and a short hint reads as an intentional empty state.
+///
+/// This only paints - the underlying empty area keeps its own click handler,
+/// so right-clicking anywhere still opens the folder menu.
+fn empty_state(ui: &mut egui::Ui, area: Rect, title: &str, hint: &str) {
+    if area.width() < 180.0 || area.height() < 100.0 {
+        return;
+    }
+    let p = ui.painter().clone();
+    let w = 360.0_f32.min(area.width() - 48.0).max(200.0);
+    let h = 132.0_f32.min(area.height() - 32.0).max(96.0);
+    let card = Rect::from_center_size(area.center(), Vec2::new(w, h));
+    p.rect_filled(card, cr(12), ROW_ALT());
+    p.rect_stroke(card, cr(12), Stroke::new(1.0, BORDER()), egui::StrokeKind::Outside);
+    let icon = Rect::from_center_size(
+        egui::pos2(card.center().x, card.top() + 36.0),
+        Vec2::splat(44.0),
+    );
+    icons::folder(&p, icon, false, false);
+    p.text(
+        egui::pos2(card.center().x, card.top() + 79.0),
+        Align2::CENTER_CENTER,
+        title,
+        FontId::proportional(16.0),
+        TEXT(),
+    );
+    p.text(
+        egui::pos2(card.center().x, card.top() + 105.0),
+        Align2::CENTER_CENTER,
+        hint,
+        FontId::proportional(12.0),
+        TEXT_DIM(),
+    );
+}
+
 /// Draw a file's icon: the shell's own icon when Windows supplies one, else
 /// the built-in paper/folder glyph. Used by every view so the same file looks
 /// the same everywhere.
@@ -285,16 +322,17 @@ fn path_bar(ui: &mut egui::Ui, pane: &mut Pane, actions: &mut Vec<Action>, index
 
     // Each pane carries its own navigation buttons, its own filter box and
     // its own drive picker, so a pane can be sent somewhere without being
-    // clicked first. The buttons are proper 27x30 hit targets now, not the
-    // cramped 20px strip, and each one has its own plate and hover state.
+    // clicked first. The buttons are generous 32x32 plates with a 24px glyph:
+    // the old 18px hairline arrows were hard to read, especially the up
+    // arrow and the back/forward pair.
     let can_back = pane.tab().hist > 0;
     let can_fwd = pane.tab().hist + 1 < pane.tab().history.len();
     let can_up = pane.tab().parent().is_some();
     let history = pane.tab().history.clone();
     let hist = pane.tab().hist;
-    let nav_w = 27.0;
-    let nav_top = row.top() + 3.0;
-    let nav_h = row.bottom() - 3.0 - nav_top;
+    let nav_w = 32.0;
+    let nav_top = row.top() + 2.0;
+    let nav_h = row.bottom() - 2.0 - nav_top;
     let mut nav_x = row.left() + 4.0;
     let nav_items: [(Icon, bool, String); 5] = [
         (Icon::Back, can_back, lang::bi("后退 — 右键查看历史", "Back — right-click for history").into()),
@@ -311,12 +349,12 @@ fn path_bar(ui: &mut egui::Ui, pane: &mut Pane, actions: &mut Vec<Action>, index
         // Each button has its own plate and frame, like the big Explorer /
         // Directory Opus buttons, instead of sharing one cramped grey strip.
         if enabled && (resp.hovered() || down) {
-            painter.rect_filled(rect, cr(4), if down { ACCENT() } else { HOVER() });
+            painter.rect_filled(rect, cr(6), if down { ACCENT() } else { HOVER() });
         }
         painter.rect_stroke(
             rect,
-            cr(4),
-            Stroke::new(1.0_f32, crate::theme::current().border),
+            cr(6),
+            Stroke::new(1.2_f32, crate::theme::current().border),
             egui::StrokeKind::Outside,
         );
         // A greyed arrow still has to be seen as a button that is there and
@@ -329,8 +367,8 @@ fn path_bar(ui: &mut egui::Ui, pane: &mut Pane, actions: &mut Vec<Action>, index
         } else {
             TEXT()
         };
-        let glyph = Rect::from_center_size(rect.center(), Vec2::splat(18.0));
-        icons::paint(&painter, icon, glyph, ink);
+        let glyph = Rect::from_center_size(rect.center(), Vec2::splat(24.0));
+        icons::paint_weighted(&painter, icon, glyph, ink, 1.35);
         let resp = if enabled { resp.on_hover_text(tip) } else { resp };
         if enabled && i < 2 {
             let back = i == 0;
@@ -1299,7 +1337,7 @@ fn details_body(
             icons::paint(
                 &painter,
                 if tab.reverse { Icon::Desc } else { Icon::Asc },
-                Rect::from_center_size(egui::pos2(ax + 3.0, r.center().y), Vec2::new(9.0, 9.0)),
+                Rect::from_center_size(egui::pos2(ax + 4.0, r.center().y), Vec2::new(12.0, 12.0)),
                 ACCENT(),
             );
         }
@@ -1495,16 +1533,16 @@ fn details_body(
                         Stroke::new(1.0_f32, crate::theme::current().guide),
                     );
                 }
-                // Every row reserves the same 16 px chevron column, so file
+                // Every row reserves the same 18 px chevron column, so file
                 // icons start at exactly the same x as folder icons. Only
                 // folders draw (and react to) the arrow; file rows keep the
                 // space empty, which is what Directory Opus does.
-                let arrow = 16.0_f32;
+                let arrow = 18.0_f32;
                 let arrow_w = arrow;
                 let mut cresp_clicked = false;
                 if is_dir {
                     let chev = Rect::from_min_size(
-                        egui::pos2(rect.left() + 5.0 + indent, rect.center().y - arrow * 0.5),
+                        egui::pos2(rect.left() + 4.0 + indent, rect.center().y - arrow * 0.5),
                         Vec2::new(arrow, arrow),
                     );
                     let cresp = ui.interact(chev, ui.id().with(("pchev", index, vi)), Sense::click());
@@ -1513,15 +1551,16 @@ fn details_body(
                     if cresp.clicked() {
                         actions.push(Action::ExpandInPane(index, path.clone()));
                     }
-                    icons::paint(
+                    icons::paint_weighted(
                         &painter,
                         if is_open { Icon::ChevronDown } else { Icon::ChevronRight },
-                        chev.shrink(1.0),
+                        chev.shrink(0.5),
                         dim,
+                        1.35,
                     );
                 }
                 let irect = Rect::from_min_size(
-                    egui::pos2(rect.left() + 5.0 + indent + arrow_w, rect.center().y - 8.0),
+                    egui::pos2(rect.left() + 4.0 + indent + arrow_w, rect.center().y - 8.0),
                     Vec2::new(16.0, 16.0),
                 );
                 entry_icon(ctx, &painter, irect, &path, &ext, is_dir);
@@ -1662,17 +1701,22 @@ fn details_body(
         });
     }
     if n == 0 && tab.error.is_none() {
-        ui.painter().text(
-            egui::pos2(ui.max_rect().left() + 14.0, ui.max_rect().top() + 14.0),
-            Align2::LEFT_TOP,
-            if tab.filter.trim().is_empty() {
-                lang::t(lang::Key::EmptyFolder)
-            } else {
-                lang::t(lang::Key::NoMatch)
-            },
-            FontId::proportional(13.0),
-            TEXT_DIM(),
-        );
+        // In the details view the header row belongs to the caller, so the
+        // card is centred in the space below it rather than in the whole body.
+        let area = if compact {
+            body_rect
+        } else {
+            Rect::from_min_max(
+                egui::pos2(body_rect.left(), body_rect.top() + 25.0),
+                body_rect.max,
+            )
+        };
+        let (title, hint) = if tab.filter.trim().is_empty() {
+            (lang::t(lang::Key::EmptyFolder), lang::t(lang::Key::EmptyHint))
+        } else {
+            (lang::t(lang::Key::NoMatch), lang::t(lang::Key::NoMatchHint))
+        };
+        empty_state(ui, area, title, hint);
     }
 }
 
@@ -2198,13 +2242,12 @@ fn grid_body(
         });
     }
     if n == 0 {
-        ui.painter().text(
-            egui::pos2(ui.max_rect().left() + 14.0, ui.max_rect().top() + 14.0),
-            Align2::LEFT_TOP,
-            lang::t(lang::Key::EmptyFolder),
-            FontId::proportional(13.0),
-            TEXT_DIM(),
-        );
+        let (title, hint) = if tab.filter.trim().is_empty() {
+            (lang::t(lang::Key::EmptyFolder), lang::t(lang::Key::EmptyHint))
+        } else {
+            (lang::t(lang::Key::NoMatch), lang::t(lang::Key::NoMatchHint))
+        };
+        empty_state(ui, body_rect, title, hint);
     }
 }
 
@@ -2485,15 +2528,16 @@ fn tree_node(
     // The Recycle Bin and the network are not folders, so they get no arrow.
     let expandable = !model::is_recycle_bin(path) && path != Path::new("\\\\ ");
     if expandable {
-        icons::paint(
+        icons::paint_weighted(
             &painter,
             if is_open {
                 Icon::ChevronDown
             } else {
                 Icon::ChevronRight
             },
-            chev.shrink(1.0),
+            chev.shrink(0.5),
             TEXT_DIM(),
+            1.35,
         );
     }
     let double_open = (resp.double_clicked() || cresp.double_clicked())
@@ -2534,8 +2578,8 @@ fn tree_node(
     }
     let is_open = open.contains(path) || open.iter().any(|o| tree_same(o, path));
     let irect = Rect::from_min_size(
-        egui::pos2(rect.left() + indent + arrow + 3.0, rect.center().y - 7.0),
-        Vec2::new(14.0, 14.0),
+        egui::pos2(rect.left() + indent + arrow + 2.0, rect.center().y - 8.0),
+        Vec2::new(16.0, 16.0),
     );
     match kind {
         TreeIcon::Folder => icons::folder(&painter, irect, is_open, false),
@@ -2678,14 +2722,15 @@ pub fn tool_button(
         TEXT()
     };
     if let Some(icon) = icon {
-        icons::paint(
+        icons::paint_weighted(
             &painter,
             icon,
             Rect::from_center_size(
-                egui::pos2(rect.left() + 16.0, rect.center().y),
-                Vec2::splat(17.0),
+                egui::pos2(rect.left() + 17.0, rect.center().y),
+                Vec2::splat(19.0),
             ),
             ink,
+            1.2,
         );
         painter.text(
             egui::pos2(rect.left() + 28.0, rect.center().y),

@@ -34,7 +34,7 @@ fn print_help() {
     println!();
     println!("Usage: DirectoryFile [folder] [--screenshot <file.png>]");
     println!();
-    println!("  folder                 start in this folder (default: your home folder)");
+    println!("  folder                 start in this folder (default: last visited folder, or Downloads)");
     println!("  --screenshot <file>    draw the window, save it as a PNG, then exit");
     println!("  --lang zh|en           start in Chinese (default) or English");
     println!("  --theme cool|dark|warm|xp|sage|opus      start with a colour theme");

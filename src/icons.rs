@@ -77,10 +77,17 @@ fn fill_pts(p: &Painter, rect: Rect, pts: &[(f32, f32)], c: Color32) {
 }
 
 pub fn paint(p: &Painter, icon: Icon, rect: Rect, c: Color32) {
+    paint_weighted(p, icon, rect, c, 1.0);
+}
+
+/// Draw an icon with a heavier stroke. The navigation buttons and the
+/// expand/collapse arrows use this: at small sizes a hairline arrow reads as
+/// a smudge, while a slightly bolder one stays legible at a glance.
+pub fn paint_weighted(p: &Painter, icon: Icon, rect: Rect, c: Color32, weight: f32) {
     // Icons are drawn inside a centred square.
     let s = rect.width().min(rect.height());
     let rect = Rect::from_center_size(rect.center(), egui::vec2(s, s));
-    let w = (s * 0.085).clamp(1.1, 2.0);
+    let w = ((s * 0.085).clamp(1.1, 2.2) * weight).min(3.4);
     match icon {
         Icon::Back => poly(p, rect, &[(0.63, 0.22), (0.36, 0.5), (0.63, 0.78)], w, c),
         Icon::Forward => poly(p, rect, &[(0.37, 0.22), (0.64, 0.5), (0.37, 0.78)], w, c),

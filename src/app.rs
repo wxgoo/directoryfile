@@ -279,6 +279,9 @@ pub struct App {
     styled: bool,
     policy: ConflictPolicy,
     last_folder: PathBuf,
+    /// The folder already written to the session file, so an unchanged pane
+    /// does not rewrite it on every frame.
+    last_saved_dir: PathBuf,
     /// The system font found for Chinese, Japanese and Korean text, if any.
     cjk_font: Option<String>,
     /// The language the interface is drawn in; Chinese to begin with.
@@ -601,17 +604,9 @@ impl App {
             let _ = std::fs::write(&log_path, "start\n");
         }
         let opts = Options::default();
-        let start_path = start
-            .filter(|p| p.is_dir())
-            .map(|p| {
-                if p.is_absolute() {
-                    p
-                } else {
-                    std::env::current_dir().unwrap_or_default().join(p)
-                }
-            })
-            .unwrap_or_else(model::home_dir);
-        let start_path = std::fs::canonicalize(&start_path).unwrap_or(start_path);
+        // Restore where the person left off. A command-line folder still
+        // wins; a vanished drive or deleted folder falls back to Downloads.
+        let start_path = model::start_dir(start);
         let panes = [
             Pane::new(start_path.clone(), &opts),
             Pane::new(start_path.clone(), &opts),
@@ -652,6 +647,7 @@ impl App {
             styled: false,
             policy: ConflictPolicy::Rename,
             last_folder: start_path.clone(),
+            last_saved_dir: start_path.clone(),
             cjk_font: None,
             lang: lang_choice.unwrap_or(lang::Lang::Zh),
             pending_rename: None,
@@ -4178,6 +4174,24 @@ if std::env::var_os("FILEPILOT_EXTRACT_MENU_DEMO").is_some() {
         ctx.request_repaint_after(Duration::from_millis(150));
     }
 
+    // ------------------------------------------------------------- session
+
+    /// Write the active pane's folder so the next launch can restore it.
+    /// Screenshot runs are excluded: those are documentation captures with an
+    /// explicit folder and must not change what the person sees next time.
+    fn persist_last_dir(&mut self) {
+        if self.shot.is_some() {
+            return;
+        }
+        let i = self.active.min(self.panes.len() - 1);
+        let path = self.panes[i].tab().path.clone();
+        if path == self.last_saved_dir {
+            return;
+        }
+        crate::model::save_last_dir(&path);
+        self.last_saved_dir = path;
+    }
+
     // ------------------------------------------------------------- screenshot
 
     fn screenshot_tick(&mut self, ctx: &egui::Context) {
@@ -4273,6 +4287,7 @@ impl eframe::App for App {
             self.apply(ctx, a);
         }
         self.finish_pending_rename(ctx);
+        self.persist_last_dir();
         self.screenshot_tick(ctx);
     }
 }
@@ -4313,7 +4328,8 @@ mod pane_tests {
             shot: None,
             styled: false,
             policy: ConflictPolicy::Rename,
-            last_folder: left,
+            last_folder: left.clone(),
+            last_saved_dir: left,
             cjk_font: None,
             lang: lang::Lang::Zh,
             pending_rename: None,

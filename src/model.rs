@@ -668,9 +668,124 @@ pub fn folder_size(path: &Path, cancel: &dyn Fn() -> bool) -> u64 {
     total
 }
 
+// ---------------------------------------------------------- session folder
+
+/// Where the remembered folder lives. The theme already uses this directory;
+/// keeping the two files together makes them easy to find (and to delete).
+fn state_dir() -> PathBuf {
+    let dir = std::env::var_os("APPDATA")
+        .map(PathBuf::from)
+        .unwrap_or_else(std::env::temp_dir);
+    dir.join("DirectoryFile")
+}
+
+fn last_dir_file() -> PathBuf {
+    state_dir().join("last_dir.txt")
+}
+
+/// A remembered path counts only while it is still a real directory. A
+/// removed USB drive or a deleted folder must not leave the app starting in
+/// a path it cannot show.
+fn usable_dir(path: &Path) -> Option<PathBuf> {
+    if !path.is_dir() {
+        return None;
+    }
+    Some(std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf()))
+}
+
+/// The folder to open at start-up. An explicit command-line folder wins;
+/// otherwise the last visited folder is restored; if that is gone, the
+/// Downloads folder is used - never the bare `C:\Users\<name>`.
+pub fn start_dir(cli: Option<PathBuf>) -> PathBuf {
+    let saved = fs::read_to_string(last_dir_file()).ok().and_then(|s| {
+        let s = s.trim();
+        if s.is_empty() { None } else { Some(PathBuf::from(s)) }
+    });
+    start_dir_from(saved, cli)
+}
+
+/// The same decision with the saved value supplied, so it can be tested
+/// without touching the person's profile.
+fn start_dir_from(saved: Option<PathBuf>, cli: Option<PathBuf>) -> PathBuf {
+    if let Some(p) = cli {
+        let p = if p.is_absolute() {
+            p
+        } else {
+            std::env::current_dir().unwrap_or_default().join(p)
+        };
+        if p.is_dir() {
+            return usable_dir(&p).unwrap_or(p);
+        }
+    }
+    if let Some(p) = saved {
+        if let Some(p) = usable_dir(&p) {
+            return p;
+        }
+    }
+    let downloads = known_folder("downloads");
+    if downloads.is_dir() {
+        usable_dir(&downloads).unwrap_or(downloads)
+    } else {
+        home_dir()
+    }
+}
+
+/// Remember the folder the person is looking at. Failures are ignored: a
+/// read-only profile must not stop the file manager from working.
+pub fn save_last_dir(path: &Path) {
+    if !path.is_dir() {
+        return;
+    }
+    let file = last_dir_file();
+    if let Some(parent) = file.parent() {
+        if fs::create_dir_all(parent).is_err() {
+            return;
+        }
+    }
+    let _ = fs::write(file, path.to_string_lossy().as_bytes());
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn last_folder_is_restored() {
+        let dir = std::env::temp_dir().join("directory-file-last-folder");
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let picked = start_dir_from(Some(dir.clone()), None);
+        assert_eq!(picked, fs::canonicalize(&dir).unwrap());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn missing_folder_falls_back_to_downloads_not_the_profile() {
+        let gone = std::env::temp_dir().join("directory-file-no-such-folder-7f3a");
+        let _ = fs::remove_dir_all(&gone);
+        let picked = start_dir_from(Some(gone), None);
+        let downloads = known_folder("downloads");
+        if downloads.is_dir() {
+            assert_eq!(picked, fs::canonicalize(&downloads).unwrap_or(downloads));
+        } else {
+            assert!(picked.is_dir());
+        }
+        assert_ne!(picked, home_dir(), "must not start in the bare user folder");
+    }
+
+    #[test]
+    fn command_line_folder_wins_over_saved_one() {
+        let cli = std::env::temp_dir().join("directory-file-cli-folder");
+        let saved = std::env::temp_dir().join("directory-file-saved-folder");
+        let _ = fs::remove_dir_all(&cli);
+        let _ = fs::remove_dir_all(&saved);
+        fs::create_dir_all(&cli).unwrap();
+        fs::create_dir_all(&saved).unwrap();
+        let picked = start_dir_from(Some(saved.clone()), Some(cli.clone()));
+        assert_eq!(picked, fs::canonicalize(&cli).unwrap());
+        let _ = fs::remove_dir_all(&cli);
+        let _ = fs::remove_dir_all(&saved);
+    }
 
     /// The tree's "桌面" entry has to open the desktop, not the user folder.
     /// A scrambled FOLDERID GUID made the shell call fail, and the folder
