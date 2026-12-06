@@ -725,32 +725,11 @@ fn path_field(
             }
         }
 
-        // Clicking the empty tail of the address strip edits the path, the
-        // way Explorer does - no pencil glyph needed.
-        let edit_rect = Rect::from_min_max(
-            egui::pos2((x + 4.0).min(right_start - 4.0), inner.top()),
-            egui::pos2(right_start - 2.0, inner.bottom()),
-        );
-        if edit_rect.width() > 10.0 {
-            let resp = ui
-                .interact(edit_rect, ui.id().with(("path_edit", index)), Sense::click())
-                .on_hover_text(lang::t(lang::Key::TypePath));
-            if resp.hovered() {
-                p.line_segment(
-                    [
-                        egui::pos2(edit_rect.left(), edit_rect.bottom() - 1.0),
-                        egui::pos2(edit_rect.right(), edit_rect.bottom() - 1.0),
-                    ],
-                    Stroke::new(1.0, ACCENT()),
-                );
-            }
-            if resp.clicked() {
-                begin_edit = true;
-            }
-        }
-        // One dropdown chevron at the end, as in Explorer.
+        // Explorer puts the one dropdown chevron right after the last crumb:
+        // it lists the children of that folder, so it belongs beside its
+        // name, not at the far right edge of the address strip.
         let child_rect = Rect::from_min_size(
-            egui::pos2(inner.right() - 22.0, cy - 11.0),
+            egui::pos2((x + 2.0).min(right_start - 20.0), cy - 11.0),
             Vec2::new(18.0, 22.0),
         );
         let child = ui.interact(child_rect, ui.id().with(("path_children", index)), Sense::click());
@@ -793,6 +772,33 @@ fn path_field(
                 }
             },
         );
+
+        // Clicking the empty tail of the address strip edits the path, the
+        // way Explorer does - no pencil glyph needed. The tail starts after
+        // the dropdown so the two never fight over the same pixels.
+        let tail_left = (child_rect.right() + 4.0).min(right_start - 2.0);
+        let edit_rect = Rect::from_min_max(
+            egui::pos2(tail_left, inner.top()),
+            egui::pos2(tail_left.max(right_start - 2.0), inner.bottom()),
+        );
+        if edit_rect.width() > 10.0 {
+            let resp = ui
+                .interact(edit_rect, ui.id().with(("path_edit", index)), Sense::click())
+                .on_hover_text(lang::t(lang::Key::TypePath));
+            if resp.hovered() {
+                p.line_segment(
+                    [
+                        egui::pos2(edit_rect.left(), edit_rect.bottom() - 1.0),
+                        egui::pos2(edit_rect.right(), edit_rect.bottom() - 1.0),
+                    ],
+                    Stroke::new(1.0, ACCENT()),
+                );
+            }
+            if resp.clicked() {
+                begin_edit = true;
+            }
+        }
+
     }
     if begin_edit {
         let tab = pane.tab_mut();
