@@ -247,9 +247,19 @@ pub const THIS_PC: &str = "::{20D04FE0-3AEA-1069-A2D8-08002B30309D}";
 /// folder on disk.
 pub const RECYCLE_BIN: &str = ":recycle:";
 
+/// The Quick Access node at the top of the folder tree. Like the Recycle Bin,
+/// this is a virtual path (a colon cannot appear in a Windows file name), so
+/// it can never be confused with a folder on disk.
+pub const QUICK_ACCESS: &str = ":quick:";
+
 /// Is this the Recycle Bin of the tree?
 pub fn is_recycle_bin(p: &Path) -> bool {
     p.to_string_lossy() == RECYCLE_BIN
+}
+
+/// Is this the virtual Quick Access root of the tree?
+pub fn is_quick_access(p: &Path) -> bool {
+    p.to_string_lossy() == QUICK_ACCESS
 }
 
 /// Folders the shell keeps for itself. They are noise in a folder list, and
@@ -883,6 +893,18 @@ mod tests {
         assert_eq!(picked, fs::canonicalize(&cli).unwrap());
         let _ = fs::remove_dir_all(&cli);
         let _ = fs::remove_dir_all(&saved);
+    }
+
+    #[test]
+    fn quick_access_is_a_virtual_root_not_a_real_folder() {
+        let quick = PathBuf::from(QUICK_ACCESS);
+        assert!(is_quick_access(&quick));
+        assert!(!is_recycle_bin(&quick));
+        assert!(!is_quick_access(Path::new(RECYCLE_BIN)));
+        assert!(!is_quick_access(&std::env::temp_dir()));
+        // A colon cannot appear in a Windows file name, so it can never
+        // collide with the directory a person actually opened.
+        assert!(!quick.exists());
     }
 
     #[test]

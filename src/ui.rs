@@ -759,10 +759,6 @@ fn path_field(
             1.5,
         );
         let current_id = ui.make_persistent_id(("current_children", index));
-        // Self-check only: hold the menu open for a screenshot of Quick access.
-        if index == 0 && std::env::var_os("FILEPILOT_QUICK_ACCESS_DEMO").is_some() {
-            ui.memory_mut(|m| m.open_popup(current_id));
-        }
         if child.clicked() {
             ui.memory_mut(|m| m.toggle_popup(current_id));
         }
@@ -780,36 +776,9 @@ fn path_field(
                 }
                 ui.separator();
 
-                // Explorer's address-bar menu starts with "Frequent places".
-                // These are real folders the person has visited, persisted in
-                // %APPDATA%\DirectoryFile\recent_dirs.txt so they survive a
-                // restart, newest first.
-                ui.label(
-                    egui::RichText::new(lang::t(lang::Key::QuickAccess))
-                        .strong()
-                        .size(12.0)
-                        .color(TEXT_DIM()),
-                );
-                let recent = model::recent_dirs();
-                if recent.is_empty() {
-                    ui.label(
-                        egui::RichText::new(lang::t(lang::Key::NoRecentFolders))
-                            .size(11.0)
-                            .color(TEXT_DIM()),
-                    );
-                }
-                for path in recent {
-                    let label = path
-                        .file_name()
-                        .map(|n| n.to_string_lossy().into_owned())
-                        .unwrap_or_else(|| pretty_path(&path));
-                    if menu_folder_row(ui, &label, &pretty_path(&path)).clicked() {
-                        navigate = Some(path);
-                        ui.memory_mut(|m| m.close_popup());
-                    }
-                }
-
-                ui.separator();
+                // Quick access lives in the left navigation tree now, above
+                // This PC - the same place Explorer puts it. This menu only
+                // lists the folders directly inside the current folder.
                 ui.label(
                     egui::RichText::new(lang::t(lang::Key::Subfolders))
                         .strong()
@@ -2465,6 +2434,15 @@ pub fn tree_view(
         .auto_shrink([false, false])
         .show(ui, |ui| {
             ui.spacing_mut().item_spacing = Vec2::new(0.0, 0.0);
+            // Explorer's navigation pane puts Quick access above This PC.
+            // It is a virtual root: expanding it lists the folders visited
+            // most recently, persisted across restarts.
+            tree_virtual(
+                ui, Path::new(model::QUICK_ACCESS),
+                lang::t(lang::Key::QuickAccess),
+                current, pane, actions, Icon::Home, path_tracing,
+                open, reveal, &mut revealed, &mut next_salt,
+            );
             // Windows Explorer shows "This PC" as the root of the tree, and
             // inside it only the four places everybody uses plus the drives.
             // The other shell folders are left out, so the side panel does
@@ -2596,8 +2574,11 @@ fn tree_node(
             1.35,
         );
     }
-    let double_open = (resp.double_clicked() || cresp.double_clicked())
-        && path != Path::new("\\\\ ");
+    // Quick access is a virtual root: clicking it expands/collapses the list
+    // of recent folders instead of navigating to a path that does not exist.
+    let is_quick = model::is_quick_access(path);
+    let navigable = path != Path::new("\\\\ ") && !is_quick;
+    let double_open = (resp.double_clicked() || cresp.double_clicked()) && navigable;
     if double_open {
         // Directory Opus semantics: double-clicking a tree folder opens it in
         // the file pane *and* leaves that branch expanded. A quick double
@@ -2612,23 +2593,31 @@ fn tree_node(
             actions.push(Action::Focus(pane));
         }
     } else {
-        if cresp.clicked() {
-            // 折叠箭头：切换展开。`is_open` 可能来自 `tree_same` 归一化匹配，
-            // `open.remove(path)` 单删可能失败，必须 `retain` 清掉所有等价键。
+        // 折叠箭头：切换展开。`is_open` 可能来自 `tree_same` 归一化匹配，
+        // `open.remove(path)` 单删可能失败，必须 `retain` 清掉所有等价键。
+        let toggle_open = |open: &mut HashSet<PathBuf>| {
             if is_open {
                 open.remove(path);
                 open.retain(|o| !tree_same(o, path));
             } else {
                 open.insert(path.to_path_buf());
             }
+        };
+        if cresp.clicked() {
+            toggle_open(open);
         }
-        if resp.clicked() && !cresp.clicked() && path != Path::new("\\\\ ") {
-            // 点折叠箭头只折叠，不触发导航（否则“点了就折不住”）；网络节点不导航。
-            if model::is_recycle_bin(path) {
-                actions.push(Action::OpenRecycle);
-            } else {
-                actions.push(Action::Navigate(pane, path.to_path_buf()));
-                actions.push(Action::Focus(pane));
+        if resp.clicked() && !cresp.clicked() {
+            if is_quick {
+                // Pointing at Quick access itself just opens its list.
+                toggle_open(open);
+            } else if path != Path::new("\\\\ ") {
+                // 点折叠箭头只折叠，不触发导航；网络节点不导航。
+                if model::is_recycle_bin(path) {
+                    actions.push(Action::OpenRecycle);
+                } else {
+                    actions.push(Action::Navigate(pane, path.to_path_buf()));
+                    actions.push(Action::Focus(pane));
+                }
             }
         }
     }
@@ -2665,7 +2654,18 @@ fn tree_node(
         // places everybody uses, the drives, and the network - the same
         // order Windows Explorer uses, minus the shell folders nobody opens.
         let mut children: Vec<(String, PathBuf, TreeIcon)> = Vec::new();
-        if model::is_this_pc(path) {
+        if model::is_quick_access(path) {
+            // The most recently visited folders, newest first. They are real
+            // directories, so each child is navigable and gets its own
+            // expand arrow like any other folder in the tree.
+            for folder in model::recent_dirs() {
+                let label = folder
+                    .file_name()
+                    .map(|n| n.to_string_lossy().into_owned())
+                    .unwrap_or_else(|| pretty_path(&folder));
+                children.push((label, folder, TreeIcon::Folder));
+            }
+        } else if model::is_this_pc(path) {
             for (label, folder, kind) in [
                 (
                     lang::bi("桌面", "Desktop"),
@@ -2730,6 +2730,16 @@ fn tree_node(
         }
         for (n, p, kind) in children {
             tree_node(ui, &p, n, depth + 1, open, current, pane, actions, reveal, revealed, kind, path_tracing, salt);
+        }
+        if is_quick && model::recent_dirs().is_empty() {
+            let (hint_rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 22.0), Sense::hover());
+            ui.painter().text(
+                egui::pos2(hint_rect.left() + 4.0 + (depth as f32 + 1.0) * 16.0 + 20.0, hint_rect.center().y),
+                Align2::LEFT_CENTER,
+                lang::t(lang::Key::NoRecentFolders),
+                FontId::proportional(12.0),
+                TEXT_DIM(),
+            );
         }
     }
 }

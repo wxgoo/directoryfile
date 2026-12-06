@@ -656,7 +656,10 @@ impl App {
             // Explorer / Directory Opus show the machine's drives under This
             // PC by default: expand that virtual node at start-up so the tree
             // is connected to the disks without an extra click.
-            tree_open: HashSet::from([PathBuf::from(model::THIS_PC)]),
+            tree_open: HashSet::from([
+                PathBuf::from(model::QUICK_ACCESS),
+                PathBuf::from(model::THIS_PC),
+            ]),
             tree_synced: None,
             tree_reveal: None,
             opts,
