@@ -10,7 +10,7 @@ How to build and run
 Install Rust (https://rustup.rs), then in this folder:
 
     cargo build                 # compile
-    cargo test                  # 149 unit tests
+    cargo test                  # 155 unit tests
     cargo run -- --screenshot shots/now.png
                                 # draw the window once, save it as a PNG, exit
 
@@ -157,7 +157,14 @@ empty folder and in the space under the last file.
 
 Delete moves the files to the Recycle Bin, where they can be brought back;
 Shift+Delete deletes them for good. The confirmation window says which of
-the two is going to happen.
+the two is going to happen. Right after a delete, Ctrl+Z puts the last
+deleted items back where they were without opening the bin. A permanent
+delete cannot be undone, and the message says so.
+
+The folder you were last looking at is remembered in
+APPDATA/DirectoryFile/last_dir.txt and opened on the next start. If that
+drive or folder no longer exists, the Downloads folder is opened instead
+of the bare user profile.
 
 "压缩为 ZIP…" in the context menu packs the selection into a zip archive
 (folders keep their names inside it). "在此处打开命令行" opens a command line

@@ -87,6 +87,24 @@ struct Shot {
     saved: bool,
 }
 
+/// One delete the person may still want back with Ctrl+Z.
+#[derive(Clone)]
+struct UndoDelete {
+    /// The paths the items had before the delete.
+    items: Vec<PathBuf>,
+    /// Shift+Delete: no recycle-bin entry, so there is nothing to restore.
+    permanent: bool,
+}
+
+/// A comparable form of a path for undo matching: no `\\?\` prefix that
+/// canonicalize() adds, no trailing slash, and case-insensitive.
+fn plain_path_key(p: &Path) -> String {
+    p.to_string_lossy()
+        .trim_start_matches(r"\\?\")
+        .trim_end_matches('\\')
+        .to_lowercase()
+}
+
 enum Dialog {
     NewFolder {
         dir: PathBuf,
@@ -272,6 +290,10 @@ pub struct App {
     tool: Option<crate::tools::ToolWindow>,
     preview: Option<PreviewState>,
     job: Option<Job>,
+    /// Completed deletes that can still be undone with Ctrl+Z. Each entry is
+    /// the list of original paths from one delete operation; permanent deletes
+    /// are recorded as empty so Ctrl+Z can say why they cannot be brought back.
+    undo_deletes: Vec<UndoDelete>,
     sizes: HashMap<PathBuf, u64>,
     thumbs: HashMap<PathBuf, Thumb>,
     toast: Option<(String, f64)>,
@@ -640,6 +662,7 @@ impl App {
             tool: None,
             preview: None,
             job: None,
+            undo_deletes: Vec::new(),
             sizes: HashMap::new(),
             thumbs: HashMap::new(),
             toast: None,
@@ -647,7 +670,10 @@ impl App {
             styled: false,
             policy: ConflictPolicy::Rename,
             last_folder: start_path.clone(),
-            last_saved_dir: start_path.clone(),
+            // Empty on purpose: the first frame must write the start folder,
+            // otherwise the session file is never created until the person
+            // navigates away (and a fresh install always opens Downloads).
+            last_saved_dir: PathBuf::new(),
             cjk_font: None,
             lang: lang_choice.unwrap_or(lang::Lang::Zh),
             pending_rename: None,
@@ -1329,6 +1355,10 @@ impl App {
                 tab.rename_focus = false;
                 tab.rename_rect = None;
             }
+            Action::Undo => {
+                self.undo_last_delete(ctx);
+                return;
+            }
             Action::DeleteDialog(items) => {
                 let items = if items.is_empty() {
                     self.tool_items(Vec::new())
@@ -1899,6 +1929,7 @@ impl App {
                 }
                 K::T if ctrl => actions.push(Action::NewTab(active)),
                 K::W if ctrl => actions.push(Action::CloseTab(active, self.panes[active].current)),
+                K::Z if ctrl && !typing && !shift => actions.push(Action::Undo),
                 K::M if ctrl && !typing => actions.push(Action::BatchRename(Vec::new())),
                 K::A if ctrl && shift && !typing => actions.push(Action::AudioTags(Vec::new())),
                 K::A if ctrl && !typing => {
@@ -3339,6 +3370,14 @@ if std::env::var_os("FILEPILOT_EXTRACT_MENU_DEMO").is_some() {
                         if let Some(job) = &self.job {
                             let _ = job;
                         }
+                        // Remember the paths so Ctrl+Z can restore them from
+                        // the Recycle Bin after the job finishes. A permanent
+                        // delete is recorded too, so Ctrl+Z can explain that
+                        // it cannot be undone instead of doing nothing.
+                        self.undo_deletes.push(UndoDelete {
+                            items: items.clone(),
+                            permanent,
+                        });
                         self.job = Some(ops::start_delete(items, permanent));
                         close = true;
                     }
@@ -4174,6 +4213,60 @@ if std::env::var_os("FILEPILOT_EXTRACT_MENU_DEMO").is_some() {
         ctx.request_repaint_after(Duration::from_millis(150));
     }
 
+    // ------------------------------------------------------------- undo
+
+    /// Ctrl+Z: bring the most recent recycle-bin delete back to its original
+    /// place. Permanent deletes cannot be undone - the shell has already
+    /// wiped the data - so they only produce an explanation.
+    fn undo_last_delete(&mut self, ctx: &egui::Context) {
+        if self.job_running() {
+            self.toast(ctx, lang::bi("请先等待当前操作完成", "Wait for the current operation to finish").to_string());
+            return;
+        }
+        let Some(last) = self.undo_deletes.pop() else {
+            self.toast(ctx, lang::bi("没有可撤销的删除", "Nothing to undo").to_string());
+            return;
+        };
+        if last.items.is_empty() {
+            return;
+        }
+        if last.permanent {
+            // Put it back so repeated Ctrl+Z keeps saying why, instead of
+            // silently walking past it to an older, undoable delete.
+            self.undo_deletes.push(last);
+            self.toast(
+                ctx,
+                lang::bi(
+                    "这次是永久删除，无法撤销。",
+                    "That was a permanent delete and cannot be undone.",
+                )
+                .to_string(),
+            );
+            return;
+        }
+
+        let wanted: Vec<String> = last.items.iter().map(|p| plain_path_key(p)).collect();
+        let entries = crate::recycle::entries();
+        let mut done = 0usize;
+        for entry in &entries {
+            if !wanted.iter().any(|w| w == &plain_path_key(&entry.original)) {
+                continue;
+            }
+            if crate::recycle::restore(entry).is_ok() {
+                done += 1;
+            }
+        }
+        for i in 0..2 {
+            self.panes[i].tab_mut().reload(&self.opts);
+        }
+        let msg = if done == 0 {
+            lang::bi("撤销失败：回收站里已找不到这些项目", "Cannot undo: the items are no longer in the Recycle Bin").to_string()
+        } else {
+            lang::undo_delete_done(done)
+        };
+        self.toast(ctx, msg);
+    }
+
     // ------------------------------------------------------------- session
 
     /// Write the active pane's folder so the next launch can restore it.
@@ -4296,6 +4389,25 @@ impl eframe::App for App {
 mod pane_tests {
     use super::*;
 
+    #[test]
+    fn undo_stack_is_last_in_first_out() {
+        let mut stack: Vec<UndoDelete> = Vec::new();
+        stack.push(UndoDelete { items: vec![PathBuf::from("C:\\a.txt")], permanent: false });
+        stack.push(UndoDelete { items: vec![PathBuf::from("C:\\b.txt")], permanent: true });
+        let last = stack.pop().unwrap();
+        assert_eq!(last.items[0], PathBuf::from("C:\\b.txt"));
+        assert!(last.permanent, "the newest delete must be the permanent one");
+        let older = stack.pop().unwrap();
+        assert_eq!(older.items[0], PathBuf::from("C:\\a.txt"));
+    }
+
+    #[test]
+    fn undo_path_key_ignores_prefix_case_and_trailing_slash() {
+        let a = plain_path_key(Path::new(r"\\?\C:\Users\Me\照片"));
+        let b = plain_path_key(Path::new(r"c:\users\me\照片\"));
+        assert_eq!(a, b, "canonical and shell spellings must match for undo");
+    }
+
     fn temp_folder(tag: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!("directory-file-pane-test {tag}"));
         let _ = std::fs::remove_dir_all(&dir);
@@ -4322,6 +4434,7 @@ mod pane_tests {
             tool: None,
             preview: None,
             job: None,
+            undo_deletes: Vec::new(),
             sizes: HashMap::new(),
             thumbs: HashMap::new(),
             toast: None,

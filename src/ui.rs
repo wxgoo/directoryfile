@@ -176,6 +176,8 @@ pub enum Action {
     DeleteDialog(Vec<PathBuf>),
     /// Delete for good (Shift+Delete), without the Recycle Bin.
     DeletePermanent(Vec<PathBuf>),
+    /// Ctrl+Z: restore the most recent delete from the Recycle Bin.
+    Undo,
     /// Pack the selection into a zip archive.
     Compress(Vec<PathBuf>),
     /// Paste the clipboard into the other pane.

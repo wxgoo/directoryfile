@@ -30,7 +30,8 @@ Alt+Enter     查看属性
 Ctrl+A        全选
 Ctrl+C / X    复制 / 剪切
 Ctrl+V        粘贴
-Delete        删除
+Delete        删除（默认进回收站；Shift+Delete 永久删除）
+Ctrl+Z        撤销最近一次删除，从回收站还原到原位置
 Backspace     返回上一级
 Alt+← / →     后退 / 前进
 Ctrl+R        刷新
@@ -96,7 +97,8 @@ Alt+Enter     properties
 Ctrl+A        select all
 Ctrl+C / X    copy / cut
 Ctrl+V        paste
-Delete        delete
+Delete        delete (to the Recycle Bin; Shift+Delete deletes for good)
+Ctrl+Z        undo the last delete, restoring it from the Recycle Bin
 Backspace     up one folder
 Alt+Left/Right  back / forward
 Ctrl+R        refresh

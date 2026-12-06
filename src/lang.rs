@@ -482,6 +482,14 @@ pub fn job_done(label: &str, ok: usize) -> String {
     }
 }
 
+/// Ctrl+Z after a delete: "Restored 2 item(s)".
+pub fn undo_delete_done(n: usize) -> String {
+    match cur() {
+        Lang::Zh => format!("已还原 {n} 个项目"),
+        Lang::En => format!("Restored {n} item(s)"),
+    }
+}
+
 pub fn job_stopped(ok: usize) -> String {
     match cur() {
         Lang::Zh => format!("已停止：完成 {ok} 个"),

@@ -306,6 +306,36 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// The exact path an undo takes: delete a real file into the bin, find it
+    /// again by its original path, restore it, and confirm it is back.
+    #[test]
+    fn undo_route_round_trips_a_real_file() {
+        let dir = std::env::temp_dir().join(format!("filepilot-undo-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("可以撤销.txt");
+        std::fs::write(&file, "undo me").unwrap();
+        let original = file.clone();
+
+        let refused = crate::trash::send_to_recycle_bin(&[file.clone()]);
+        if !refused.is_empty() {
+            // No Recycle Bin on this drive (e.g. a network share); skip.
+            let _ = std::fs::remove_dir_all(&dir);
+            return;
+        }
+        assert!(!file.exists(), "the file must have left its old place");
+
+        let key = original.to_string_lossy().to_lowercase();
+        let entry = entries()
+            .into_iter()
+            .find(|e| e.original.to_string_lossy().to_lowercase() == key)
+            .expect("the deleted file must be in the Recycle Bin");
+        restore(&entry).expect("restore must succeed");
+        assert!(original.exists(), "the file must be back where it was");
+        assert_eq!(std::fs::read_to_string(&original).unwrap(), "undo me");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn a_version_one_information_file_is_read_too() {
         let dir = std::env::temp_dir().join(format!("filepilot-rb1-{}", std::process::id()));

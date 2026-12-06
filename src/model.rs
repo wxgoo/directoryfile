@@ -742,7 +742,13 @@ pub fn save_last_dir(path: &Path) {
             return;
         }
     }
-    let _ = fs::write(file, path.to_string_lossy().as_bytes());
+    // canonicalize() on Windows prefixes paths with `\\?\`. Keep the file
+    // readable (and copy-pasteable) by storing the plain path instead.
+    let plain = path
+        .to_string_lossy()
+        .trim_start_matches(r"\\?\")
+        .to_string();
+    let _ = fs::write(file, plain.as_bytes());
 }
 
 #[cfg(test)]
