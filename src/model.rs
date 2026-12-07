@@ -814,6 +814,23 @@ pub fn recent_dirs() -> Vec<PathBuf> {
     read_recent_from(&recent_dir_file())
 }
 
+/// How many folders the navigation pane shows under "Quick access".
+///
+/// Explorer keeps this list short and stable: it is a snapshot taken when the
+/// program starts, not a live log that reshuffles on every click. The full
+/// recent list is still written to disk so the next launch can pick the last
+/// folders visited.
+pub const QUICK_ACCESS_COUNT: usize = 4;
+
+/// The startup snapshot for the navigation pane: at most `QUICK_ACCESS_COUNT`
+/// most-recently visited folders. Call this once when the app is created; the
+/// returned list stays fixed for the whole session.
+pub fn recent_snapshot() -> Vec<PathBuf> {
+    let mut dirs = recent_dirs();
+    dirs.truncate(QUICK_ACCESS_COUNT);
+    dirs
+}
+
 /// Write `dirs` to `file`, newest first. Exposed for tests so the persistence
 /// rules can be checked without touching the real profile.
 fn write_recent_to(dirs: &[PathBuf], file: &Path) {
@@ -948,6 +965,31 @@ mod tests {
         let gone = got.last().unwrap().clone();
         fs::remove_dir(&gone).unwrap();
         assert!(!read_recent_from(&file).contains(&gone));
+        let _ = fs::remove_dir_all(&root);
+        let _ = fs::remove_file(&file);
+    }
+
+    /// The navigation pane shows at most four folders, and a snapshot is a
+    /// copy of the newest ones - trimming must never touch the full history.
+    #[test]
+    fn quick_access_snapshot_is_capped_at_four() {
+        let root = std::env::temp_dir().join("directory-file-snapshot-cap");
+        let file = std::env::temp_dir().join("directory-file-snapshot-cap.txt");
+        let _ = fs::remove_dir_all(&root);
+        let _ = fs::remove_file(&file);
+        fs::create_dir_all(&root).unwrap();
+        for i in 0..6 {
+            let p = root.join(format!("d{i}"));
+            fs::create_dir(&p).unwrap();
+            remember_dir_to(&p, &file);
+        }
+        let full = read_recent_from(&file);
+        let mut snap = full.clone();
+        snap.truncate(QUICK_ACCESS_COUNT);
+        assert_eq!(QUICK_ACCESS_COUNT, 4);
+        assert_eq!(snap.len(), 4);
+        assert_eq!(snap[0], root.join("d5"));
+        assert_eq!(full.len(), 6, "history must stay intact");
         let _ = fs::remove_dir_all(&root);
         let _ = fs::remove_file(&file);
     }

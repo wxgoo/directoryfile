@@ -281,6 +281,10 @@ pub struct App {
     /// 避免活动窗格因某些动作被意外改回右侧。
     last_pane: usize,
     show_tree: bool,
+    /// Explorer-style Quick access: a fixed snapshot of the last visited
+    /// folders, read once at start-up. Navigation during this session keeps
+    /// updating recent_dirs.txt but never reshuffles this list.
+    quick_access: Vec<PathBuf>,
     tree_open: HashSet<PathBuf>,
     tree_synced: Option<PathBuf>,
     tree_reveal: Option<PathBuf>,
@@ -653,6 +657,9 @@ impl App {
             pane_rects: [None, None],
             last_pane: 0,
             show_tree: true,
+            // Read the Quick access list once, at start-up. It stays put for
+            // the whole session even as the person navigates around.
+            quick_access: model::recent_snapshot(),
             // Explorer / Directory Opus show the machine's drives under This
             // PC by default: expand that virtual node at start-up so the tree
             // is connected to the disks without an extra click.
@@ -1005,6 +1012,7 @@ impl App {
             Action::Open(..)
                 | Action::OpenNewTab(..)
                 | Action::Navigate(..)
+                | Action::NavigateQuick(..)
                 | Action::GoHistory(..)
                 | Action::Back(..)
                 | Action::Forward(..)
@@ -1024,6 +1032,21 @@ impl App {
                 if pane == self.active {
                     self.last_folder = path;
                 }
+            }
+            Action::NavigateQuick(pane, path) => {
+                // Clicking a Quick access item opens its contents in the pane
+                // but leaves the folder tree where it is. Mark the tree as
+                // synced so tree_panel does not reveal/expand the physical
+                // branch (Explorer keeps its navigation pane still too).
+                self.panes[pane].tab_mut().navigate(path.clone(), &self.opts);
+                if pane == self.active {
+                    self.last_folder = path;
+                }
+                // Use the path the tab actually settled on (it may normalise
+                // drive letters or `\\?\`), so tree_panel's equality check
+                // holds and no reveal is queued.
+                self.tree_synced = Some(self.panes[pane].tab().path.clone());
+                self.tree_reveal = None;
             }
             Action::Open(pane, path) => {
                 if path.is_dir() {
@@ -2934,6 +2957,7 @@ if std::env::var_os("FILEPILOT_EXTRACT_MENU_DEMO").is_some() {
                     actions,
                     reveal.as_deref(),
                     self.opts.tree_path_tracing,
+                    &self.quick_access,
                 );
             });
         if reveal_done {
@@ -4445,6 +4469,7 @@ mod pane_tests {
             pane_rects: [None, None],
             last_pane: 0,
             show_tree: true,
+            quick_access: Vec::new(),
             tree_open: HashSet::new(),
             tree_synced: None,
             tree_reveal: None,
@@ -4680,6 +4705,30 @@ mod pane_tests {
         let _ = std::fs::remove_dir_all(&target);
     }
 
+    /// Clicking a Quick access folder opens it in the pane but must not make
+    /// the folder tree jump to the physical location (Explorer keeps the
+    /// navigation pane still). Marking the tree synced is what stops the
+    /// reveal on the next frame.
+    #[test]
+    fn a_quick_access_click_opens_the_folder_without_revealing_the_tree() {
+        let left = temp_folder("quick-left");
+        let right = temp_folder("quick-right");
+        let target = temp_folder("quick-target");
+        let opts = Options::default();
+        let mut app = app_with(left.clone(), right.clone());
+        app.active = 0;
+        app.last_pane = 0;
+        app.tree_reveal = Some(left.clone());
+        let ctx = egui::Context::default();
+        app.apply(&ctx, Action::NavigateQuick(0, target.clone()));
+        assert_eq!(app.panes[0].tab().path, target, "folder opens in the pane");
+        assert_eq!(app.tree_synced, Some(target.clone()), "tree marked synced");
+        assert_eq!(app.tree_reveal, None, "no reveal jump to the physical tree");
+        let _ = std::fs::remove_dir_all(&left);
+        let _ = std::fs::remove_dir_all(&right);
+        let _ = std::fs::remove_dir_all(&target);
+    }
+
     /// Copying to the other pane has to take the whole selection. The
     /// button in the middle column stands for "copy everything that is
     /// selected", not for "copy the file under the cursor".
@@ -4829,6 +4878,8 @@ mod pane_tests {
     /// the Windows clipboard. Pasting has to bring them in.
     #[test]
     fn pasting_brings_in_files_that_were_copied_elsewhere() {
+        // Other tests also write to the one global Windows clipboard.
+        let _guard = crate::clipboard::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let source = temp_folder("paste-src");
         let dest = temp_folder("paste-dest");
         let file = source.join("来自别处.txt");

@@ -39,9 +39,13 @@ The Directory Opus theme also brings larger navigation buttons with
 right-click Back/Forward history and a Locations menu. The address bar reads
 like Windows Explorer: plain text crumbs, one ▾ beside the last folder name;
 that menu lists the current folder's subfolders. "Quick access" lives in the
-navigation tree above This PC, listing the eight most recently visited folders
-kept in APPDATA/DirectoryFile/recent_dirs.txt so they survive a restart.
-Right-click a details column heading for the Sort By menu.
+navigation tree above This PC. At start-up it reads the four most recently
+visited folders from APPDATA/DirectoryFile/recent_dirs.txt and keeps that list
+fixed for the session - no reshuffling while you navigate; the next launch
+reads the latest four again. Each entry shows only the folder name, with no
+expand arrow, and a click opens it in the file pane without scrolling the tree
+to its physical location. Right-click a details column heading for the Sort By
+menu.
 The folder tree on the left is built like Explorer's: "This PC" is the only
 root and it is open at start-up. Inside it come 桌面 (Desktop), 文档
 (Documents), 下载 (Downloads) and 图片 (Pictures), then the drives, then the
@@ -243,9 +247,12 @@ folders, drives and "This PC" under HKEY_CURRENT_USER. Double-clicking a
 folder in Explorer then opens this program with that folder, and the entry in
 the Explorer context menu is named "Directory File" with the program's icon
 instead of the raw command line. The same menu offers "恢复 Windows 资源管理器
-/ Restore Windows Explorer" to put Explorer back. No administrator rights are
-needed and only your own account is changed - but the registration points at
-the program's current path, so run it from a fixed place before you register
+/ Restore Windows Explorer" to put Explorer back. Restore writes the proper
+Windows command with the folder argument ("C:\Windows\Explorer.exe" "%1") and
+broadcasts a Shell association change, so double-clicking a directory opens
+it immediately instead of landing back in the old window. No administrator
+rights are needed and only your own account is changed - but the registration
+points at the program's current path, so run it from a fixed place before you register
 it.
 
 The same two commands work from the command line, which is handy for a

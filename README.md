@@ -32,7 +32,7 @@ Directory File（内部代号 **FilePilot**）是一个**双栏**文件管理器
 |---|---|
 | **双栏 + 文件夹树** | 「此电脑」为根，下面是桌面/文档/下载/图片、磁盘、回收站、网络；双击树节点展开并打开 |
 | **记住上次目录** | 下次启动回到上次停留的文件夹；盘符或目录已不存在时自动打开「下载」目录，而不是用户主目录 |
-| **快速访问** | 左侧导航树最上方的「快速访问」节点，展开列出最近访问过的 8 个目录（重启后仍在）；地址栏小箭头只列当前文件夹的子目录 |
+| **快速访问** | 左侧导航树最上方的「快速访问」节点，启动时读取**最近访问的 4 个目录**并固定整个会话（运行中不跳动，重启后重新读取）；每项只显示最后一级目录名、无下级展开，点击只在文件窗格打开内容、左侧树不跳动；地址栏小箭头只列当前文件夹的子目录 |
 | **回收站** | 树里的回收站列出所有盘的内容，可**还原**、**永久删除**、**清空**；删除默认进回收站，Shift+Delete 才是永久删 |
 | **撤销删除** | 删除后按 **Ctrl+Z** 直接把最近一次删的项目还原到原位置（不用打开回收站）；永久删除会提示无法撤销 |
 | **剪贴板互通** | 复制/剪切写到系统剪贴板（含剪切标记），粘贴能从资源管理器、其它程序取文件 |
@@ -79,7 +79,8 @@ DirectoryFile.exe [文件夹] [--theme xp|opus|warm|cool|dark|sage|system|time]
 ```
 
 `--set-default` 把自己注册成 Windows 的默认资源管理器（双击文件夹即本程序打开），
-`--restore-default` 再还回去。
+`--restore-default` 再还回去。恢复会把打开命令写回带路径参数的系统默认
+（`"C:\Windows\Explorer.exe" "%1"`）并通知 Shell 刷新，双击目录即可正常进入。
 
 不带文件夹参数时，程序读取 `%APPDATA%\DirectoryFile\last_dir.txt` 回到上次停留的位置；
 这个文件不存在、指向的盘符/目录已失效时，会打开系统的「下载」文件夹。想清空记忆，
@@ -126,9 +127,13 @@ Six colour themes (cool, dark, warm, **Windows XP / Luna**, matcha, Directory
 Opus silver-blue) plus two automatic ones. On start-up it restores the last
 visited folder (stored in `%APPDATA%\DirectoryFile\last_dir.txt`); if that
 drive or folder is gone it opens Downloads instead of the user profile.
-The navigation tree starts with a **Quick access** node listing the eight most
-recently visited folders, kept in `%APPDATA%\DirectoryFile\recent_dirs.txt`,
-above This PC — the same place Explorer puts it.
+The navigation tree starts with a **Quick access** node above This PC, the
+same place Explorer puts it. On start-up it reads the **four** most recently
+visited folders from `%APPDATA%\DirectoryFile\recent_dirs.txt` and keeps that
+list fixed for the whole session — it does not reshuffle as you navigate;
+the next launch picks up the latest four again. Each entry shows only the
+folder name (no expand arrow, no parent path), and a click opens it in the
+file pane without scrolling the tree to its physical location.
 
 This is an original program: its *behaviour* was studied, not anybody else's
 code, logos or names.

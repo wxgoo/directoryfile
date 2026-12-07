@@ -11,6 +11,11 @@
 
 use std::path::PathBuf;
 
+/// The Windows clipboard is a single global thing: every test that writes to
+/// it must hold this lock, or a parallel test overwrites the file list mid-test.
+#[cfg(test)]
+pub(crate) static TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 #[cfg(windows)]
 mod win {
     use std::ffi::c_void;
@@ -311,6 +316,7 @@ mod tests {
     /// clipboard is a single thing - two tests writing to it would fight.
     #[test]
     fn the_clipboard_carries_files_both_ways() {
+        let _guard = TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let dir = std::env::temp_dir().join(format!("filepilot-clip-{}", std::process::id()));
         let _ = std::fs::create_dir_all(&dir);
         let one = dir.join("一.txt");

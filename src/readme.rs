@@ -132,8 +132,11 @@ Default file manager
 --------------------
 "Tools > Set as the default file manager" makes Windows open folders with
 this program; the entry in the Explorer context menu is called "Directory
-File". "Restore Windows Explorer" puts it back. The same two commands are
-available on the command line as --set-default and --restore-default.
+File". "Restore Windows Explorer" puts it back: it writes the proper folder
+command with the %1 path argument and refreshes the Shell, so a double-click
+opens the folder you clicked instead of the previous window. The same two
+commands are available on the command line as --set-default and
+--restore-default.
 
 Themes
 ------

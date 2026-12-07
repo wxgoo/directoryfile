@@ -132,6 +132,9 @@ pub fn tree_same(a: &Path, b: &Path) -> bool {
 #[derive(Clone, Debug)]
 pub enum Action {
     Navigate(usize, PathBuf),
+    /// Open a Quick access folder in a pane without scrolling the folder tree
+    /// to its physical location - Explorer keeps the navigation pane still.
+    NavigateQuick(usize, PathBuf),
     Open(usize, PathBuf),
     OpenNewTab(usize, PathBuf),
     Up(usize),
@@ -2415,6 +2418,7 @@ pub fn tree_view(
     actions: &mut Vec<Action>,
     reveal: Option<&Path>,
     path_tracing: bool,
+    quick_access: &[PathBuf],
 ) -> bool {
     let mut revealed = false;
     // egui warns (in red, on screen) when two widgets share an ID. The same
@@ -2441,13 +2445,13 @@ pub fn tree_view(
                 ui, Path::new(model::QUICK_ACCESS),
                 lang::t(lang::Key::QuickAccess),
                 current, pane, actions, Icon::Home, path_tracing,
-                open, reveal, &mut revealed, &mut next_salt,
+                open, reveal, &mut revealed, &mut next_salt, quick_access,
             );
             // Windows Explorer shows "This PC" as the root of the tree, and
             // inside it only the four places everybody uses plus the drives.
             // The other shell folders are left out, so the side panel does
             // not turn into a long list of folders.
-            tree_virtual(ui, Path::new(model::THIS_PC), lang::bi("此电脑", "This PC"), current, pane, actions, Icon::Drive, path_tracing, open, reveal, &mut revealed, &mut next_salt);
+            tree_virtual(ui, Path::new(model::THIS_PC), lang::bi("此电脑", "This PC"), current, pane, actions, Icon::Drive, path_tracing, open, reveal, &mut revealed, &mut next_salt, quick_access);
         });
     let _ = scroll;
     revealed
@@ -2476,6 +2480,7 @@ fn tree_virtual(
     reveal: Option<&Path>,
     revealed: &mut bool,
     salt: &mut dyn FnMut() -> usize,
+    quick_access: &[PathBuf],
 ) {
     // 复用 `tree_node`，让“快速访问/此电脑/网络”等每个文件夹也带折叠箭头，
     // 支持 `>` -> `v` 展开/折叠（`Network` 不可导航但仍可展开，由 tree_node 处理导航，
@@ -2501,6 +2506,7 @@ fn tree_virtual(
         kind,
         path_tracing,
         salt,
+        quick_access,
     );
 }
 
@@ -2519,6 +2525,7 @@ fn tree_node(
     kind: TreeIcon,
     path_tracing: bool,
     salt: &mut dyn FnMut() -> usize,
+    quick_access: &[PathBuf],
 ) {
     // Depth is relative to the quick-access root, not the filesystem root;
     // deep user paths therefore still expand to the selected directory.
@@ -2649,23 +2656,32 @@ fn tree_node(
         label_ink,
     );
     if is_open {
+        // Quick access is a flat list of the folders picked at start-up: just
+        // the last folder name, no chevron and no physical children underneath.
+        // Clicking one opens it in the pane without revealing it in the tree.
+        if is_quick {
+            if quick_access.is_empty() {
+                let (hint_rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 22.0), Sense::hover());
+                ui.painter().text(
+                    egui::pos2(hint_rect.left() + 4.0 + (depth as f32 + 1.0) * 16.0 + 20.0, hint_rect.center().y),
+                    Align2::LEFT_CENTER,
+                    lang::t(lang::Key::NoRecentFolders),
+                    FontId::proportional(12.0),
+                    TEXT_DIM(),
+                );
+            } else {
+                for folder in quick_access {
+                    quick_access_row(ui, folder, depth + 1, current, pane, actions, salt);
+                }
+            }
+            return;
+        }
         // "This PC" is a virtual path (a GUID), so `read_dir` fails on it and
         // the arrow used to expand into nothing. Its children are the four
         // places everybody uses, the drives, and the network - the same
         // order Windows Explorer uses, minus the shell folders nobody opens.
         let mut children: Vec<(String, PathBuf, TreeIcon)> = Vec::new();
-        if model::is_quick_access(path) {
-            // The most recently visited folders, newest first. They are real
-            // directories, so each child is navigable and gets its own
-            // expand arrow like any other folder in the tree.
-            for folder in model::recent_dirs() {
-                let label = folder
-                    .file_name()
-                    .map(|n| n.to_string_lossy().into_owned())
-                    .unwrap_or_else(|| pretty_path(&folder));
-                children.push((label, folder, TreeIcon::Folder));
-            }
-        } else if model::is_this_pc(path) {
+        if model::is_this_pc(path) {
             for (label, folder, kind) in [
                 (
                     lang::bi("桌面", "Desktop"),
@@ -2729,18 +2745,62 @@ fn tree_node(
             children.sort_by(|a, b| model::natural_cmp(&a.0, &b.0));
         }
         for (n, p, kind) in children {
-            tree_node(ui, &p, n, depth + 1, open, current, pane, actions, reveal, revealed, kind, path_tracing, salt);
+            tree_node(ui, &p, n, depth + 1, open, current, pane, actions, reveal, revealed, kind, path_tracing, salt, quick_access);
         }
-        if is_quick && model::recent_dirs().is_empty() {
-            let (hint_rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 22.0), Sense::hover());
-            ui.painter().text(
-                egui::pos2(hint_rect.left() + 4.0 + (depth as f32 + 1.0) * 16.0 + 20.0, hint_rect.center().y),
-                Align2::LEFT_CENTER,
-                lang::t(lang::Key::NoRecentFolders),
-                FontId::proportional(12.0),
-                TEXT_DIM(),
-            );
-        }
+    }
+}
+
+/// A single, flat Quick access entry: folder icon + the last folder name only,
+/// no expand arrow and no nested physical folders. Clicking opens the folder
+/// in `pane`; the tree deliberately stays where it is.
+fn quick_access_row(
+    ui: &mut egui::Ui,
+    folder: &Path,
+    depth: usize,
+    current: &Path,
+    pane: usize,
+    actions: &mut Vec<Action>,
+    salt: &mut dyn FnMut() -> usize,
+) {
+    let _node_id = salt();
+    let w = ui.available_width();
+    let (rect, resp) = ui.allocate_exact_size(Vec2::new(w, 22.0), Sense::click());
+    let painter = ui.painter().clone();
+    let selected = tree_same(current, folder);
+    if selected {
+        let r = if crate::theme::is_sage() { rect.shrink2(egui::vec2(3.0, 1.0)) } else { rect };
+        painter.rect_filled(r, cr(crate::theme::selection_radius()), SEL_INACTIVE());
+    } else if resp.hovered() {
+        painter.rect_filled(rect, cr(if crate::theme::is_sage() { 6 } else { 0 }), HOVER());
+    }
+    let indent = 4.0 + depth as f32 * 16.0;
+    let icon_rect = Rect::from_min_size(
+        egui::pos2(rect.left() + indent + 18.0 + 2.0, rect.center().y - 8.0),
+        Vec2::new(16.0, 16.0),
+    );
+    icons::folder(&painter, icon_rect, false, false);
+    let label = folder
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_else(|| pretty_path(folder));
+    let mut job = egui::text::LayoutJob::simple(
+        label,
+        FontId::proportional(13.0),
+        TEXT(),
+        (w - indent - 40.0).max(30.0),
+    );
+    job.wrap.max_rows = 1;
+    job.wrap.break_anywhere = true;
+    let galley = painter.layout_job(job);
+    painter.galley(
+        egui::pos2(icon_rect.right() + 5.0, rect.center().y - galley.size().y * 0.5),
+        galley,
+        TEXT(),
+    );
+    let row = resp.on_hover_text(pretty_path(folder));
+    if row.clicked() {
+        actions.push(Action::NavigateQuick(pane, folder.to_path_buf()));
+        actions.push(Action::Focus(pane));
     }
 }
 
@@ -3031,6 +3091,7 @@ mod tests {
                         TreeIcon::Folder,
                         false,
                         &mut salt,
+                        &[],
                     );
                 });
             });
