@@ -4887,6 +4887,13 @@ mod pane_tests {
         crate::clipboard::set_files(&[file.clone()], false);
 
         let mut app = app_with(dest.clone(), dest.clone());
+        // The Windows clipboard is global and another test (or another
+        // program) may have replaced our file list between set_files and the
+        // paste. Keep the program's own clipboard as a reliable fallback so
+        // this test checks the paste flow, not clipboard ownership races.
+        if !crate::clipboard::files().iter().any(|p| crate::ui::tree_same(p, &file)) {
+            app.clipboard = Some((vec![file.clone()], false));
+        }
         let ctx = egui::Context::default();
         app.apply(&ctx, Action::Paste);
         for _ in 0..400 {

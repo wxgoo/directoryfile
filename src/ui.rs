@@ -2510,6 +2510,28 @@ fn tree_virtual(
     );
 }
 
+/// Is `path` the root of one of the machine's drives (`C:\`, `D:\`, ...)?
+fn is_drive_root(path: &Path) -> bool {
+    crate::drives::drives()
+        .iter()
+        .any(|d| tree_same(&d.root, path))
+}
+
+/// Explorer-style "one drive at a time": opening a drive folds every other
+/// drive and the folders expanded beneath them, so only the clicked branch
+/// stays open. `open` holds every expanded path; `path` is the drive to keep.
+fn open_drive_exclusively(open: &mut HashSet<PathBuf>, path: &Path) {
+    let others: Vec<PathBuf> = crate::drives::drives()
+        .into_iter()
+        .filter(|d| !tree_same(&d.root, path))
+        .map(|d| d.root)
+        .collect();
+    // `tree_on_path(child, drive)` is true when `child` sits under `drive`.
+    open.retain(|o| !others.iter().any(|root| tree_on_path(o, root)));
+    open.retain(|o| !tree_same(o, path));
+    open.insert(path.to_path_buf());
+}
+
 #[allow(clippy::too_many_arguments)]
 fn tree_node(
     ui: &mut egui::Ui,
@@ -2585,13 +2607,18 @@ fn tree_node(
     // of recent folders instead of navigating to a path that does not exist.
     let is_quick = model::is_quick_access(path);
     let navigable = path != Path::new("\\\\ ") && !is_quick;
+    let drive = is_drive_root(path);
     let double_open = (resp.double_clicked() || cresp.double_clicked()) && navigable;
     if double_open {
         // Directory Opus semantics: double-clicking a tree folder opens it in
         // the file pane *and* leaves that branch expanded. A quick double
         // click on the chevron must not collapse it again.
-        open.retain(|o| !tree_same(o, path));
-        open.insert(path.to_path_buf());
+        if drive {
+            open_drive_exclusively(open, path);
+        } else {
+            open.retain(|o| !tree_same(o, path));
+            open.insert(path.to_path_buf());
+        }
         if model::is_recycle_bin(path) {
             // The Recycle Bin is not a folder; it opens its own window.
             actions.push(Action::OpenRecycle);
@@ -2606,6 +2633,10 @@ fn tree_node(
             if is_open {
                 open.remove(path);
                 open.retain(|o| !tree_same(o, path));
+            } else if drive {
+                // Expanding a drive folds every other drive first (Explorer's
+                // navigation pane keeps only one disk branch open at a time).
+                open_drive_exclusively(open, path);
             } else {
                 open.insert(path.to_path_buf());
             }
@@ -2618,6 +2649,11 @@ fn tree_node(
                 // Pointing at Quick access itself just opens its list.
                 toggle_open(open);
             } else if path != Path::new("\\\\ ") {
+                // 单击磁盘：展开它、收起其他磁盘（同一时刻只开一个盘符）。
+                // 即便它已经展开也执行一次，确保手动展开过的其他盘被收起。
+                if drive {
+                    open_drive_exclusively(open, path);
+                }
                 // 点折叠箭头只折叠，不触发导航；网络节点不导航。
                 if model::is_recycle_bin(path) {
                     actions.push(Action::OpenRecycle);
@@ -2942,9 +2978,45 @@ fn click_starts_rename(selected: bool, selection_len: usize, double_clicked: boo
 #[cfg(test)]
 mod tests {
     use super::{
-        click_starts_rename, details_body, tree_node, tree_same, Action, TreeIcon,
+        click_starts_rename, details_body, open_drive_exclusively, tree_node, tree_same, Action,
+        TreeIcon,
     };
+    use std::collections::HashSet;
     use std::path::PathBuf;
+
+    #[test]
+    fn opening_one_drive_folds_all_the_others() {
+        let drives: Vec<PathBuf> = crate::drives::drives()
+            .into_iter()
+            .map(|d| d.root)
+            .collect();
+        if drives.len() < 2 {
+            return; // only one disk on this machine: nothing to fold
+        }
+        let keep = &drives[0];
+        let other = &drives[1];
+
+        let mut open: HashSet<PathBuf> = HashSet::new();
+        open.insert(keep.clone());
+        open.insert(keep.join("some-folder"));
+        open.insert(other.clone());
+        open.insert(other.join("another-folder"));
+        open.insert(PathBuf::from(crate::model::THIS_PC));
+
+        open_drive_exclusively(&mut open, keep);
+
+        // The clicked drive and its own expanded folder stay open.
+        assert!(open.iter().any(|p| tree_same(p, keep)));
+        assert!(open.iter().any(|p| tree_same(p, &keep.join("some-folder"))));
+        // Every other drive and everything under it is folded.
+        assert!(!open.iter().any(|p| tree_on_local(p, other)));
+        // This PC stays expanded so the drive list remains visible.
+        assert!(open.iter().any(|p| tree_same(p, std::path::Path::new(crate::model::THIS_PC))));
+    }
+
+    fn tree_on_local(path: &PathBuf, root: &PathBuf) -> bool {
+        super::tree_on_path(path, root)
+    }
 
     #[test]
     fn dragging_with_the_left_button_selects_several_rows() {
@@ -3122,6 +3194,93 @@ mod tests {
             "double click must open the folder in the file pane: {actions:?}"
         );
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn clicking_a_drive_row_folds_the_other_drives() {
+        let drives: Vec<PathBuf> = crate::drives::drives()
+            .into_iter()
+            .map(|d| d.root)
+            .collect();
+        if drives.len() < 2 {
+            return;
+        }
+        let clicked = drives[0].clone();
+        let other = drives[1].clone();
+
+        let ctx = egui::Context::default();
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(500.0, 200.0));
+        // Click the label area, away from the chevron at the left edge.
+        let pos = egui::pos2(150.0, 10.0);
+        let mut open: HashSet<PathBuf> = HashSet::new();
+        // Both drives are expanded before the click.
+        open.insert(other.clone());
+        open.insert(other.join("a-subfolder"));
+        let mut actions: Vec<Action> = Vec::new();
+        let mut revealed = false;
+        let mut salt_value = 0usize;
+        let mut salt = || {
+            let n = salt_value;
+            salt_value += 1;
+            n
+        };
+
+        let mut frame = |t: f64, events: Vec<egui::Event>| {
+            let input = egui::RawInput {
+                screen_rect: Some(screen),
+                time: Some(t),
+                events,
+                ..Default::default()
+            };
+            let _ = ctx.run(input, |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| {
+                    tree_node(
+                        ui,
+                        &clicked,
+                        "Local Disk (C:)".into(),
+                        0,
+                        &mut open,
+                        &clicked,
+                        0,
+                        &mut actions,
+                        None,
+                        &mut revealed,
+                        TreeIcon::Drive,
+                        false,
+                        &mut salt,
+                        &[],
+                    );
+                });
+            });
+        };
+        let down = egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed: true,
+            modifiers: Default::default(),
+        };
+        let up = egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed: false,
+            modifiers: Default::default(),
+        };
+        frame(0.0, vec![egui::Event::PointerMoved(pos)]);
+        frame(0.03, vec![down]);
+        frame(0.06, vec![up]);
+
+        assert!(
+            open.iter().any(|p| tree_same(p, &clicked)),
+            "clicked drive must be expanded: {open:?}"
+        );
+        assert!(
+            !open.iter().any(|p| tree_on_local(p, &other)),
+            "other drive and its subfolders must be folded: {open:?}"
+        );
+        assert!(
+            actions.iter().any(|a| matches!(a, Action::Navigate(0, p) if tree_same(p, &clicked))),
+            "single click must also open the drive in the pane: {actions:?}"
+        );
     }
 }
 

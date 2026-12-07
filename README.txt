@@ -10,7 +10,7 @@ How to build and run
 Install Rust (https://rustup.rs), then in this folder:
 
     cargo build                 # compile
-    cargo test                  # 157 unit tests
+    cargo test                  # 163 unit tests
     cargo run -- --screenshot shots/now.png
                                 # draw the window once, save it as a PNG, exit
 
@@ -51,7 +51,9 @@ root and it is open at start-up. Inside it come 桌面 (Desktop), 文档
 (Documents), 下载 (Downloads) and 图片 (Pictures), then the drives, then the
 Recycle Bin and the network. The other shell folders are left out so the
 panel stays short. Double-clicking a tree folder reveals the child folders
-below it and opens it in the active file pane.
+below it and opens it in the active file pane. Clicking a drive (or its
+expand arrow) expands only that drive, folding every other drive and the
+folders expanded beneath them - just like Explorer's navigation pane.
 
 Clicking 回收站 / Recycle Bin opens a window with everything in the bins of
 every drive: the name, the path the file had, and check boxes. 还原 puts the
