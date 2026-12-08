@@ -109,9 +109,17 @@ F1            about this program (this text)
 
 Selecting
 ---------
-Click to select, Ctrl+click to add, Shift+click for a range, drag for a
-block. Files inside a folder that was opened in place are part of the
-selection too, and copy and move take them along.
+Click to select, Ctrl+click to add, Shift+click for a range, drag the blank
+space for a block. Files inside a folder that was opened in place are part of
+the selection too, and copy and move take them along.
+
+Dragging files
+--------------
+Drag selected files onto another pane's file list, onto a folder row, or onto
+a folder in the left tree to copy them there; hold Shift while dragging to
+move instead. Files dragged in from Windows Explorer or the desktop are
+copied into the pane under the pointer. A small label follows the pointer
+showing how many items are being dragged and whether it is a copy or move.
 
 Built-in preview (F3)
 ---------------------

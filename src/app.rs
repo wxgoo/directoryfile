@@ -324,6 +324,27 @@ pub struct App {
     reveal_after_job: Option<PathBuf>,
 }
 
+/// Which dragged items really need to be copied to `dest`.
+///
+/// Dropping a file onto the folder it already lives in is a no-op in Explorer;
+/// without this the copy engine would make a "file (2)" duplicate. Dropping a
+/// folder into itself (or one of its own descendants) would recurse forever
+/// in `copy_tree`, so those are filtered out too.
+fn drop_items_for(items: Vec<PathBuf>, dest: &Path) -> Vec<PathBuf> {
+    items
+        .into_iter()
+        .filter(|p| {
+            let same_folder = p
+                .parent()
+                .map(|parent| crate::ui::tree_same(parent, dest))
+                .unwrap_or(false);
+            let into_self =
+                crate::ui::tree_same(p, dest) || crate::ui::tree_on_path(dest, p);
+            !same_folder && !into_self
+        })
+        .collect()
+}
+
 /// The well-known folder a path lives in, if any: the desktop, the
 /// documents, the downloads or the pictures.
 ///
@@ -1478,6 +1499,23 @@ impl App {
                         items: files,
                         dest,
                         moving: cut,
+                        conflicts,
+                    });
+                }
+            }
+            Action::DropFiles(items, dest, moving) => {
+                let items = drop_items_for(items, &dest);
+                if items.is_empty() || !dest.is_dir() {
+                    return;
+                }
+                let conflicts = ops::find_conflicts(&items, &dest);
+                if conflicts.is_empty() {
+                    self.start_transfer(items, dest, moving);
+                } else {
+                    self.dialog = Some(Dialog::Conflict {
+                        items,
+                        dest,
+                        moving,
                         conflicts,
                     });
                 }
@@ -4389,6 +4427,32 @@ impl eframe::App for App {
         self.setup(ctx);
         self.poll_job(ctx);
         let mut actions: Vec<Action> = Vec::new();
+        ui::clear_drop_target(ctx);
+        // Files dragged in from Explorer / the desktop arrive as raw dropped
+        // files. They land in the pane the pointer is over, or the active one.
+        let dropped: Vec<PathBuf> = ctx.input(|i| {
+            i.raw
+                .dropped_files
+                .iter()
+                .filter_map(|f| f.path.clone())
+                .collect()
+        });
+        if !dropped.is_empty() {
+            let pos = ctx.input(|i| i.pointer.interact_pos());
+            let target = pos
+                .and_then(|p| {
+                    if self.pane_rects[0].is_some_and(|r| r.contains(p)) {
+                        Some(0)
+                    } else if self.pane_rects[1].is_some_and(|r| r.contains(p)) {
+                        Some(1)
+                    } else {
+                        None
+                    }
+                })
+                .unwrap_or(self.active);
+            let dest = self.panes[target].tab().path.clone();
+            actions.push(Action::DropFiles(dropped, dest, false));
+        }
         // 在任何处理之前，先按本帧按下位置更新“活动窗格”，
         // 这样目录树、工具栏、键盘、批量取项都读到与鼠标点击一致的窗格，
         // 不会出现“点左窗格、树却定位到右窗格”的错位。
@@ -4420,6 +4484,28 @@ impl eframe::App for App {
         self.dialogs(ctx, &mut actions);
         self.tool_windows(ctx, &mut actions);
         self.toast_ui(ctx);
+        if ctx.input(|i| i.pointer.primary_released()) {
+            if let Some((items, moving)) = ui::take_drag(ctx) {
+                // A folder row / tree node hovered during the drag takes
+                // priority. Otherwise the pointer is over a pane's blank
+                // area, which means that pane's current directory.
+                let dest = ui::drop_target(ctx).or_else(|| {
+                    let pos = ctx.input(|i| i.pointer.interact_pos())?;
+                    let pane = if self.pane_rects[0].is_some_and(|r| r.contains(pos)) {
+                        Some(0)
+                    } else if self.pane_rects[1].is_some_and(|r| r.contains(pos)) {
+                        Some(1)
+                    } else {
+                        None
+                    };
+                    pane.map(|i| self.panes[i].tab().path.clone())
+                });
+                if let Some(dest) = dest {
+                    actions.push(Action::DropFiles(items, dest, moving));
+                }
+            }
+        }
+        ui::draw_drag_ghost(ctx);
         for a in actions {
             self.apply(ctx, a);
         }
@@ -4432,6 +4518,29 @@ impl eframe::App for App {
 #[cfg(test)]
 mod pane_tests {
     use super::*;
+
+    #[test]
+    fn dropping_a_file_where_it_already_lives_does_nothing() {
+        let folder = PathBuf::from("C:\\Work\\notes");
+        let items = vec![
+            folder.join("a.txt"),
+            PathBuf::from("C:\\Work\\photos\\b.png"),
+        ];
+        let kept = drop_items_for(items, &folder);
+        assert_eq!(kept, vec![PathBuf::from("C:\\Work\\photos\\b.png")]);
+    }
+
+    #[test]
+    fn a_folder_cannot_be_dropped_into_itself_or_its_child() {
+        let folder = PathBuf::from("C:\\Work\\album");
+        let items = vec![
+            folder.clone(),
+            folder.join("2024"),
+            PathBuf::from("C:\\Work\\letter.txt"),
+        ];
+        let kept = drop_items_for(items, &folder.join("2024"));
+        assert_eq!(kept, vec![PathBuf::from("C:\\Work\\letter.txt")]);
+    }
 
     #[test]
     fn undo_stack_is_last_in_first_out() {

@@ -10,7 +10,7 @@ How to build and run
 Install Rust (https://rustup.rs), then in this folder:
 
     cargo build                 # compile
-    cargo test                  # 163 unit tests
+    cargo test                  # 166 unit tests
     cargo run -- --screenshot shots/now.png
                                 # draw the window once, save it as a PNG, exit
 
@@ -143,6 +143,13 @@ the files from the clipboard, wherever they were copied - in Explorer, in
 another program, or here. Ctrl+Shift+V pastes into the other pane. Windows 11
 keeps copied files in an OLE data object rather than in the plain file list
 format, so the program asks the clipboard for the list in both ways.
+
+Dragging files works the same way as copying and pasting: drag the selected
+files onto the other pane's list, onto a folder row, or onto a folder in the
+left tree to copy them there; hold Shift while dragging to move instead.
+Files dragged in from Explorer or the desktop are copied into the pane under
+the pointer. Dragging on blank space still draws the rubber band to select
+several rows.
 
 The desktop: 工具 > 双击桌面时打开本程序 / Tools > Open this program when the
 desktop is double-clicked makes a double-click on the empty desktop open

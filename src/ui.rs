@@ -220,6 +220,10 @@ pub enum Action {
     Focus(usize),
     SetPolicy(crate::ops::ConflictPolicy),
     SetLang(crate::lang::Lang),
+    /// Files were dropped on a folder. The destination is always a real
+    /// directory (the other pane, a tree node, or the active pane for files
+    /// dropped in from Windows).
+    DropFiles(Vec<PathBuf>, PathBuf, bool),
 }
 
 pub struct Thumb {
@@ -1175,10 +1179,98 @@ fn header_cols(width: f32, cols: &crate::columns::ColWidths) -> (f32, f32, f32, 
 #[derive(Clone, Default)]
 struct MarqueeState {
     press: Option<egui::Pos2>,
+    press_path: Option<PathBuf>,
     drag_start: Option<egui::Pos2>,
     additive: bool,
     blank: bool,
     base: Vec<PathBuf>,
+}
+
+// ---------------------------------------------------------------- file drag
+
+/// A file drag that is in progress. It lives in egui's temporary data so the
+/// list, the tile grid, the folder tree and the frame loop can all see it
+/// without threading a parameter through every draw call.
+#[derive(Clone, Default)]
+struct DragState {
+    paths: Vec<PathBuf>,
+    moving: bool,
+}
+
+fn drag_id() -> egui::Id {
+    egui::Id::new("directoryfile-file-drag")
+}
+fn drop_target_id() -> egui::Id {
+    egui::Id::new("directoryfile-drop-target")
+}
+
+fn begin_drag(ctx: &egui::Context, paths: Vec<PathBuf>, moving: bool) {
+    if paths.is_empty() {
+        return;
+    }
+    ctx.data_mut(|d| d.insert_temp(drag_id(), DragState { paths, moving }));
+    ctx.request_repaint();
+}
+
+fn drag_active(ctx: &egui::Context) -> bool {
+    ctx.data(|d| d.get_temp::<DragState>(drag_id()).is_some())
+}
+
+/// Clear the folder under the pointer at the start of each frame. Each tree
+/// node and each folder row writes itself here while it is hovered during a
+/// drag; the frame loop reads the last one on release.
+pub fn clear_drop_target(ctx: &egui::Context) {
+    ctx.data_mut(|d| d.remove_temp::<Option<PathBuf>>(drop_target_id()));
+}
+
+fn set_drop_target(ctx: &egui::Context, path: &Path) {
+    ctx.data_mut(|d| d.insert_temp(drop_target_id(), Some(path.to_path_buf())));
+}
+
+pub fn drop_target(ctx: &egui::Context) -> Option<PathBuf> {
+    ctx.data(|d| d.get_temp::<Option<PathBuf>>(drop_target_id()).flatten())
+}
+
+/// Consume a finished drag, once the mouse button has been released.
+pub fn take_drag(ctx: &egui::Context) -> Option<(Vec<PathBuf>, bool)> {
+    let state = ctx.data_mut(|d| d.remove_temp::<DragState>(drag_id()))?;
+    Some((state.paths, state.moving))
+}
+
+/// A small label following the pointer so a drag reads as "N files" rather
+/// than an invisible gesture. Drawn as a non-interactive overlay.
+pub fn draw_drag_ghost(ctx: &egui::Context) {
+    let Some(state) = ctx.data(|d| d.get_temp::<DragState>(drag_id())) else {
+        return;
+    };
+    let Some(pos) = ctx.input(|i| i.pointer.interact_pos()) else {
+        return;
+    };
+    let zh = format!("{} 个项目", state.paths.len());
+    let en = format!("{} items", state.paths.len());
+    let label = lang::bi(&zh, &en);
+    let verb = if state.moving {
+        lang::bi("移动", "Move")
+    } else {
+        lang::bi("复制", "Copy")
+    };
+    let text = format!("{label} · {verb}");
+    egui::Area::new(egui::Id::new("directoryfile-drag-ghost"))
+        .fixed_pos(pos + egui::vec2(16.0, 16.0))
+        .interactable(false)
+        .show(ctx, |ui| {
+            egui::Frame::new()
+                .fill(ACCENT())
+                .inner_margin(egui::Margin::symmetric(9, 5))
+                .corner_radius(egui::CornerRadius::same(5))
+                .show(ui, |ui| {
+                    ui.label(
+                        egui::RichText::new(text.clone())
+                            .color(egui::Color32::WHITE)
+                            .size(12.5),
+                    );
+                });
+        });
 }
 
 /// 鼠标左键拖框多选：按住左键移动超过 4px 后开始框选，Ctrl 按住时在原有选择上追加。
@@ -1224,11 +1316,15 @@ fn marquee_select(
                     !matches!(layer.order, egui::Order::Background | egui::Order::Tooltip)
                 })
                 .unwrap_or(false);
+            let over_row = items.iter().find(|(_, r)| r.contains(pos));
             if usable.contains(pos) && !over_popup {
                 state = MarqueeState {
                     press: Some(pos),
+                    press_path: over_row
+                        .and_then(|(vi, _)| tab.row_at(*vi))
+                        .map(|row| row.entry.path.clone()),
                     additive: mods.ctrl || mods.command,
-                    blank: !items.iter().any(|(_, r)| r.contains(pos)),
+                    blank: over_row.is_none(),
                     ..Default::default()
                 };
             } else {
@@ -1239,6 +1335,28 @@ fn marquee_select(
     if down {
         if let (Some(press), Some(pos)) = (state.press, pointer) {
             if state.drag_start.is_none() && (pos - press).length() > 4.0 {
+                // Dragging a file row is a file drag (Explorer semantics);
+                // dragging blank space keeps the rubber-band multi-select.
+                // Ctrl/Shift+drag on a row is also a file drag - the Shift
+                // modifier decides copy vs. move at drop time.
+                if !state.blank {
+                    if let Some(path) = state.press_path.clone() {
+                        let paths = if tab.selected.contains(&path) {
+                            tab.selected.iter().cloned().collect()
+                        } else {
+                            tab.selected.clear();
+                            tab.selected.insert(path.clone());
+                            vec![path]
+                        };
+                        let moving = ui.input(|i| i.modifiers.shift);
+                        begin_drag(ui.ctx(), paths, moving);
+                        // Suppress the click that would otherwise follow the
+                        // drag and open the file or start an inline rename.
+                        state = MarqueeState::default();
+                        ui.ctx().data_mut(|d| d.insert_temp(id, state));
+                        return;
+                    }
+                }
                 state.drag_start = Some(press);
                 state.base = if state.additive {
                     tab.selected.iter().cloned().collect()
@@ -1671,7 +1789,19 @@ fn details_body(
                     ui.scroll_to_rect(rect, Some(egui::Align::Center));
                     scroll_target = None;
                 }
-                if resp.clicked() && !cresp_clicked {
+                let dragging = drag_active(ctx);
+                if dragging && is_dir {
+                    let over = ui.input(|i| {
+                        i.pointer
+                            .interact_pos()
+                            .map(|p| rect.contains(p))
+                            .unwrap_or(false)
+                    });
+                    if resp.hovered() || over {
+                        set_drop_target(ctx, &path);
+                    }
+                }
+                if resp.clicked() && !cresp_clicked && !dragging {
                     let mods = ui.input(|i| i.modifiers);
                     if mods.shift {
                         let anchor = tab.cursor.min(n.saturating_sub(1));
@@ -1707,7 +1837,7 @@ fn details_body(
                     }
                     actions.push(Action::Focus(index));
                 }
-                if resp.double_clicked() && !cresp_clicked {
+                if resp.double_clicked() && !cresp_clicked && !dragging {
                     actions.push(Action::Open(index, path.clone()));
                 }
                 resp.context_menu(|ui| {
@@ -2216,7 +2346,19 @@ fn grid_body(
                         ui.scroll_to_rect(cell, Some(egui::Align::Center));
                         scroll_target = None;
                     }
-                    if resp.clicked() {
+                    let dragging = drag_active(ctx);
+                    if dragging && is_dir {
+                        let over = ui.input(|i| {
+                            i.pointer
+                                .interact_pos()
+                                .map(|p| cell.contains(p))
+                                .unwrap_or(false)
+                        });
+                        if resp.hovered() || over {
+                            set_drop_target(ctx, &path);
+                        }
+                    }
+                    if resp.clicked() && !dragging {
                         let mods = ui.input(|i| i.modifiers);
                         if mods.shift {
                             let anchor = tab.cursor.min(n.saturating_sub(1));
@@ -2252,7 +2394,7 @@ fn grid_body(
                         }
                         actions.push(Action::Focus(index));
                     }
-                    if resp.double_clicked() {
+                    if resp.double_clicked() && !dragging {
                         actions.push(Action::Open(index, path.clone()));
                     }
                     resp.context_menu(|ui| {
@@ -2580,6 +2722,29 @@ fn tree_node(
     } else if resp.hovered() {
         painter.rect_filled(rect, cr(if sage { 6 } else { 0 }), HOVER());
     }
+    // A real folder under the pointer is a valid drop destination while a
+    // file drag is in progress. Virtual nodes (Quick access, This PC) and
+    // non-folders are handled by the frame loop / other panes.
+    let drop_hover = ui.input(|i| {
+        i.pointer
+            .interact_pos()
+            .map(|p| rect.contains(p))
+            .unwrap_or(false)
+    });
+    if drag_active(ui.ctx())
+        && (resp.hovered() || drop_hover)
+        && path.is_dir()
+        && !model::is_quick_access(path)
+        && !model::is_recycle_bin(path)
+    {
+        set_drop_target(ui.ctx(), path);
+        painter.rect_stroke(
+            rect,
+            cr(2),
+            Stroke::new(1.5, ACCENT()),
+            egui::StrokeKind::Inside,
+        );
+    }
     let indent = 4.0 + depth as f32 * 16.0;
     // 折叠箭头放大并与“文件夹高度一致”，保证 `>` / `v` 清晰可见可点。
     let arrow = rect.height().max(16.0);
@@ -2608,7 +2773,10 @@ fn tree_node(
     let is_quick = model::is_quick_access(path);
     let navigable = path != Path::new("\\\\ ") && !is_quick;
     let drive = is_drive_root(path);
-    let double_open = (resp.double_clicked() || cresp.double_clicked()) && navigable;
+    // While a file is being dragged, clicks on the tree are drop targets,
+    // not navigation. Without this guard a drop would also navigate the pane.
+    let dragging = drag_active(ui.ctx());
+    let double_open = (resp.double_clicked() || cresp.double_clicked()) && navigable && !dragging;
     if double_open {
         // Directory Opus semantics: double-clicking a tree folder opens it in
         // the file pane *and* leaves that branch expanded. A quick double
@@ -2641,10 +2809,10 @@ fn tree_node(
                 open.insert(path.to_path_buf());
             }
         };
-        if cresp.clicked() {
+        if cresp.clicked() && !dragging {
             toggle_open(open);
         }
-        if resp.clicked() && !cresp.clicked() {
+        if resp.clicked() && !cresp.clicked() && !dragging {
             if is_quick {
                 // Pointing at Quick access itself just opens its list.
                 toggle_open(open);
@@ -2978,8 +3146,8 @@ fn click_starts_rename(selected: bool, selection_len: usize, double_clicked: boo
 #[cfg(test)]
 mod tests {
     use super::{
-        click_starts_rename, details_body, open_drive_exclusively, tree_node, tree_same, Action,
-        TreeIcon,
+        click_starts_rename, details_body, drag_active, open_drive_exclusively, take_drag,
+        tree_node, tree_same, Action, TreeIcon,
     };
     use std::collections::HashSet;
     use std::path::PathBuf;
@@ -3053,8 +3221,11 @@ mod tests {
             });
         };
 
-        let press = egui::pos2(120.0, 100.0);
-        let release = egui::pos2(120.0, 190.0);
+        // Start in the blank area below the eight rows. Starting on a row is
+        // a file drag now (Explorer semantics); the rubber band begins from
+        // empty space and sweeps upward across several rows.
+        let press = egui::pos2(120.0, 300.0);
+        let release = egui::pos2(120.0, 60.0);
         frame(
             vec![
                 egui::Event::PointerMoved(press),
@@ -3088,6 +3259,69 @@ mod tests {
             "drag selected {} rows",
             tab.selected.len()
         );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn dragging_a_file_row_starts_a_file_drag_not_a_marquee() {
+        use crate::panel::{Options, Tab};
+        use std::collections::HashMap;
+
+        let dir = std::env::temp_dir().join(format!(
+            "directoryfile-filedrag-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        for name in ["a.txt", "b.txt", "c.txt"] {
+            std::fs::write(dir.join(name), b"x").unwrap();
+        }
+        let mut tab = Tab::new(dir.clone());
+        tab.reload(&Options::default());
+        let mut actions: Vec<Action> = Vec::new();
+        let sizes = HashMap::new();
+        let ctx = egui::Context::default();
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(800.0, 600.0));
+        let mut frame = |events: Vec<egui::Event>| {
+            let input = egui::RawInput {
+                screen_rect: Some(screen),
+                events,
+                ..Default::default()
+            };
+            let _ = ctx.run(input, |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| {
+                    let ctx = ui.ctx().clone();
+                    details_body(
+                        ui, &ctx, &mut tab, &sizes, &mut actions, true, 0, false,
+                        &std::collections::HashSet::new(),
+                    );
+                });
+            });
+        };
+        // Row 0 sits just below the 25 px header; press on its label area.
+        let press = egui::pos2(160.0, 36.0);
+        let moved = egui::pos2(160.0, 60.0);
+        frame(vec![
+            egui::Event::PointerMoved(press),
+            egui::Event::PointerButton {
+                pos: press,
+                button: egui::PointerButton::Primary,
+                pressed: true,
+                modifiers: Default::default(),
+            },
+        ]);
+        frame(vec![egui::Event::PointerMoved(moved)]);
+        assert!(
+            drag_active(&ctx),
+            "a drag over a file row must be a file drag"
+        );
+        assert!(actions.is_empty(), "a file drag must not emit any click action");
+        let (paths, moving) = take_drag(&ctx).unwrap();
+        assert_eq!(paths.len(), 1);
+        assert!(paths[0].ends_with("a.txt"));
+        assert!(!moving, "plain drag copies by default");
+        // Releasing selects only the dragged row; no marquee selection grew.
+        assert_eq!(tab.selected.len(), 1);
         let _ = std::fs::remove_dir_all(&dir);
     }
 
