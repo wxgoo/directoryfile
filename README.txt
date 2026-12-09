@@ -10,7 +10,7 @@ How to build and run
 Install Rust (https://rustup.rs), then in this folder:
 
     cargo build                 # compile
-    cargo test                  # 166 unit tests
+    cargo test                  # 171 unit tests
     cargo run -- --screenshot shots/now.png
                                 # draw the window once, save it as a PNG, exit
 
@@ -20,9 +20,11 @@ The app only ever draws a window on request:
 
 Colour themes
 -------------
-Six built-in themes: Cool grey-blue, Dark night, Warm beige, Windows XP (Luna),
-Matcha green and Directory Opus (silver chrome, white lists, classic blue
-selection and blue folder names), plus two automatic ones: "跟随系统 / Follow
+Seven built-in themes: Cool grey-blue, Dark night, Warm beige, Windows XP (Luna),
+Matcha green, Directory Opus (silver chrome, white lists, classic blue
+selection and blue folder names) and Bright light (an airy, semi-transparent
+light theme whose chrome and sidebar let the desktop wallpaper show through,
+with a nearly opaque file list for legibility), plus two automatic ones: "跟随系统 / Follow
 the system" takes the light or dark setting from Windows itself, and "按时间
 切换 / By time of day" is dark from 19:00 until 07:00. Matcha is a
 deliberately different hue and
@@ -32,7 +34,7 @@ choice is remembered in APPDATA/DirectoryFile/theme.txt. You can also start
 with a specific theme for screenshots:
 
   DirectoryFile.exe --screenshot shot.png --theme opus [folder]
-  --theme cool | dark | warm | xp | sage | opus | system | time
+  --theme cool | dark | warm | xp | sage | opus | bright | system | time
                                 system = follow Windows, time = follow the clock
 
 The Directory Opus theme also brings larger navigation buttons with
@@ -146,10 +148,10 @@ format, so the program asks the clipboard for the list in both ways.
 
 Dragging files works the same way as copying and pasting: drag the selected
 files onto the other pane's list, onto a folder row, or onto a folder in the
-left tree to copy them there; hold Shift while dragging to move instead.
-Files dragged in from Explorer or the desktop are copied into the pane under
-the pointer. Dragging on blank space still draws the rubber band to select
-several rows.
+left tree. Dragging within the same volume moves them; dragging across volumes
+copies them - no modifier key needed. Files dragged in from Explorer or the
+desktop follow the same rule. Dragging on blank space still draws the rubber
+band to select several rows.
 
 The desktop: 工具 > 双击桌面时打开本程序 / Tools > Open this program when the
 desktop is double-clicked makes a double-click on the empty desktop open

@@ -37,7 +37,7 @@ fn print_help() {
     println!("  folder                 start in this folder (default: last visited folder, or Downloads)");
     println!("  --screenshot <file>    draw the window, save it as a PNG, then exit");
     println!("  --lang zh|en           start in Chinese (default) or English");
-    println!("  --theme cool|dark|warm|xp|sage|opus      start with a colour theme");
+    println!("  --theme cool|dark|warm|xp|sage|opus|bright  start with a colour theme");
     println!("                        system = follow Windows, time = follow the clock");
     println!("  --set-default          register this program as the program Windows");
     println!("                        opens folders with, then exit");
@@ -81,10 +81,11 @@ fn main() -> eframe::Result<()> {
                     Some("xp") => theme = Some(theme::Theme::Xp),
                     Some("sage") => theme = Some(theme::Theme::Sage),
                     Some("opus") => theme = Some(theme::Theme::Opus),
+                    Some("bright") => theme = Some(theme::Theme::Bright),
                     Some("system") => theme = Some(theme::Theme::System),
                     Some("time") => theme = Some(theme::Theme::TimeOfDay),
                     _ => eprintln!(
-                        "--theme needs cool, dark, warm, xp, sage, opus, system or time"
+                        "--theme needs cool, dark, warm, xp, sage, opus, bright, system or time"
                     ),
                 }
                 i += 2;

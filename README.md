@@ -36,7 +36,7 @@ Directory File（内部代号 **FilePilot**）是一个**双栏**文件管理器
 | **回收站** | 树里的回收站列出所有盘的内容，可**还原**、**永久删除**、**清空**；删除默认进回收站，Shift+Delete 才是永久删 |
 | **撤销删除** | 删除后按 **Ctrl+Z** 直接把最近一次删的项目还原到原位置（不用打开回收站）；永久删除会提示无法撤销 |
 | **剪贴板互通** | 复制/剪切写到系统剪贴板（含剪切标记），粘贴能从资源管理器、其它程序取文件 |
-| **鼠标拖放** | 把选中的文件拖到另一窗格、文件夹行或左侧树的文件夹即可复制；按住 **Shift** 拖动改为移动；从资源管理器/桌面拖文件进来会复制到指针所在窗格；空白区域拖动仍是框选多选 |
+| **鼠标拖放** | 把选中的文件拖到另一窗格、文件夹行或左侧树的文件夹：**同一磁盘内移动、跨磁盘复制**，无需按键；从资源管理器/桌面拖进来也按同盘/跨盘规则处理；空白区域拖动仍是框选多选 |
 | **就地改名** | F2 直接在列表里改名字，不弹窗；多选可批量改名，支持序号/扩展名/大小写等规则 |
 | **预览区** | F3 打开预览窗：图片、文本、Markdown、EPUB、DOCX、PDF、CBZ、音频（播放与标签编辑） |
 | **内置解压** | zip/jar、tar、tar.gz/tgz、单个 .gz 直接解，7z/rar/iso 交给外部程序 |
@@ -68,13 +68,13 @@ Opus 经典银蓝主题：
 git clone https://github.com/wxgoo/directoryfile.git
 cd directoryfile
 cargo build --release          # 产物在 target/release/DirectoryFile.exe
-cargo test                     # 166 个单元测试
+cargo test                     # 171 个单元测试
 ```
 
 命令行参数：
 
 ```
-DirectoryFile.exe [文件夹] [--theme xp|opus|warm|cool|dark|sage|system|time]
+DirectoryFile.exe [文件夹] [--theme xp|opus|warm|cool|dark|sage|bright|system|time]
                           [--lang zh|en] [--screenshot 输出.png]
                           [--set-default] [--restore-default]
 ```
@@ -97,6 +97,7 @@ DirectoryFile.exe [文件夹] [--theme xp|opus|warm|cool|dark|sage|system|time]
 | **XP 复古 / Windows XP (Luna)** | 蓝窗框、米灰边框、淡黄文件夹图标 |
 | 抹茶绿 / Matcha | 灰绿窗体、叶片绿的文件夹 |
 | Opus 经典银蓝 | 银灰窗体、白列表、经典蓝选中与蓝色文件名 |
+| **明亮浅色 / Bright light** | 明亮通透的浅色，工具栏与侧栏半透明、透出桌面壁纸；文件列表保持近不透明确保文字清晰 |
 | 跟随系统 / 按时间切换 | 读 Windows 的深浅色，或 19:00–07:00 自动变暗 |
 
 ## 说明 Notes
@@ -124,8 +125,9 @@ and the clipboard talks to Explorer in both directions. Deleted files go to the
 Recycle Bin and can be put back — press **Ctrl+Z** to undo the last delete
 without opening the bin.
 
-Six colour themes (cool, dark, warm, **Windows XP / Luna**, matcha, Directory
-Opus silver-blue) plus two automatic ones. On start-up it restores the last
+Seven colour themes (cool, dark, warm, **Windows XP / Luna**, matcha, Directory
+Opus silver-blue, and a bright translucent light theme) plus two automatic
+ones. On start-up it restores the last
 visited folder (stored in `%APPDATA%\DirectoryFile\last_dir.txt`); if that
 drive or folder is gone it opens Downloads instead of the user profile.
 The navigation tree starts with a **Quick access** node above This PC, the

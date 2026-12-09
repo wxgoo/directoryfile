@@ -19,6 +19,9 @@ pub enum Theme {
     Xp,
     Sage,
     Opus,
+    /// Bright, airy light theme with translucent panels that let the desktop
+    /// wallpaper show through. The file list stays nearly opaque for legibility.
+    Bright,
     /// Follow the light or dark setting of Windows itself.
     System,
     /// Follow the time of day: light during the day, dark in the evening.
@@ -26,13 +29,14 @@ pub enum Theme {
 }
 
 impl Theme {
-    pub const ALL: [Theme; 8] = [
+    pub const ALL: [Theme; 9] = [
         Theme::Cool,
         Theme::Dark,
         Theme::Warm,
         Theme::Xp,
         Theme::Sage,
         Theme::Opus,
+        Theme::Bright,
         Theme::System,
         Theme::TimeOfDay,
     ];
@@ -45,8 +49,9 @@ impl Theme {
             Theme::Xp => 3,
             Theme::Sage => 4,
             Theme::Opus => 5,
-            Theme::System => 6,
-            Theme::TimeOfDay => 7,
+            Theme::Bright => 6,
+            Theme::System => 7,
+            Theme::TimeOfDay => 8,
         }
     }
 
@@ -67,6 +72,7 @@ impl Theme {
             Theme::Xp => "Windows XP (Luna)",
             Theme::Sage => "Matcha green",
             Theme::Opus => "Directory Opus",
+            Theme::Bright => "Bright light (translucent)",
             Theme::System => "Follow the system",
             Theme::TimeOfDay => "By time of day",
         }
@@ -80,6 +86,7 @@ impl Theme {
             Theme::Xp => "XP 复古",
             Theme::Sage => "抹茶绿",
             Theme::Opus => "Opus 经典银蓝",
+            Theme::Bright => "明亮浅色（半透明）",
             Theme::System => "跟随系统",
             Theme::TimeOfDay => "按时间切换",
         }
@@ -137,6 +144,10 @@ pub struct Palette {
 
 fn rgb(r: u8, g: u8, b: u8) -> Color32 {
     Color32::from_rgb(r, g, b)
+}
+
+fn rgba(r: u8, g: u8, b: u8, a: u8) -> Color32 {
+    Color32::from_rgba_unmultiplied(r, g, b, a)
 }
 
 fn cool() -> Palette {
@@ -419,11 +430,59 @@ fn opus() -> Palette {
     }
 }
 
-static PALETTES: OnceLock<[Palette; 6]> = OnceLock::new();
+/// A bright, airy light theme. The chrome and sidebars are translucent so the
+/// desktop wallpaper shows through (acrylic-like), while the file list stays
+/// almost opaque so filenames remain easy to read. Kept noticeably lighter and
+/// more neutral than Cool, with a clean sky-blue accent.
+fn bright() -> Palette {
+    Palette {
+        bg_window: rgba(0xF7, 0xF9, 0xFC, 224), // ~88%: wallpaper shows through
+        bg_pane: rgba(0xFB, 0xFC, 0xFE, 226),
+        bg_toolbar: rgba(0xF4, 0xF7, 0xFB, 232),
+        bg_strip: rgba(0xE8, 0xEE, 0xF5, 236),
+        border: rgba(0xD3, 0xDD, 0xE8, 235),
+        border_strong: rgba(0xB6, 0xC6, 0xD8, 240),
+        list_bg: rgba(0xFF, 0xFF, 0xFF, 246), // nearly opaque for legibility
+        header_bg: rgba(0xF2, 0xF6, 0xFB, 240),
+        text: rgb(0x1B, 0x2A, 0x3A),
+        text_dim: rgb(0x5C, 0x6E, 0x82),
+        text_muted: rgb(0x93, 0xA2, 0xB2),
+        sel_active: rgb(0x3D, 0x86, 0xD8),
+        sel_inactive: rgb(0xD7, 0xE7, 0xF7),
+        trace: rgba(0xE4, 0xF0, 0xFD, 244),
+        hover: rgba(0xDC, 0xEB, 0xFA, 240),
+        hover_alt: rgba(0xF0, 0xF6, 0xFD, 242),
+        accent: rgb(0x1E, 0x6F, 0xC4),
+        accent_soft: rgba(0xE8, 0xF3, 0xFF, 244),
+        icon_off: rgb(0xB6, 0xC4, 0xD2),
+        row_alt: rgba(0xFA, 0xFC, 0xFF, 244),
+        tab_bg: rgba(0xEC, 0xF2, 0xF9, 232),
+        tab_close: rgb(0xB9, 0xC8, 0xD8),
+        tab_plus: rgba(0xF2, 0xF7, 0xFC, 236),
+        nav_bg: rgba(0xEA, 0xF1, 0xF9, 230),
+        field_border: rgba(0xC4, 0xD2, 0xE2, 240),
+        field_border_hover: rgb(0x4B, 0x92, 0xD8),
+        search_border: rgba(0xC0, 0xCF, 0xDE, 240),
+        status_bg: rgba(0xF0, 0xF5, 0xFB, 232),
+        guide: rgba(0xE2, 0xEB, 0xF4, 238),
+        guide_strong: rgba(0x2A, 0x6C, 0xA8, 26),
+        error: rgb(0xB0, 0x2E, 0x2E),
+        selection_bg: rgb(0xC9, 0xDF, 0xF5),
+        dialog_bar: rgba(0xF4, 0xF8, 0xFC, 240),
+        dialog_accent: rgb(0x4B, 0x92, 0xD8),
+        info_bg: rgba(0xE8, 0xF3, 0xFC, 240),
+        header_alt: rgba(0xEE, 0xF4, 0xFA, 238),
+        sep: rgba(0xD8, 0xE2, 0xEC, 238),
+        warning: rgb(0x9A, 0x62, 0x1E),
+        danger: rgb(0xBC, 0x34, 0x34),
+    }
+}
+
+static PALETTES: OnceLock<[Palette; 7]> = OnceLock::new();
 static CURRENT: AtomicUsize = AtomicUsize::new(0);
 
-fn palettes() -> &'static [Palette; 6] {
-    PALETTES.get_or_init(|| [cool(), dark(), warm(), xp(), sage(), opus()])
+fn palettes() -> &'static [Palette; 7] {
+    PALETTES.get_or_init(|| [cool(), dark(), warm(), xp(), sage(), opus(), bright()])
 }
 
 /// The palette for the theme currently selected.
@@ -551,6 +610,12 @@ pub fn is_opus() -> bool {
     matches!(current_theme(), Theme::Opus)
 }
 
+/// The Bright theme lets the desktop wallpaper show through its translucent
+/// panels, so the native window has to be transparent while it is active.
+pub fn is_bright() -> bool {
+    matches!(current_theme(), Theme::Bright)
+}
+
 /// Corner radius for a selected row. Matcha rounds its rows noticeably so it
 /// reads as a different style even before the colours are compared; Opus uses
 /// just a hint of a rounded corner.
@@ -632,6 +697,34 @@ mod tests {
         for t in Theme::ALL {
             assert_eq!(Theme::from_index(t.index()), t);
         }
+    }
+
+    #[test]
+    fn bright_is_lighter_and_translucent_unlike_cool() {
+        let cool = palettes()[Theme::Cool.index()];
+        let bright = palettes()[Theme::Bright.index()];
+        // The window chrome and sidebars are translucent so the wallpaper
+        // shows through, while the file list stays almost opaque to read.
+        assert!(bright.bg_window.a() < 255, "window must be translucent");
+        assert!(bright.nav_bg.a() < 255, "sidebar must be translucent");
+        assert!(bright.list_bg.a() > bright.bg_window.a(), "list more opaque than chrome");
+        // A clean sky-blue accent, more neutral than Cool's grey-blue.
+        assert!(bright.accent.b() > bright.accent.r(), "sky-blue accent");
+        assert!(cool.accent.b() > cool.accent.r());
+        // Text stays dark for contrast on the pale, opaque-ish list.
+        let lum = |c: Color32| c.r() as u32 + c.g() as u32 + c.b() as u32;
+        assert!(lum(bright.text) < 200);
+        // Menu labels stay legible (the Win11 solid-block regression).
+        let bg = bright.selection_bg;
+        let ac = bright.accent;
+        let dist = (bg.r() as i32 - ac.r() as i32).abs()
+            + (bg.g() as i32 - ac.g() as i32).abs()
+            + (bg.b() as i32 - ac.b() as i32).abs();
+        assert!(dist > 120);
+        let saved = current_theme();
+        set_for_session(Theme::Bright);
+        assert!(is_bright());
+        set_for_session(saved);
     }
 
     #[test]

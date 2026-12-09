@@ -42,8 +42,14 @@ F1            关于本程序（就是这份说明）
 
 选区
 ----
-单击选中，Ctrl+单击加选，Shift+单击选一段，拖动框选。展开的文件夹里的
+单击选中，Ctrl+单击加选，Shift+单击选一段，在空白处拖动框选。展开的文件夹里的
 文件同样算在选区里，复制和移动会带上它们。
+
+拖动文件
+--------
+把选中的文件拖到另一窗格、文件夹行或左侧树的文件夹：同一磁盘内是移动，
+跨磁盘是复制，不需要按任何键。从资源管理器或桌面拖进来的文件也按同样的
+规则处理。空白处拖动仍是框选。鼠标旁的小标签会实时显示「移动」或「复制」。
 
 内置预览（F3）
 --------------
@@ -66,7 +72,8 @@ EPUB / DOCX / CBZ / PDF、音频、MP4 等视频、SWF 都在里面。
 
 主题
 ----
-六种内置风格：冷灰蓝、暗夜、暖米黄、高对比、抹茶绿、Opus 经典银蓝，
+七种内置风格：冷灰蓝、暗夜、暖米黄、XP 复古、抹茶绿、Opus 经典银蓝，
+以及明亮浅色（通透浅色，工具栏与侧栏半透明透出桌面壁纸，文件列表保持清晰）。
 另外还有“跟随系统”和“按时间切换”两种自动模式（晚上七点到早上七点自动
 变暗）。在“查看 > 主题风格”里切换，选择会被记住。
 "#;
@@ -116,10 +123,11 @@ the selection too, and copy and move take them along.
 Dragging files
 --------------
 Drag selected files onto another pane's file list, onto a folder row, or onto
-a folder in the left tree to copy them there; hold Shift while dragging to
-move instead. Files dragged in from Windows Explorer or the desktop are
-copied into the pane under the pointer. A small label follows the pointer
-showing how many items are being dragged and whether it is a copy or move.
+a folder in the left tree: dragging within the same volume moves them, while
+dragging across volumes copies them - no modifier key needed. Files dragged in
+from Windows Explorer or the desktop follow the same rule. Dragging on blank
+space still draws the selection rectangle. A small label follows the pointer
+showing how many items are being dragged and whether it is a move or copy.
 
 Built-in preview (F3)
 ---------------------
@@ -148,10 +156,11 @@ commands are available on the command line as --set-default and
 
 Themes
 ------
-Six styles are built in: Cool grey-blue, Dark night, Warm beige, High
-Windows XP (Luna), Matcha green and Directory Opus, plus two automatic modes that
-follow Windows and the clock (dark from 19:00 until 07:00). Pick one under
-"View > Theme"; the choice is remembered.
+Seven styles are built in: Cool grey-blue, Dark night, Warm beige,
+Windows XP (Luna), Matcha green, Directory Opus and Bright light (an airy
+light theme with translucent chrome that lets the desktop wallpaper show
+through), plus two automatic modes that follow Windows and the clock (dark
+from 19:00 until 07:00). Pick one under "View > Theme"; the choice is remembered.
 "#;
 
 /// The text for the given language.

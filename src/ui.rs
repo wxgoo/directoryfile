@@ -560,6 +560,43 @@ fn crumb_text(
     resp
 }
 
+/// The breadcrumb chain for a pane path: This PC → drive → each folder.
+///
+/// Kept as one list so a This PC path yields exactly one crumb. Building the
+/// "This PC" and drive segments separately used to repeat the same label
+/// three times and draw two stray `›` arrows.
+fn breadcrumb_chain(current: &Path) -> Vec<(String, PathBuf)> {
+    let this_pc = model::is_this_pc(current);
+    let pc_label = lang::bi("此电脑", "This PC").to_string();
+    let mut crumbs: Vec<(String, PathBuf)> =
+        vec![(pc_label, PathBuf::from(model::THIS_PC))];
+    if this_pc {
+        return crumbs;
+    }
+    let drive_label = crate::drives::drive_of(current)
+        .map(|c| format!("{c}:"))
+        .unwrap_or_else(|| "…".into());
+    let drive_root = current
+        .ancestors()
+        .last()
+        .unwrap_or(current)
+        .to_path_buf();
+    if !tree_same(&drive_root, Path::new(model::THIS_PC)) {
+        crumbs.push((drive_label, drive_root));
+    }
+    for ancestor in current.ancestors().collect::<Vec<_>>().into_iter().rev().skip(1) {
+        if tree_same(ancestor, Path::new(model::THIS_PC)) {
+            continue;
+        }
+        let label = ancestor
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_else(|| pretty_path(ancestor));
+        crumbs.push((label, ancestor.to_path_buf()));
+    }
+    crumbs
+}
+
 fn path_field(
     ui: &mut egui::Ui,
     pane: &mut Pane,
@@ -607,35 +644,7 @@ fn path_field(
         let cy = inner.center().y;
         let p = ui.painter().clone();
         let current = tab.path.clone();
-        let this_pc = model::is_this_pc(&current);
-        let drive_label = if this_pc {
-            lang::bi("此电脑", "PC").to_string()
-        } else {
-            crate::drives::drive_of(&current)
-                .map(|c| format!("{c}:"))
-                .unwrap_or_else(|| "…".into())
-        };
-        let drive_root = if this_pc {
-            PathBuf::from(model::THIS_PC)
-        } else {
-            current
-                .ancestors()
-                .last()
-                .unwrap_or(current.as_path())
-                .to_path_buf()
-        };
-        let mut crumbs: Vec<(String, PathBuf)> = Vec::new();
-        if this_pc {
-            crumbs.push((lang::bi("此电脑", "This PC").into(), current.clone()));
-        } else {
-            for ancestor in current.ancestors().collect::<Vec<_>>().into_iter().rev().skip(1) {
-                let label = ancestor
-                    .file_name()
-                    .map(|n| n.to_string_lossy().into_owned())
-                    .unwrap_or_else(|| pretty_path(ancestor));
-                crumbs.push((label, ancestor.to_path_buf()));
-            }
-        }
+        let crumbs = breadcrumb_chain(&current);
         let all_crumbs = crumbs.clone();
         let font = FontId::proportional(12.5);
         let text_w = |s: &str| {
@@ -644,10 +653,10 @@ fn path_field(
         // Explorer keeps one dropdown chevron at the far right and nothing
         // else; the crumbs grow up to that point.
         let right_start = inner.right() - 24.0;
-        let this_pc_label = lang::bi("此电脑", "This PC").to_string();
-        let fixed = 20.0
-            + text_w(&this_pc_label) + 17.0
-            + text_w(&drive_label) + 17.0;
+        // Every crumb is measured the same way; the leading folder glyph is
+        // the only fixed width. The last crumb keeps its own width so the
+        // dropdown chevron always sits right after it.
+        let fixed = 20.0;
         let budget = (right_start - inner.left() - 6.0 - fixed).max(40.0);
         let mut shown: Vec<(String, PathBuf)> = Vec::new();
         let mut used = 0.0_f32;
@@ -669,73 +678,56 @@ fn path_field(
         x += 20.0;
         icons::folder(&p, icon_rect, false, false);
 
-        // "此电脑 > C:" - both plain text, both clickable.
-        let pc_resp = crumb_text(
-            ui, &p, ui.id().with(("path_this_pc", index)), &this_pc_label,
-            &mut x, cy, TEXT(),
-        );
-        if pc_resp.clicked() {
-            navigate = Some(PathBuf::from(model::THIS_PC));
-        }
-        icons::paint_weighted(
-            &p,
-            Icon::ChevronRight,
-            Rect::from_center_size(egui::pos2(x + 7.0, cy), Vec2::splat(15.0)),
-            TEXT_DIM(),
-            1.5,
-        );
-        x += 17.0;
-        let drive_resp = crumb_text(
-            ui, &p, ui.id().with(("path_drive", index)), &drive_label,
-            &mut x, cy, ACCENT(),
-        );
-        if drive_resp.clicked() {
-            navigate = Some(drive_root.clone());
-        }
-        icons::paint_weighted(
-            &p,
-            Icon::ChevronRight,
-            Rect::from_center_size(egui::pos2(x + 7.0, cy), Vec2::splat(15.0)),
-            TEXT_DIM(),
-            1.5,
-        );
-        x += 17.0;
-
+        // `…` joins the crumbs as a real (non-navigable) item so it gets the
+        // same `›` separator as every other segment.
+        let mut display: Vec<(String, Option<PathBuf>)> = Vec::new();
         if omitted {
-            let resp = crumb_text(
-                ui, &p, ui.id().with(("path_omitted", index)), "…",
-                &mut x, cy, TEXT_DIM(),
-            );
-            let menu_id = ui.make_persistent_id(("path_omitted_menu", index));
-            if resp.clicked() {
-                ui.memory_mut(|m| m.toggle_popup(menu_id));
-            }
-            egui::popup::popup_below_widget(
-                ui,
-                menu_id,
-                &resp,
-                egui::popup::PopupCloseBehavior::CloseOnClickOutside,
-                |ui| {
-                    ui.set_min_width(220.0);
-                    for (label, path) in &all_crumbs {
-                        if ui.button(label.as_str()).clicked() {
-                            navigate = Some(path.clone());
-                            ui.memory_mut(|m| m.close_popup());
-                        }
-                    }
-                },
-            );
+            display.push(("…".to_string(), None));
         }
+        display.extend(shown.into_iter().map(|(l, p)| (l, Some(p))));
 
-        let last = shown.len().saturating_sub(1);
-        for (i, (label, path)) in shown.into_iter().enumerate() {
+        let last = display.len().saturating_sub(1);
+        for (i, (label, path)) in display.iter().enumerate() {
             let is_last = i == last;
+            let is_drive = label.len() == 2 && label.ends_with(':');
+            let colour = if path.is_none() {
+                TEXT_DIM()
+            } else if is_drive {
+                ACCENT()
+            } else {
+                TEXT()
+            };
             let resp = crumb_text(
-                ui, &p, ui.id().with(("path_crumb", index, i)), &label,
-                &mut x, cy, TEXT(),
+                ui, &p, ui.id().with(("path_crumb", index, i)), label,
+                &mut x, cy, colour,
             );
-            if resp.clicked() {
-                navigate = Some(path.clone());
+            match path {
+                None => {
+                    let menu_id = ui.make_persistent_id(("path_omitted_menu", index));
+                    if resp.clicked() {
+                        ui.memory_mut(|m| m.toggle_popup(menu_id));
+                    }
+                    egui::popup::popup_below_widget(
+                        ui,
+                        menu_id,
+                        &resp,
+                        egui::popup::PopupCloseBehavior::CloseOnClickOutside,
+                        |ui| {
+                            ui.set_min_width(220.0);
+                            for (label, path) in &all_crumbs {
+                                if ui.button(label.as_str()).clicked() {
+                                    navigate = Some(path.clone());
+                                    ui.memory_mut(|m| m.close_popup());
+                                }
+                            }
+                        },
+                    );
+                }
+                Some(p) => {
+                    if resp.clicked() {
+                        navigate = Some(p.clone());
+                    }
+                }
             }
             if !is_last {
                 // A separator only: Explorer has no per-crumb arrow plates.
@@ -1194,7 +1186,6 @@ struct MarqueeState {
 #[derive(Clone, Default)]
 struct DragState {
     paths: Vec<PathBuf>,
-    moving: bool,
 }
 
 fn drag_id() -> egui::Id {
@@ -1204,11 +1195,32 @@ fn drop_target_id() -> egui::Id {
     egui::Id::new("directoryfile-drop-target")
 }
 
-fn begin_drag(ctx: &egui::Context, paths: Vec<PathBuf>, moving: bool) {
+/// The volume a path lives on: the drive root (`C:`) or the UNC share
+/// (`\\server\share`). Case-insensitive, so `c:` and `C:` match.
+fn volume_key(path: &Path) -> String {
+    path.ancestors()
+        .last()
+        .unwrap_or(path)
+        .to_string_lossy()
+        .trim_end_matches('\\')
+        .to_ascii_uppercase()
+}
+
+/// Explorer copies a drag across volumes and moves it within one volume.
+/// Decided from the source paths and the drop destination, never from Shift.
+pub fn drag_moves(items: &[PathBuf], dest: &Path) -> bool {
+    if items.is_empty() {
+        return false;
+    }
+    let dest_key = volume_key(dest);
+    items.iter().all(|p| volume_key(p) == dest_key)
+}
+
+fn begin_drag(ctx: &egui::Context, paths: Vec<PathBuf>) {
     if paths.is_empty() {
         return;
     }
-    ctx.data_mut(|d| d.insert_temp(drag_id(), DragState { paths, moving }));
+    ctx.data_mut(|d| d.insert_temp(drag_id(), DragState { paths }));
     ctx.request_repaint();
 }
 
@@ -1232,9 +1244,9 @@ pub fn drop_target(ctx: &egui::Context) -> Option<PathBuf> {
 }
 
 /// Consume a finished drag, once the mouse button has been released.
-pub fn take_drag(ctx: &egui::Context) -> Option<(Vec<PathBuf>, bool)> {
+pub fn take_drag(ctx: &egui::Context) -> Option<Vec<PathBuf>> {
     let state = ctx.data_mut(|d| d.remove_temp::<DragState>(drag_id()))?;
-    Some((state.paths, state.moving))
+    Some(state.paths)
 }
 
 /// A small label following the pointer so a drag reads as "N files" rather
@@ -1249,10 +1261,12 @@ pub fn draw_drag_ghost(ctx: &egui::Context) {
     let zh = format!("{} 个项目", state.paths.len());
     let en = format!("{} items", state.paths.len());
     let label = lang::bi(&zh, &en);
-    let verb = if state.moving {
-        lang::bi("移动", "Move")
-    } else {
-        lang::bi("复制", "Copy")
+    // The verb follows the folder currently under the pointer, the same way
+    // Explorer switches between Move and Copy as you cross a volume boundary.
+    let verb = match drop_target(ctx) {
+        Some(dest) if drag_moves(&state.paths, &dest) => lang::bi("移动", "Move"),
+        Some(_) => lang::bi("复制", "Copy"),
+        None => lang::bi("拖动", "Drag"),
     };
     let text = format!("{label} · {verb}");
     egui::Area::new(egui::Id::new("directoryfile-drag-ghost"))
@@ -1337,8 +1351,8 @@ fn marquee_select(
             if state.drag_start.is_none() && (pos - press).length() > 4.0 {
                 // Dragging a file row is a file drag (Explorer semantics);
                 // dragging blank space keeps the rubber-band multi-select.
-                // Ctrl/Shift+drag on a row is also a file drag - the Shift
-                // modifier decides copy vs. move at drop time.
+                // Copy vs. move is decided at drop time from the source and
+                // destination volumes - the modifier key is not involved.
                 if !state.blank {
                     if let Some(path) = state.press_path.clone() {
                         let paths = if tab.selected.contains(&path) {
@@ -1348,8 +1362,7 @@ fn marquee_select(
                             tab.selected.insert(path.clone());
                             vec![path]
                         };
-                        let moving = ui.input(|i| i.modifiers.shift);
-                        begin_drag(ui.ctx(), paths, moving);
+                        begin_drag(ui.ctx(), paths);
                         // Suppress the click that would otherwise follow the
                         // drag and open the file or start an inline rename.
                         state = MarqueeState::default();
@@ -3146,11 +3159,60 @@ fn click_starts_rename(selected: bool, selection_len: usize, double_clicked: boo
 #[cfg(test)]
 mod tests {
     use super::{
-        click_starts_rename, details_body, drag_active, open_drive_exclusively, take_drag,
-        tree_node, tree_same, Action, TreeIcon,
+        breadcrumb_chain, click_starts_rename, details_body, drag_active, drag_moves,
+        open_drive_exclusively, take_drag, tree_node, tree_same, Action, TreeIcon,
     };
+    use crate::lang;
     use std::collections::HashSet;
-    use std::path::PathBuf;
+    use std::path::{Path, PathBuf};
+
+    #[cfg(windows)]
+    #[test]
+    fn drag_moves_within_a_drive_and_copies_across_drives() {
+        let src = vec![PathBuf::from("C:\\Users\\a\\file.txt")];
+        assert!(drag_moves(&src, Path::new("C:\\Other\\file.txt")), "same drive moves");
+        assert!(!drag_moves(&src, Path::new("D:\\Other\\file.txt")), "other drive copies");
+        // Case-insensitive drive letters.
+        assert!(drag_moves(&src, Path::new("c:\\other")));
+        // UNC share: same share moves, a different share copies.
+        let unc = vec![PathBuf::from(r"\\server\share\a.txt")];
+        assert!(drag_moves(&unc, Path::new(r"\\server\share\b")));
+        assert!(!drag_moves(&unc, Path::new(r"\\server\other\b")));
+    }
+
+    #[test]
+    fn drag_moves_is_false_for_an_empty_selection() {
+        assert!(!drag_moves(&[], Path::new("C:\\")));
+    }
+
+    #[test]
+    fn this_pc_breadcrumb_has_exactly_one_crumb() {
+        // Clicking "此电脑" in the tree used to render three identical crumbs
+        // ("此电脑 › 此电脑 › 此电脑") and two stray arrows.
+        let chain = breadcrumb_chain(Path::new(crate::model::THIS_PC));
+        assert_eq!(chain.len(), 1, "chain: {chain:?}");
+        assert_eq!(chain[0].0, lang::bi("此电脑", "This PC"));
+    }
+
+    #[test]
+    fn breadcrumb_chain_is_this_pc_then_drive_then_folders() {
+        // A normal path starts at This PC, then the drive, then each folder,
+        // with no repeated segment and no empty middle crumb.
+        let path = PathBuf::from("C:\\Users\\someone\\Documents");
+        let chain = breadcrumb_chain(&path);
+        let labels: Vec<&str> = chain.iter().map(|(l, _)| l.as_str()).collect();
+        let pc = lang::bi("此电脑", "This PC");
+        assert_eq!(labels[0], &pc[..]);
+        assert!(labels.contains(&"C:"), "drive crumb missing: {labels:?}");
+        assert_eq!(labels.last(), Some(&"Documents"));
+        assert_eq!(labels.len(), 5, "unexpected chain: {labels:?}");
+        // No segment repeats.
+        for (i, a) in labels.iter().enumerate() {
+            for b in labels.iter().skip(i + 1) {
+                assert_ne!(a, b, "duplicate crumb {a} in {labels:?}");
+            }
+        }
+    }
 
     #[test]
     fn opening_one_drive_folds_all_the_others() {
@@ -3316,10 +3378,9 @@ mod tests {
             "a drag over a file row must be a file drag"
         );
         assert!(actions.is_empty(), "a file drag must not emit any click action");
-        let (paths, moving) = take_drag(&ctx).unwrap();
+        let paths = take_drag(&ctx).unwrap();
         assert_eq!(paths.len(), 1);
         assert!(paths[0].ends_with("a.txt"));
-        assert!(!moving, "plain drag copies by default");
         // Releasing selects only the dragged row; no marquee selection grew.
         assert_eq!(tab.selected.len(), 1);
         let _ = std::fs::remove_dir_all(&dir);

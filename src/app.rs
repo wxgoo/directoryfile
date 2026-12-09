@@ -908,6 +908,13 @@ impl App {
         visuals.widgets.active.fg_stroke.color = p.text;
         style.visuals = visuals;
         ctx.set_style(style);
+        // The Bright theme's panels are translucent, so the native window
+        // must be transparent for the wallpaper to show through. Every other
+        // theme fills the window with an opaque colour and needs no special
+        // treatment - switching back simply turns transparency off.
+        ctx.send_viewport_cmd(egui::ViewportCommand::Transparent(
+            crate::theme::is_bright(),
+        ));
     }
 
     fn setup(&mut self, ctx: &egui::Context) {
@@ -4423,6 +4430,17 @@ if std::env::var_os("FILEPILOT_EXTRACT_MENU_DEMO").is_some() {
 }
 
 impl eframe::App for App {
+    fn clear_color(&self, _visuals: &egui::Visuals) -> [f32; 4] {
+        // Bright is the translucent theme: leave the clear colour fully
+        // transparent so the desktop wallpaper shows through its panels.
+        // Every other theme clears to its own opaque window colour.
+        if crate::theme::is_bright() {
+            [0.0, 0.0, 0.0, 0.0]
+        } else {
+            crate::theme::current().bg_window.to_normalized_gamma_f32()
+        }
+    }
+
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.setup(ctx);
         self.poll_job(ctx);
@@ -4451,7 +4469,8 @@ impl eframe::App for App {
                 })
                 .unwrap_or(self.active);
             let dest = self.panes[target].tab().path.clone();
-            actions.push(Action::DropFiles(dropped, dest, false));
+            let moving = ui::drag_moves(&dropped, &dest);
+            actions.push(Action::DropFiles(dropped, dest, moving));
         }
         // 在任何处理之前，先按本帧按下位置更新“活动窗格”，
         // 这样目录树、工具栏、键盘、批量取项都读到与鼠标点击一致的窗格，
@@ -4485,7 +4504,7 @@ impl eframe::App for App {
         self.tool_windows(ctx, &mut actions);
         self.toast_ui(ctx);
         if ctx.input(|i| i.pointer.primary_released()) {
-            if let Some((items, moving)) = ui::take_drag(ctx) {
+            if let Some(items) = ui::take_drag(ctx) {
                 // A folder row / tree node hovered during the drag takes
                 // priority. Otherwise the pointer is over a pane's blank
                 // area, which means that pane's current directory.
@@ -4501,6 +4520,8 @@ impl eframe::App for App {
                     pane.map(|i| self.panes[i].tab().path.clone())
                 });
                 if let Some(dest) = dest {
+                    // Same volume = move, across volumes = copy. Never Shift.
+                    let moving = ui::drag_moves(&items, &dest);
                     actions.push(Action::DropFiles(items, dest, moving));
                 }
             }
