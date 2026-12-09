@@ -43,7 +43,7 @@ Directory File（内部代号 **FilePilot**）是一个**双栏**文件管理器
 | **压缩打包** | 右键「压缩为 ZIP…」，文件夹在压缩包里保留目录结构 |
 | **查找** | Alt+F7 按名字/大小/时间过滤；结果可批量改名或复制 |
 | **导出清单** | 把当前目录导成 CSV，交给 Excel 之类的工具 |
-| **主题** | 冷灰蓝、暗夜、暖米黄、**Windows XP (Luna)**、抹茶绿、Opus 经典银蓝，外加跟随系统/按时间切换 |
+| **主题** | **明亮浅色（默认，明亮天蓝 + 半透明）**、暗夜、暖米黄、**Windows XP (Luna)**、抹茶绿，外加跟随系统/按时间切换 |
 | **其它** | 缩略图、标签页、批量重命名、属性、哈希、音频标签、媒体库、书签 |
 
 ## 截图 Screenshots
@@ -52,9 +52,9 @@ XP 复古主题（Windows Luna 蓝）：
 
 ![XP 主题](docs/screenshot-xp.png)
 
-Opus 经典银蓝主题：
+明亮浅色主题（明亮天蓝 + 半透明）：
 
-![Opus 主题](docs/screenshot-opus.png)
+![明亮浅色主题](docs/screenshot-bright.png)
 
 暖米黄主题：
 
@@ -68,13 +68,13 @@ Opus 经典银蓝主题：
 git clone https://github.com/wxgoo/directoryfile.git
 cd directoryfile
 cargo build --release          # 产物在 target/release/DirectoryFile.exe
-cargo test                     # 171 个单元测试
+cargo test                     # 172 个单元测试
 ```
 
 命令行参数：
 
 ```
-DirectoryFile.exe [文件夹] [--theme xp|opus|warm|cool|dark|sage|bright|system|time]
+DirectoryFile.exe [文件夹] [--theme bright|dark|warm|xp|sage|system|time]
                           [--lang zh|en] [--screenshot 输出.png]
                           [--set-default] [--restore-default]
 ```
@@ -91,14 +91,15 @@ DirectoryFile.exe [文件夹] [--theme xp|opus|warm|cool|dark|sage|bright|system
 
 | 主题 | 说明 |
 |---|---|
-| 冷灰蓝 / Cool | 默认的冷色调 |
+| **明亮浅色 / Bright light** | 默认主题。明亮天蓝 + 近白通透底，工具栏与侧栏半透明、透出桌面壁纸；文件列表保持近不透明确保文字清晰 |
 | 暗夜 / Dark | 深色 |
 | 暖米黄 / Warm | 唯一的暖色系 |
 | **XP 复古 / Windows XP (Luna)** | 蓝窗框、米灰边框、淡黄文件夹图标 |
 | 抹茶绿 / Matcha | 灰绿窗体、叶片绿的文件夹 |
-| Opus 经典银蓝 | 银灰窗体、白列表、经典蓝选中与蓝色文件名 |
-| **明亮浅色 / Bright light** | 明亮通透的浅色，工具栏与侧栏半透明、透出桌面壁纸；文件列表保持近不透明确保文字清晰 |
 | 跟随系统 / 按时间切换 | 读 Windows 的深浅色，或 19:00–07:00 自动变暗 |
+
+> 原先的冷灰蓝 / Opus 经典银蓝 / 明亮浅色三套浅色主题外观过于接近，已合并为上面这一套「明亮浅色」；
+> 命令行仍接受 `--theme cool`、`--theme opus` 作为它的旧别名。
 
 ## 说明 Notes
 
@@ -125,9 +126,8 @@ and the clipboard talks to Explorer in both directions. Deleted files go to the
 Recycle Bin and can be put back — press **Ctrl+Z** to undo the last delete
 without opening the bin.
 
-Seven colour themes (cool, dark, warm, **Windows XP / Luna**, matcha, Directory
-Opus silver-blue, and a bright translucent light theme) plus two automatic
-ones. On start-up it restores the last
+Five colour themes (a bright translucent sky-blue light theme, dark, warm,
+**Windows XP / Luna**, matcha) plus two automatic ones. On start-up it restores the last
 visited folder (stored in `%APPDATA%\DirectoryFile\last_dir.txt`); if that
 drive or folder is gone it opens Downloads instead of the user profile.
 The navigation tree starts with a **Quick access** node above This PC, the

@@ -10,7 +10,7 @@ How to build and run
 Install Rust (https://rustup.rs), then in this folder:
 
     cargo build                 # compile
-    cargo test                  # 171 unit tests
+    cargo test                  # 172 unit tests
     cargo run -- --screenshot shots/now.png
                                 # draw the window once, save it as a PNG, exit
 
@@ -20,25 +20,26 @@ The app only ever draws a window on request:
 
 Colour themes
 -------------
-Seven built-in themes: Cool grey-blue, Dark night, Warm beige, Windows XP (Luna),
-Matcha green, Directory Opus (silver chrome, white lists, classic blue
-selection and blue folder names) and Bright light (an airy, semi-transparent
-light theme whose chrome and sidebar let the desktop wallpaper show through,
-with a nearly opaque file list for legibility), plus two automatic ones: "跟随系统 / Follow
+Five built-in themes: Bright light (the default - bright sky blue on a near-white
+translucent surface whose chrome and sidebar let the desktop wallpaper show
+through, with a nearly opaque file list for legibility), Dark night, Warm beige,
+Windows XP (Luna) and Matcha green, plus two automatic ones: "跟随系统 / Follow
 the system" takes the light or dark setting from Windows itself, and "按时间
 切换 / By time of day" is dark from 19:00 until 07:00. Matcha is a
 deliberately different hue and
 value: a grey-green window, off-white content, leaf-green folder glyphs and
-pale-green selection pills. Pick one from View > Theme in the menu bar; the
-choice is remembered in APPDATA/DirectoryFile/theme.txt. You can also start
-with a specific theme for screenshots:
+pale-green selection pills. The former Cool / Opus / Bright light themes looked
+almost identical and are merged into the one Bright light theme; "--theme cool"
+and "--theme opus" still work as aliases. Pick one from View > Theme in the menu
+bar; the choice is remembered in APPDATA/DirectoryFile/theme.txt. You can also
+start with a specific theme for screenshots:
 
-  DirectoryFile.exe --screenshot shot.png --theme opus [folder]
-  --theme cool | dark | warm | xp | sage | opus | bright | system | time
+  DirectoryFile.exe --screenshot shot.png --theme bright [folder]
+  --theme bright | dark | warm | xp | sage | system | time
                                 system = follow Windows, time = follow the clock
 
-The Directory Opus theme also brings larger navigation buttons with
-right-click Back/Forward history and a Locations menu. The address bar reads
+The navigation buttons are larger, with right-click Back/Forward history and a
+Locations menu. The address bar reads
 like Windows Explorer: plain text crumbs, one ▾ beside the last folder name;
 that menu lists the current folder's subfolders. "Quick access" lives in the
 navigation tree above This PC. At start-up it reads the four most recently

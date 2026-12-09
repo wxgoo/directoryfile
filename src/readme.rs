@@ -72,8 +72,8 @@ EPUB / DOCX / CBZ / PDF、音频、MP4 等视频、SWF 都在里面。
 
 主题
 ----
-七种内置风格：冷灰蓝、暗夜、暖米黄、XP 复古、抹茶绿、Opus 经典银蓝，
-以及明亮浅色（通透浅色，工具栏与侧栏半透明透出桌面壁纸，文件列表保持清晰）。
+五种内置风格：明亮浅色（默认，明亮天蓝 + 半透明，工具栏与侧栏透出桌面壁纸，
+文件列表保持清晰）、暗夜、暖米黄、XP 复古、抹茶绿。
 另外还有“跟随系统”和“按时间切换”两种自动模式（晚上七点到早上七点自动
 变暗）。在“查看 > 主题风格”里切换，选择会被记住。
 "#;
@@ -156,11 +156,11 @@ commands are available on the command line as --set-default and
 
 Themes
 ------
-Seven styles are built in: Cool grey-blue, Dark night, Warm beige,
-Windows XP (Luna), Matcha green, Directory Opus and Bright light (an airy
-light theme with translucent chrome that lets the desktop wallpaper show
-through), plus two automatic modes that follow Windows and the clock (dark
-from 19:00 until 07:00). Pick one under "View > Theme"; the choice is remembered.
+Five styles are built in: Bright light (the default - bright sky blue with
+translucent chrome that lets the desktop wallpaper show through, while the
+file list stays clear), Dark night, Warm beige, Windows XP (Luna) and Matcha
+green, plus two automatic modes that follow Windows and the clock (dark from
+19:00 until 07:00). Pick one under "View > Theme"; the choice is remembered.
 "#;
 
 /// The text for the given language.

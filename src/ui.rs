@@ -524,6 +524,14 @@ fn menu_folder_row(ui: &mut egui::Ui, label: &str, full_path: &str) -> egui::Res
     .inner
 }
 
+/// Only the classic XP (Luna) address bar paints its drive crumb blue - that
+/// deep blue link is the signature of the theme. Every other theme keeps the
+/// drive in the same neutral text colour as the folder crumbs, so the
+/// breadcrumb does not read as a wall of bright blue.
+fn drive_crumb_is_accent(theme: crate::theme::Theme) -> bool {
+    matches!(theme, crate::theme::Theme::Xp)
+}
+
 /// One breadcrumb label: text only, with an underline on hover - never a
 /// button plate around it.
 fn crumb_text(
@@ -692,7 +700,7 @@ fn path_field(
             let is_drive = label.len() == 2 && label.ends_with(':');
             let colour = if path.is_none() {
                 TEXT_DIM()
-            } else if is_drive {
+            } else if is_drive && drive_crumb_is_accent(crate::theme::current_theme()) {
                 ACCENT()
             } else {
                 TEXT()
@@ -1668,9 +1676,6 @@ fn details_body(
                 // Matcha selects with a pale-green bar, so its text stays dark.
                 let ink = if selected && active && !crate::theme::is_sage() {
                     Color32::WHITE
-                } else if is_dir && crate::theme::is_opus() {
-                    // Directory Opus shows folder names in blue.
-                    ACCENT()
                 } else {
                     TEXT()
                 };
@@ -3160,7 +3165,8 @@ fn click_starts_rename(selected: bool, selection_len: usize, double_clicked: boo
 mod tests {
     use super::{
         breadcrumb_chain, click_starts_rename, details_body, drag_active, drag_moves,
-        open_drive_exclusively, take_drag, tree_node, tree_same, Action, TreeIcon,
+        drive_crumb_is_accent, open_drive_exclusively, take_drag, tree_node, tree_same, Action,
+        TreeIcon,
     };
     use crate::lang;
     use std::collections::HashSet;
@@ -3183,6 +3189,22 @@ mod tests {
     #[test]
     fn drag_moves_is_false_for_an_empty_selection() {
         assert!(!drag_moves(&[], Path::new("C:\\")));
+    }
+
+    #[test]
+    fn drive_crumb_is_blue_only_in_xp_theme() {
+        // The drive crumb used to be ACCENT() in every theme, so Cool/Dark/
+        // Bright/Opus rendered the whole breadcrumb bright blue. Only XP's
+        // classic Luna blue link should keep the accent colour.
+        assert!(drive_crumb_is_accent(crate::theme::Theme::Xp));
+        for theme in crate::theme::Theme::ALL {
+            if theme != crate::theme::Theme::Xp {
+                assert!(
+                    !drive_crumb_is_accent(theme),
+                    "theme {theme:?} must keep a neutral drive crumb"
+                );
+            }
+        }
     }
 
     #[test]

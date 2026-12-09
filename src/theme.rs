@@ -12,16 +12,16 @@ use std::sync::OnceLock;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Theme {
-    Cool,
+    /// The one light theme: bright sky blue on an airy, translucent surface
+    /// that lets the desktop wallpaper show through. This used to be three
+    /// near-identical light themes (Cool / Opus / Bright); they are merged
+    /// into this single default look. The file list stays nearly opaque.
+    Bright,
     Dark,
     Warm,
     /// Windows XP (Luna): the classic blue and the pale yellow folders.
     Xp,
     Sage,
-    Opus,
-    /// Bright, airy light theme with translucent panels that let the desktop
-    /// wallpaper show through. The file list stays nearly opaque for legibility.
-    Bright,
     /// Follow the light or dark setting of Windows itself.
     System,
     /// Follow the time of day: light during the day, dark in the evening.
@@ -29,34 +29,30 @@ pub enum Theme {
 }
 
 impl Theme {
-    pub const ALL: [Theme; 9] = [
-        Theme::Cool,
+    pub const ALL: [Theme; 7] = [
+        Theme::Bright,
         Theme::Dark,
         Theme::Warm,
         Theme::Xp,
         Theme::Sage,
-        Theme::Opus,
-        Theme::Bright,
         Theme::System,
         Theme::TimeOfDay,
     ];
 
     pub const fn index(self) -> usize {
         match self {
-            Theme::Cool => 0,
+            Theme::Bright => 0,
             Theme::Dark => 1,
             Theme::Warm => 2,
             Theme::Xp => 3,
             Theme::Sage => 4,
-            Theme::Opus => 5,
-            Theme::Bright => 6,
-            Theme::System => 7,
-            Theme::TimeOfDay => 8,
+            Theme::System => 5,
+            Theme::TimeOfDay => 6,
         }
     }
 
     pub fn from_index(i: usize) -> Self {
-        Self::ALL.get(i).copied().unwrap_or(Theme::Cool)
+        Self::ALL.get(i).copied().unwrap_or(Theme::Bright)
     }
 
     /// Does this theme pick its palette by itself?
@@ -66,13 +62,11 @@ impl Theme {
 
     pub fn name(self) -> &'static str {
         match self {
-            Theme::Cool => "Cool grey-blue",
+            Theme::Bright => "Bright light (translucent)",
             Theme::Dark => "Dark night",
             Theme::Warm => "Warm beige",
             Theme::Xp => "Windows XP (Luna)",
             Theme::Sage => "Matcha green",
-            Theme::Opus => "Directory Opus",
-            Theme::Bright => "Bright light (translucent)",
             Theme::System => "Follow the system",
             Theme::TimeOfDay => "By time of day",
         }
@@ -80,13 +74,11 @@ impl Theme {
 
     pub fn zh_name(self) -> &'static str {
         match self {
-            Theme::Cool => "冷灰蓝",
+            Theme::Bright => "明亮浅色（半透明）",
             Theme::Dark => "暗夜",
             Theme::Warm => "暖米黄",
             Theme::Xp => "XP 复古",
             Theme::Sage => "抹茶绿",
-            Theme::Opus => "Opus 经典银蓝",
-            Theme::Bright => "明亮浅色（半透明）",
             Theme::System => "跟随系统",
             Theme::TimeOfDay => "按时间切换",
         }
@@ -148,50 +140,6 @@ fn rgb(r: u8, g: u8, b: u8) -> Color32 {
 
 fn rgba(r: u8, g: u8, b: u8, a: u8) -> Color32 {
     Color32::from_rgba_unmultiplied(r, g, b, a)
-}
-
-fn cool() -> Palette {
-    Palette {
-        bg_window: rgb(0xF3, 0xF4, 0xF6),
-        bg_pane: rgb(0xF6, 0xF7, 0xF9),
-        bg_toolbar: rgb(0xF5, 0xF6, 0xF8),
-        bg_strip: rgb(0xE6, 0xE9, 0xEE),
-        border: rgb(0xCF, 0xD4, 0xDA),
-        border_strong: rgb(0xD0, 0xD0, 0xD0),
-        list_bg: rgb(0xFF, 0xFF, 0xFF),
-        header_bg: rgb(0xEC, 0xEF, 0xF3),
-        text: rgb(0x1F, 0x25, 0x2B),
-        text_dim: rgb(0x66, 0x70, 0x7A),
-        text_muted: rgb(0x8A, 0x8A, 0x8A),
-        sel_active: rgb(0x4A, 0x84, 0xC4),
-        sel_inactive: rgb(0xD3, 0xDF, 0xEB),
-        trace: rgb(0xE3, 0xED, 0xF8),
-        hover: rgb(0xD5, 0xE7, 0xF6),
-        hover_alt: rgb(0xEE, 0xF3, 0xF8),
-        accent: rgb(0x2E, 0x6B, 0xAC),
-        accent_soft: rgb(0xEC, 0xF4, 0xFF),
-        icon_off: rgb(0xB4, 0xBC, 0xC4),
-        row_alt: rgb(0xFA, 0xFB, 0xFC),
-        tab_bg: rgb(0xF3, 0xF3, 0xF3),
-        tab_close: rgb(0xDD, 0xDD, 0xDD),
-        tab_plus: rgb(0xF7, 0xF7, 0xF7),
-        nav_bg: rgb(0xE0, 0xE0, 0xE0),
-        field_border: rgb(0xC4, 0xC4, 0xC4),
-        field_border_hover: rgb(0x8A, 0xB4, 0xE0),
-        search_border: rgb(0xB9, 0xC6, 0xD2),
-        status_bg: rgb(0xEF, 0xEF, 0xEF),
-        guide: rgb(0xE0, 0xE6, 0xEC),
-        guide_strong: Color32::from_rgba_unmultiplied(0x2A, 0x6C, 0xA8, 26),
-        error: rgb(0xA3, 0x2A, 0x2A),
-        selection_bg: rgb(0xCC, 0xE4, 0xF7),
-        dialog_bar: rgb(0xF6, 0xF6, 0xF6),
-        dialog_accent: rgb(0x90, 0xBC, 0xDE),
-        info_bg: rgb(0xEA, 0xF2, 0xFA),
-        header_alt: rgb(0xEE, 0xEE, 0xEE),
-        sep: rgb(0xE2, 0xE2, 0xE2),
-        warning: rgb(0xA0, 0x60, 0x20),
-        danger: rgb(0xB0, 0x30, 0x30),
-    }
 }
 
 fn dark() -> Palette {
@@ -380,109 +328,60 @@ fn sage() -> Palette {
     }
 }
 
-/// Directory Opus' classic look: a silver-grey chrome, pure-white file lists,
-/// a deep Windows-blue selection and blue folder names. Unlike the retired
-/// Win11 theme, the blue lives in the chrome and the links, not as an all-over
-/// tint, so it reads as the professional grey-and-blue tool it imitates.
-fn opus() -> Palette {
-    Palette {
-        bg_window: rgb(0xE7, 0xEA, 0xEE),
-        bg_pane: rgb(0xF4, 0xF6, 0xF8),
-        bg_toolbar: rgb(0xF1, 0xF3, 0xF6),
-        bg_strip: rgb(0xDD, 0xE2, 0xE9),
-        border: rgb(0xB6, 0xBE, 0xC9),
-        border_strong: rgb(0x9F, 0xAA, 0xB8),
-        list_bg: rgb(0xFF, 0xFF, 0xFF),
-        header_bg: rgb(0xF0, 0xF2, 0xF5),
-        text: rgb(0x1A, 0x24, 0x33),
-        text_dim: rgb(0x5B, 0x68, 0x78),
-        text_muted: rgb(0x98, 0xA2, 0xAE),
-        sel_active: rgb(0x31, 0x6A, 0xC5),
-        sel_inactive: rgb(0xD6, 0xE3, 0xF4),
-        trace: rgb(0xE2, 0xEC, 0xF8),
-        hover: rgb(0xDD, 0xEA, 0xF8),
-        hover_alt: rgb(0xEC, 0xF2, 0xF9),
-        accent: rgb(0x1F, 0x5A, 0xA6),
-        accent_soft: rgb(0xE4, 0xEF, 0xFC),
-        icon_off: rgb(0xAD, 0xB6, 0xC2),
-        row_alt: rgb(0xF8, 0xFA, 0xFC),
-        tab_bg: rgb(0xE9, 0xED, 0xF2),
-        tab_close: rgb(0x8B, 0x96, 0xA4),
-        tab_plus: rgb(0x5B, 0x68, 0x78),
-        nav_bg: rgb(0xEC, 0xF0, 0xF5),
-        field_border: rgb(0xA9, 0xB7, 0xC8),
-        field_border_hover: rgb(0x31, 0x6A, 0xC5),
-        search_border: rgb(0x7E, 0xA7, 0xD8),
-        status_bg: rgb(0xEC, 0xEF, 0xF3),
-        guide: rgb(0xC8, 0xD2, 0xDE),
-        guide_strong: Color32::from_rgba_unmultiplied(0x31, 0x6A, 0xC5, 30),
-        error: rgb(0xB0, 0x35, 0x2A),
-        // A pale blue here with a deep-blue accent keeps egui's selected menu
-        // labels legible (the Win11 lesson: these two must never be equal).
-        selection_bg: rgb(0xC9, 0xDD, 0xF3),
-        dialog_bar: rgb(0xE6, 0xEC, 0xF3),
-        dialog_accent: rgb(0x31, 0x6A, 0xC5),
-        info_bg: rgb(0xE6, 0xF0, 0xFC),
-        header_alt: rgb(0xE3, 0xE9, 0xF1),
-        sep: rgb(0xC3, 0xCC, 0xD8),
-        warning: rgb(0x8A, 0x5A, 0x18),
-        danger: rgb(0xB0, 0x35, 0x2A),
-    }
-}
-
-/// A bright, airy light theme. The chrome and sidebars are translucent so the
-/// desktop wallpaper shows through (acrylic-like), while the file list stays
-/// almost opaque so filenames remain easy to read. Kept noticeably lighter and
-/// more neutral than Cool, with a clean sky-blue accent.
+/// The one light theme: bright sky blue on an airy, near-white translucent
+/// surface. This is the survivor of three near-identical light themes
+/// (Cool / Opus / Bright): the chrome and sidebars let the desktop wallpaper
+/// show through (acrylic-like) while the file list stays almost opaque so
+/// filenames remain easy to read.
 fn bright() -> Palette {
     Palette {
-        bg_window: rgba(0xF7, 0xF9, 0xFC, 224), // ~88%: wallpaper shows through
-        bg_pane: rgba(0xFB, 0xFC, 0xFE, 226),
-        bg_toolbar: rgba(0xF4, 0xF7, 0xFB, 232),
-        bg_strip: rgba(0xE8, 0xEE, 0xF5, 236),
-        border: rgba(0xD3, 0xDD, 0xE8, 235),
-        border_strong: rgba(0xB6, 0xC6, 0xD8, 240),
+        bg_window: rgba(0xF7, 0xFA, 0xFE, 216), // ~85%: wallpaper shows through
+        bg_pane: rgba(0xFB, 0xFD, 0xFF, 218),
+        bg_toolbar: rgba(0xF2, 0xF8, 0xFF, 226),
+        bg_strip: rgba(0xE6, 0xF0, 0xFA, 230),
+        border: rgba(0xCF, 0xDE, 0xED, 228),
+        border_strong: rgba(0xAF, 0xC8, 0xE0, 234),
         list_bg: rgba(0xFF, 0xFF, 0xFF, 246), // nearly opaque for legibility
-        header_bg: rgba(0xF2, 0xF6, 0xFB, 240),
-        text: rgb(0x1B, 0x2A, 0x3A),
-        text_dim: rgb(0x5C, 0x6E, 0x82),
-        text_muted: rgb(0x93, 0xA2, 0xB2),
-        sel_active: rgb(0x3D, 0x86, 0xD8),
-        sel_inactive: rgb(0xD7, 0xE7, 0xF7),
-        trace: rgba(0xE4, 0xF0, 0xFD, 244),
-        hover: rgba(0xDC, 0xEB, 0xFA, 240),
-        hover_alt: rgba(0xF0, 0xF6, 0xFD, 242),
-        accent: rgb(0x1E, 0x6F, 0xC4),
-        accent_soft: rgba(0xE8, 0xF3, 0xFF, 244),
-        icon_off: rgb(0xB6, 0xC4, 0xD2),
-        row_alt: rgba(0xFA, 0xFC, 0xFF, 244),
+        header_bg: rgba(0xF0, 0xF7, 0xFF, 236),
+        text: rgb(0x16, 0x2C, 0x42),
+        text_dim: rgb(0x52, 0x6C, 0x86),
+        text_muted: rgb(0x8B, 0x9E, 0xB2),
+        sel_active: rgb(0x2E, 0x96, 0xE8),
+        sel_inactive: rgb(0xD3, 0xEA, 0xFC),
+        trace: rgba(0xE0, 0xF1, 0xFF, 240),
+        hover: rgba(0xD6, 0xEC, 0xFD, 236),
+        hover_alt: rgba(0xEE, 0xF8, 0xFF, 238),
+        accent: rgb(0x0E, 0x84, 0xD8),
+        accent_soft: rgba(0xE4, 0xF4, 0xFF, 240),
+        icon_off: rgb(0xAE, 0xC5, 0xD9),
+        row_alt: rgba(0xF8, 0xFC, 0xFF, 240),
         tab_bg: rgba(0xEC, 0xF2, 0xF9, 232),
         tab_close: rgb(0xB9, 0xC8, 0xD8),
-        tab_plus: rgba(0xF2, 0xF7, 0xFC, 236),
-        nav_bg: rgba(0xEA, 0xF1, 0xF9, 230),
-        field_border: rgba(0xC4, 0xD2, 0xE2, 240),
-        field_border_hover: rgb(0x4B, 0x92, 0xD8),
-        search_border: rgba(0xC0, 0xCF, 0xDE, 240),
-        status_bg: rgba(0xF0, 0xF5, 0xFB, 232),
-        guide: rgba(0xE2, 0xEB, 0xF4, 238),
-        guide_strong: rgba(0x2A, 0x6C, 0xA8, 26),
+        tab_plus: rgba(0xEE, 0xF7, 0xFF, 232),
+        nav_bg: rgba(0xE6, 0xF2, 0xFC, 226),
+        field_border: rgba(0xBE, 0xD4, 0xE8, 236),
+        field_border_hover: rgb(0x2E, 0x96, 0xE8),
+        search_border: rgba(0xB8, 0xD2, 0xE8, 236),
+        status_bg: rgba(0xEE, 0xF7, 0xFF, 228),
+        guide: rgba(0xDA, 0xEA, 0xF7, 234),
+        guide_strong: rgba(0x0E, 0x84, 0xD8, 26),
         error: rgb(0xB0, 0x2E, 0x2E),
-        selection_bg: rgb(0xC9, 0xDF, 0xF5),
-        dialog_bar: rgba(0xF4, 0xF8, 0xFC, 240),
-        dialog_accent: rgb(0x4B, 0x92, 0xD8),
-        info_bg: rgba(0xE8, 0xF3, 0xFC, 240),
-        header_alt: rgba(0xEE, 0xF4, 0xFA, 238),
-        sep: rgba(0xD8, 0xE2, 0xEC, 238),
+        selection_bg: rgb(0xC3, 0xE4, 0xFA),
+        dialog_bar: rgba(0xF2, 0xF9, 0xFF, 236),
+        dialog_accent: rgb(0x2E, 0x96, 0xE8),
+        info_bg: rgba(0xE4, 0xF4, 0xFF, 236),
+        header_alt: rgba(0xEA, 0xF5, 0xFD, 234),
+        sep: rgba(0xD2, 0xE4, 0xF2, 234),
         warning: rgb(0x9A, 0x62, 0x1E),
         danger: rgb(0xBC, 0x34, 0x34),
     }
 }
 
-static PALETTES: OnceLock<[Palette; 7]> = OnceLock::new();
+static PALETTES: OnceLock<[Palette; 5]> = OnceLock::new();
 static CURRENT: AtomicUsize = AtomicUsize::new(0);
 
-fn palettes() -> &'static [Palette; 7] {
-    PALETTES.get_or_init(|| [cool(), dark(), warm(), xp(), sage(), opus(), bright()])
+fn palettes() -> &'static [Palette; 5] {
+    PALETTES.get_or_init(|| [bright(), dark(), warm(), xp(), sage()])
 }
 
 /// The palette for the theme currently selected.
@@ -502,14 +401,14 @@ pub fn palette_of(theme: Theme) -> &'static Palette {
             if auto_flags().0 {
                 &palettes()[Theme::Dark.index()]
             } else {
-                &palettes()[Theme::Cool.index()]
+                &palettes()[Theme::Bright.index()]
             }
         }
         Theme::TimeOfDay => {
             if auto_flags().1 {
                 &palettes()[Theme::Dark.index()]
             } else {
-                &palettes()[Theme::Cool.index()]
+                &palettes()[Theme::Bright.index()]
             }
         }
         t => &palettes()[t.index()],
@@ -520,9 +419,32 @@ pub fn current_theme() -> Theme {
     Theme::from_index(CURRENT.load(Ordering::Relaxed))
 }
 
+/// Read a saved theme choice. Older builds wrote a bare index in the original
+/// order (Cool, Dark, Warm, Xp, Sage, Opus, Bright, System, TimeOfDay). Those
+/// three near-identical light themes are now one, so a legacy index must be
+/// translated instead of read as a position in the new, shorter list.
+fn theme_from_saved(raw: &str) -> Option<Theme> {
+    let s = raw.trim();
+    if let Some(rest) = s.strip_prefix("v2:") {
+        let i: usize = rest.parse().ok()?;
+        return Theme::ALL.get(i).copied();
+    }
+    let i: usize = s.parse().ok()?;
+    Some(match i {
+        0 | 5 | 6 => Theme::Bright, // Cool, Opus and Bright all merge here
+        1 => Theme::Dark,
+        2 => Theme::Warm,
+        3 => Theme::Xp,
+        4 => Theme::Sage,
+        7 => Theme::System,
+        8 => Theme::TimeOfDay,
+        _ => return None,
+    })
+}
+
 pub fn set(theme: Theme) {
     CURRENT.store(theme.index(), Ordering::Relaxed);
-    let _ = std::fs::write(config_path(), theme.index().to_string());
+    let _ = std::fs::write(config_path(), format!("v2:{}", theme.index()));
 }
 
 /// The two answers the automatic themes need: "is Windows in dark mode?" and
@@ -604,12 +526,6 @@ pub fn is_xp() -> bool {
     matches!(current_theme(), Theme::Xp)
 }
 
-/// Directory Opus shows folder names in blue and frames the location bar in
-/// blue; those two cues are what make the theme recognisable at a glance.
-pub fn is_opus() -> bool {
-    matches!(current_theme(), Theme::Opus)
-}
-
 /// The Bright theme lets the desktop wallpaper show through its translucent
 /// panels, so the native window has to be transparent while it is active.
 pub fn is_bright() -> bool {
@@ -617,14 +533,9 @@ pub fn is_bright() -> bool {
 }
 
 /// Corner radius for a selected row. Matcha rounds its rows noticeably so it
-/// reads as a different style even before the colours are compared; Opus uses
-/// just a hint of a rounded corner.
+/// reads as a different style even before the colours are compared.
 pub fn selection_radius() -> u8 {
-    match current_theme() {
-        Theme::Sage => 6,
-        Theme::Opus => 3,
-        _ => 0,
-    }
+    if is_sage() { 6 } else { 0 }
 }
 
 /// Cycle to the next theme and return it.
@@ -648,16 +559,14 @@ pub fn mark_session_override() {
     SESSION_OVERRIDE.store(1, Ordering::Relaxed);
 }
 
-/// Read the saved theme at start-up. Missing or invalid files mean Cool.
+/// Read the saved theme at start-up. Missing or invalid files mean Bright.
 pub fn load() {
     if SESSION_OVERRIDE.load(Ordering::Relaxed) != 0 {
         return;
     }
     if let Ok(s) = std::fs::read_to_string(config_path()) {
-        if let Ok(i) = s.trim().parse::<usize>() {
-            if i < Theme::ALL.len() {
-                CURRENT.store(i, Ordering::Relaxed);
-            }
+        if let Some(t) = theme_from_saved(&s) {
+            CURRENT.store(t.index(), Ordering::Relaxed);
         }
     }
 }
@@ -700,17 +609,15 @@ mod tests {
     }
 
     #[test]
-    fn bright_is_lighter_and_translucent_unlike_cool() {
-        let cool = palettes()[Theme::Cool.index()];
+    fn bright_is_translucent_sky_blue_and_the_default() {
         let bright = palettes()[Theme::Bright.index()];
         // The window chrome and sidebars are translucent so the wallpaper
         // shows through, while the file list stays almost opaque to read.
         assert!(bright.bg_window.a() < 255, "window must be translucent");
         assert!(bright.nav_bg.a() < 255, "sidebar must be translucent");
         assert!(bright.list_bg.a() > bright.bg_window.a(), "list more opaque than chrome");
-        // A clean sky-blue accent, more neutral than Cool's grey-blue.
-        assert!(bright.accent.b() > bright.accent.r(), "sky-blue accent");
-        assert!(cool.accent.b() > cool.accent.r());
+        // A clean sky-blue accent: blue clearly dominates red.
+        assert!(bright.accent.b() > bright.accent.r() + 100, "sky-blue accent");
         // Text stays dark for contrast on the pale, opaque-ish list.
         let lum = |c: Color32| c.r() as u32 + c.g() as u32 + c.b() as u32;
         assert!(lum(bright.text) < 200);
@@ -721,6 +628,9 @@ mod tests {
             + (bg.g() as i32 - ac.g() as i32).abs()
             + (bg.b() as i32 - ac.b() as i32).abs();
         assert!(dist > 120);
+        // The merged light theme is index 0, the default.
+        assert_eq!(Theme::Bright.index(), 0);
+        assert_eq!(Theme::from_index(0), Theme::Bright);
         let saved = current_theme();
         set_for_session(Theme::Bright);
         assert!(is_bright());
@@ -728,18 +638,33 @@ mod tests {
     }
 
     #[test]
+    fn legacy_theme_indexes_migrate_to_the_merged_light_theme() {
+        // Three old light themes collapsed into one. A saved index must not be
+        // read as a position in the new, shorter list.
+        assert_eq!(theme_from_saved("0"), Some(Theme::Bright)); // Cool
+        assert_eq!(theme_from_saved("5"), Some(Theme::Bright)); // Opus
+        assert_eq!(theme_from_saved("6"), Some(Theme::Bright)); // Bright
+        assert_eq!(theme_from_saved("1"), Some(Theme::Dark));
+        assert_eq!(theme_from_saved("7"), Some(Theme::System));
+        assert_eq!(theme_from_saved("8"), Some(Theme::TimeOfDay));
+        assert_eq!(theme_from_saved("v2:0"), Some(Theme::Bright));
+        assert_eq!(theme_from_saved("v2:1"), Some(Theme::Dark));
+        assert_eq!(theme_from_saved("v2:99"), None);
+        assert_eq!(theme_from_saved("garbage"), None);
+    }
+
+    #[test]
     fn the_automatic_themes_resolve_to_a_palette() {
         // They have no palette of their own: they pick the light or the dark
         // one, so `palette_of()` must always answer with a real palette.
-        let cool = palettes()[Theme::Cool.index()].bg_window;
+        let bright = palettes()[Theme::Bright.index()].bg_window;
         let dark = palettes()[Theme::Dark.index()].bg_window;
         for t in [Theme::System, Theme::TimeOfDay] {
             assert!(t.is_automatic());
             let resolved = palette_of(t).bg_window;
-            assert!(resolved == dark || resolved == cool);
+            assert!(resolved == dark || resolved == bright);
         }
-        assert!(!Theme::Cool.is_automatic());
-        assert!(!Theme::Opus.is_automatic());
+        assert!(!Theme::Bright.is_automatic());
     }
 
     #[test]
@@ -766,33 +691,39 @@ mod tests {
     #[test]
     fn xp_is_the_classic_luna_colours() {
         let xp = palettes()[Theme::Xp.index()];
-        let cool = palettes()[Theme::Cool.index()];
+        let bright = palettes()[Theme::Bright.index()];
         // The frame is the warm cream grey of that era.
         assert!(xp.bg_window.r() > xp.bg_window.b() + 8);
-        // The selection is the deep navy blue of XP, not a soft grey blue.
+        // The selection is the deep navy blue of XP, not the bright sky blue.
         assert!(xp.sel_active.b() > xp.sel_active.g() + 40);
         assert!(xp.sel_active.r() < 40);
         // The accent is Luna blue.
         assert!(xp.accent.b() > xp.accent.r() + 60);
-        assert_ne!(xp.sel_active, cool.sel_active);
+        assert_ne!(xp.sel_active, bright.sel_active);
         // The folders are the pale yellow of the screenshot.
         assert!(xp.accent_soft.b() >= xp.accent_soft.r());
     }
 
     #[test]
-    fn sage_is_green_unlike_cool() {
-        let cool = palettes()[Theme::Cool.index()];
+    fn sage_is_green_unlike_bright() {
+        let bright = palettes()[Theme::Bright.index()];
         let sage = palettes()[Theme::Sage.index()];
-        // Sage is green-dominant; Cool is blue/neutral-dominant.
+        // Sage is green-dominant; the light theme is blue-dominant.
         assert!(sage.bg_window.g() > sage.bg_window.b() + 8);
-        assert!(cool.bg_window.b() >= cool.bg_window.g());
-        // The whole window is visibly darker/greener, not near-white.
-        assert!(sage.bg_window.g() < cool.bg_window.g() - 10);
-        // Sage selection is a pale leaf green with dark ink, Cool's is a
-        // saturated blue with white ink.
+        assert!(bright.bg_window.b() >= bright.bg_window.g());
+        // The whole window is visibly darker/greener, not near-white. Compare
+        // un-premultiplied luminance: Bright is translucent, so its stored
+        // channels are scaled down by alpha and cannot be compared directly.
+        let lum = |c: Color32| {
+            let v = c.to_normalized_gamma_f32();
+            v[0] + v[1] + v[2]
+        };
+        assert!(lum(sage.bg_window) < lum(bright.bg_window) - 0.05);
+        // Sage selection is a pale leaf green with dark ink, Bright's is a
+        // saturated sky blue with white ink.
         assert!(sage.sel_active.g() > sage.sel_active.b() + 20);
         assert!(sage.accent.g() > sage.accent.b());
-        assert_ne!(sage.sel_active, cool.sel_active);
+        assert_ne!(sage.sel_active, bright.sel_active);
     }
 
     #[test]
@@ -800,32 +731,8 @@ mod tests {
         let saved = current_theme();
         set_for_session(Theme::Sage);
         assert_eq!(selection_radius(), 6);
-        set_for_session(Theme::Cool);
+        set_for_session(Theme::Bright);
         assert_eq!(selection_radius(), 0);
-        set_for_session(saved);
-    }
-
-    #[test]
-    fn opus_is_silver_classic_blue_unlike_cool() {
-        let cool = palettes()[Theme::Cool.index()];
-        let opus = palettes()[Theme::Opus.index()];
-        // A visibly darker silver-grey chrome and a pure-white file list.
-        assert!(opus.bg_window.r() < cool.bg_window.r() - 8);
-        assert_eq!(opus.list_bg, Color32::WHITE);
-        // The classic deep Windows-blue selection, not Cool's muted blue.
-        assert!(opus.sel_active.b() > opus.sel_active.r() + 90);
-        assert_ne!(opus.sel_active, cool.sel_active);
-        // Menu labels stay legible (the Win11 solid-block bug).
-        let bg = opus.selection_bg;
-        let ac = opus.accent;
-        let dist = (bg.r() as i32 - ac.r() as i32).abs()
-            + (bg.g() as i32 - ac.g() as i32).abs()
-            + (bg.b() as i32 - ac.b() as i32).abs();
-        assert!(dist > 120);
-        let saved = current_theme();
-        set_for_session(Theme::Opus);
-        assert!(is_opus());
-        assert_eq!(selection_radius(), 3);
         set_for_session(saved);
     }
 
