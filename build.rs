@@ -1,5 +1,19 @@
 fn main() {
     println!("cargo:rerun-if-changed=assets/directoryfile.ico");
+    println!("cargo:rerun-if-changed=Cargo.toml");
+    // Keep the version shown in Explorer's Properties dialog in step with the
+    // package version, so a release only has to bump Cargo.toml once.
+    let pkg_version = std::env::var("CARGO_PKG_VERSION").unwrap_or_else(|_| "0.1.0".into());
+    let mut quad = pkg_version.split('.').map(|s| s.parse::<u16>().unwrap_or(0));
+    let (maj, min, pat) = (
+        quad.next().unwrap_or(0),
+        quad.next().unwrap_or(0),
+        quad.next().unwrap_or(0),
+    );
+    let file_version = format!("{maj},{min},{pat},0");
+    // winresource stores the four words in a single u64:
+    // MAJOR << 48 | MINOR << 32 | PATCH << 16 | RELEASE.
+    let version_bits = ((maj as u64) << 48) | ((min as u64) << 32) | ((pat as u64) << 16);
     #[cfg(target_os = "windows")]
     {
         let mut res = winresource::WindowsResource::new();
@@ -7,6 +21,8 @@ fn main() {
         res.set("FileDescription", "Directory File - dual-pane file manager");
         res.set("ProductName", "Directory File");
         res.set("LegalCopyright", "Copyright (c) Directory File contributors");
+        res.set_version_info(winresource::VersionInfo::FILEVERSION, version_bits);
+        res.set_version_info(winresource::VersionInfo::PRODUCTVERSION, version_bits);
 
         // winresource normally discovers the SDK through the registry. Some
         // stripped-down build environments have the SDK files but no registry
@@ -53,8 +69,8 @@ fn main() {
             let rc_content = format!(
                 "1 ICON \"assets/directoryfile.ico\"\n\
                  1 VERSIONINFO\n\
-                 FILEVERSION 0,1,0,0\n\
-                 PRODUCTVERSION 0,1,0,0\n\
+                 FILEVERSION {file_version}\n\
+                 PRODUCTVERSION {file_version}\n\
                  FILEOS 0x40004L\n\
                  FILETYPE 0x1L\n\
                  {{\n\
@@ -64,7 +80,7 @@ fn main() {
                  {{\n\
                  VALUE \"FileDescription\", \"Directory File - dual-pane file manager\"\n\
                  VALUE \"ProductName\", \"Directory File\"\n\
-                 VALUE \"FileVersion\", \"0.1.0\"\n\
+                 VALUE \"FileVersion\", \"{pkg_version}\"\n\
                  }}\n\
                  }}\n\
                  BLOCK \"VarFileInfo\"\n\

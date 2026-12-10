@@ -26,6 +26,7 @@ pub fn run(
     screenshot: Option<PathBuf>,
     start: Option<PathBuf>,
     lang_choice: Option<lang::Lang>,
+    instance: Option<crate::single_instance::Guard>,
 ) -> eframe::Result<()> {
     let icon_image = image::load_from_memory(include_bytes!("../assets/directoryfile.png"))
         .expect("valid embedded application icon")
@@ -76,7 +77,7 @@ pub fn run(
     eframe::run_native(
         APP_TITLE,
         native,
-        Box::new(move |cc| Ok(Box::new(App::new(cc, screenshot, start, lang_choice)))),
+        Box::new(move |cc| Ok(Box::new(App::new(cc, screenshot, start, lang_choice, instance)))),
     )
 }
 
@@ -322,6 +323,9 @@ pub struct App {
     /// The folder a finished job produced; it is opened in the active pane
     /// so an extraction lands the person in the new files.
     reveal_after_job: Option<PathBuf>,
+    /// Listener for folders sent by other Directory File processes that were
+    /// started while this window was already running.
+    instance: Option<crate::single_instance::Guard>,
 }
 
 /// Which dragged items really need to be copied to `dest`.
@@ -640,6 +644,7 @@ impl App {
         screenshot: Option<PathBuf>,
         start: Option<PathBuf>,
         lang_choice: Option<lang::Lang>,
+        instance: Option<crate::single_instance::Guard>,
     ) -> Self {
         // A `--theme` CLI switch (used for screenshots) has already set the
         // process-wide choice; otherwise restore the person's saved theme.
@@ -713,6 +718,7 @@ impl App {
             lang: lang_choice.unwrap_or(lang::Lang::Zh),
             pending_rename: None,
             reveal_after_job: None,
+            instance,
         };
         app.thumbs_reserve();
         // Self-check only: open a dialog so a screenshot can prove that it
@@ -1158,6 +1164,9 @@ impl App {
             }
             Action::ToggleTreePathTracing => {
                 self.opts.tree_path_tracing = !self.opts.tree_path_tracing;
+            }
+            Action::ToggleColourByType => {
+                self.opts.colour_by_type = !self.opts.colour_by_type;
             }
             Action::ToggleTreeNode(path) => {
                 // Sidebar tree only: expand/collapse without navigating.
@@ -2701,6 +2710,17 @@ if std::env::var_os("FILEPILOT_EXTRACT_MENU_DEMO").is_some() {
                             ) {
                                 actions.push(Action::ToggleTreePathTracing);
                             }
+                            // Q-Dir / XYplorer "Colour by type"：按扩展名给文件名着色。
+                            if ui::tool_button(
+                                ui,
+                                lang::bi("类型着色", "Colour by type"),
+                                h,
+                                true,
+                                self.opts.colour_by_type,
+                                lang::bi("类型着色：按文件扩展名为文件名上色（深色主题自动压暗）", "Colour by type: tint file names by extension (auto-dimmed on dark themes)"),
+                            ) {
+                                actions.push(Action::ToggleColourByType);
+                            }
                             if ui::tool_button(
                                 ui,
                                 lang::t(lang::Key::BtnSizes),
@@ -2842,7 +2862,7 @@ if std::env::var_os("FILEPILOT_EXTRACT_MENU_DEMO").is_some() {
                 }
             }
             {
-                let App { panes, thumbs, sizes, tree_open, .. } = self;
+                let App { panes, thumbs, sizes, tree_open, opts, .. } = self;
                 ui.scope_builder(egui::UiBuilder::new().max_rect(left), |ui| {
                     ui::draw_pane(
                         ui,
@@ -2854,6 +2874,7 @@ if std::env::var_os("FILEPILOT_EXTRACT_MENU_DEMO").is_some() {
                         actions,
                         0,
                         tree_open,
+                        opts.colour_by_type,
                     );
                 });
             }
@@ -2895,7 +2916,7 @@ if std::env::var_os("FILEPILOT_EXTRACT_MENU_DEMO").is_some() {
             );
             self.middle_command_bar(ui, dock_rect, actions);
             {
-                let App { panes, thumbs, sizes, tree_open, .. } = self;
+                let App { panes, thumbs, sizes, tree_open, opts, .. } = self;
                 ui.scope_builder(egui::UiBuilder::new().max_rect(right), |ui| {
                     ui::draw_pane(
                         ui,
@@ -2907,6 +2928,7 @@ if std::env::var_os("FILEPILOT_EXTRACT_MENU_DEMO").is_some() {
                         actions,
                         1,
                         tree_open,
+                        opts.colour_by_type,
                     );
                 });
             }
@@ -2918,10 +2940,11 @@ if std::env::var_os("FILEPILOT_EXTRACT_MENU_DEMO").is_some() {
                 thumbs,
                 sizes,
                 tree_open,
+                opts,
                 ..
             } = self;
             ui.scope_builder(egui::UiBuilder::new().max_rect(rect), |ui| {
-                ui::draw_pane(ui, ctx, &mut panes[active], thumbs, sizes, true, actions, active, tree_open);
+                ui::draw_pane(ui, ctx, &mut panes[active], thumbs, sizes, true, actions, active, tree_open, opts.colour_by_type);
             });
         }
     }
@@ -4445,6 +4468,25 @@ impl eframe::App for App {
         self.setup(ctx);
         self.poll_job(ctx);
         let mut actions: Vec<Action> = Vec::new();
+        // A second launch sends its folder here instead of opening a new
+        // window. Bring this one to the front and follow the folder.
+        let mut brought_forward = false;
+        if let Some(instance) = &mut self.instance {
+            for request in instance.take_requests() {
+                brought_forward = true;
+                if let Some(path) = request {
+                    if path.is_dir() {
+                        actions.push(Action::Navigate(self.active, path));
+                    } else {
+                        actions.push(Action::Open(self.active, path));
+                    }
+                }
+            }
+        }
+        if brought_forward && self.shot.is_none() {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
+            ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
+        }
         ui::clear_drop_target(ctx);
         // Files dragged in from Explorer / the desktop arrive as raw dropped
         // files. They land in the pane the pointer is over, or the active one.
@@ -4623,6 +4665,7 @@ mod pane_tests {
             lang: lang::Lang::Zh,
             pending_rename: None,
             reveal_after_job: None,
+            instance: None,
         }
     }
 
@@ -4640,6 +4683,14 @@ mod pane_tests {
             src.contains("ShellExecuteW"),
             "shell_open must go straight to the Windows shell"
         );
+    }
+
+    #[test]
+    fn about_version_tracks_the_package_version() {
+        // The About window shows VERSION; it must not silently stay at the
+        // template's 0.1.0 while releases march on through git tags alone.
+        assert_eq!(VERSION, env!("CARGO_PKG_VERSION"));
+        assert_ne!(VERSION, "0.1.0", "bump the package version for each release");
     }
 
     #[cfg(target_os = "windows")]

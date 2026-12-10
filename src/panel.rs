@@ -29,6 +29,10 @@ pub struct Options {
     /// from the drive root to the active pane's current folder in the tree,
     /// not just the leaf. Default on.
     pub tree_path_tracing: bool,
+    /// Q-Dir / XYplorer "Colour by type": tint file names by extension.
+    /// Folders stay neutral. On a dark theme the tints are dimmed so they do
+    /// not glare. Default on.
+    pub colour_by_type: bool,
 }
 
 impl Default for Options {
@@ -39,6 +43,7 @@ impl Default for Options {
             numeric: true,
             hide_system_metadata: true,
             tree_path_tracing: true,
+            colour_by_type: true,
         }
     }
 }

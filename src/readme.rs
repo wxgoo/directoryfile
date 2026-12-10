@@ -64,6 +64,19 @@ EPUB / DOCX / CBZ / PDF、音频、MP4 等视频、SWF 都在里面。
 程序。ZIP / TAR / TAR.GZ 内置解压，7Z / RAR / ISO 交给 7-Zip、WinRAR 或
 系统自带的 tar。
 
+单实例
+------
+再次双击 exe，或在资源管理器里双击文件夹（已设为默认时），不会开出第二个
+窗口：已有窗口会被激活，并跳转到那个文件夹，和 Windows 资源管理器一致。
+
+路径追踪与类型着色
+------------------
+借鉴 XYplorer 与 Q-Dir。左侧树会高亮当前目录的完整祖先链（自动展开，按目录
+组件匹配，不会把 UsersX 当成 Users 的子目录）。文件名按扩展名着色：图片紫、
+视频玫红、音频青、压缩包橙、文档蓝、代码绿、可执行红、数据靛蓝；文件夹保持
+中性色。深色主题下着色会自动压暗，清晰但不刺眼。工具栏「路径追踪」「类型着色」
+两个按钮可分别开关。
+
 默认资源管理器
 --------------
 “工具 > 设置为默认资源管理器”会让 Windows 双击文件夹时用本程序打开，
@@ -143,6 +156,21 @@ Right-click an archive for "Extract here", "Extract to <name>" and "Extract
 with an external program". ZIP, TAR and TAR.GZ are unpacked by the program;
 7Z, RAR and ISO are handed to 7-Zip, WinRAR or the tar that ships with
 Windows.
+
+Single instance
+---------------
+Opening the program again, or double-clicking a folder in Explorer while this
+is the default handler, does not create a second window: the running window is
+brought forward and follows that folder, just like Windows Explorer.
+
+Tree path tracing and colour by type
+------------------------------------
+Borrowed from XYplorer and Q-Dir. The left tree highlights the whole ancestor
+chain of the active folder (auto-expanded, component-level matching so "UsersX"
+is never treated as under "Users"). File names are tinted by extension: images
+orchid, video crimson, audio teal, archives amber, documents blue, code green,
+executables red, data indigo; folders stay neutral. Dark themes dim the tints
+so they stay legible without glaring. Two toolbar toggles control them.
 
 Default file manager
 --------------------

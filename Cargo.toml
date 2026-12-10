@@ -1,6 +1,6 @@
 [package]
 name = "directory-file"
-version = "0.1.0"
+version = "0.1.12"
 edition = "2021"
 description = "Directory File - a dual-pane desktop file manager, rebuilt from the evidence of a classic Windows file manager."
 

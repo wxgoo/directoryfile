@@ -10,7 +10,7 @@ How to build and run
 Install Rust (https://rustup.rs), then in this folder:
 
     cargo build                 # compile
-    cargo test                  # 172 unit tests
+    cargo test                  # 183 unit tests
     cargo run -- --screenshot shots/now.png
                                 # draw the window once, save it as a PNG, exit
 
@@ -250,6 +250,24 @@ installed; the menu says so plainly when there is none. Extraction runs on a
 worker thread with a progress line and a stop button, entries that would
 escape the target folder are refused, and several selected archives are
 unpacked one after the other.
+
+Single instance
+---------------
+Opening the program again - from a shortcut or by double-clicking a folder in
+Explorer while it is the default handler - does not create a second window.
+The folder is sent to the running window, which comes to the front and follows
+that folder, just like Windows Explorer. If the small loopback port is already
+taken by unrelated software, the program still launches normally.
+
+Tree path tracing and colour by type
+------------------------------------
+Borrowed from XYplorer and Q-Dir. "Path tracing" highlights the whole ancestor
+chain of the active folder in the left tree (auto-expanded, with component-level
+matching so "UsersX" is never treated as under "Users"). "Colour by type" tints
+file names by extension - images orchid, video crimson, audio teal, archives
+amber, documents blue, code green, executables red, data indigo - while folders
+stay neutral. On a dark theme the tints are dimmed toward the background so
+they stay legible without glaring. Both have independent toggles in the toolbar.
 
 Default file manager
 --------------------

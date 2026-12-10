@@ -157,6 +157,8 @@ pub enum Action {
     ToggleSystemMetadata,
     /// XYplorer "Tree Path Tracing": highlight full ancestor path in folder tree.
     ToggleTreePathTracing,
+    /// Q-Dir / XYplorer "Colour by type": tint file names by extension.
+    ToggleColourByType,
     /// Collapse/expand a folder node in the sidebar tree.
     ToggleTreeNode(PathBuf),
     /// Collapse/expand the next level of a folder inside a pane's file list.
@@ -1439,6 +1441,7 @@ fn details_body(
     index: usize,
     compact: bool,
     _tree_open: &std::collections::HashSet<PathBuf>,
+    colour_by_type: bool,
 ) {
     let width = ui.available_width();
     let (mut name_w, x_size, x_type, x_mod, size_w, _type_w) = header_cols(width, &tab.cols);
@@ -1674,10 +1677,13 @@ fn details_body(
                     painter.rect_filled(rect, cr(0), ROW_ALT());
                 }
                 // Matcha selects with a pale-green bar, so its text stays dark.
+                // Otherwise a Q-Dir/XYplorer style type tint may colour the
+                // name; selected rows keep the high-contrast selection ink.
                 let ink = if selected && active && !crate::theme::is_sage() {
                     Color32::WHITE
                 } else {
-                    TEXT()
+                    crate::colorize::tint(&ext, is_dir, crate::theme::is_dark(), colour_by_type)
+                        .unwrap_or_else(TEXT)
                 };
                 let dim = if selected && active {
                     crate::theme::current().accent_soft
@@ -2116,6 +2122,7 @@ fn grid_body(
     actions: &mut Vec<Action>,
     active: bool,
     index: usize,
+    colour_by_type: bool,
 ) {
     if let Some(err) = &tab.error {
         ui.painter().text(
@@ -2190,10 +2197,12 @@ fn grid_body(
                         painter.rect_filled(cell.shrink(2.0), cr(3), HOVER());
                     }
                     // Matcha selects with a pale-green bar, so its text stays dark.
+                    // Type tint applies to unselected cells only.
                 let ink = if selected && active && !crate::theme::is_sage() {
                     Color32::WHITE
                 } else {
-                    TEXT()
+                    crate::colorize::tint(&ext, is_dir, crate::theme::is_dark(), colour_by_type)
+                        .unwrap_or_else(TEXT)
                 };
                     let dim = if selected && active {
                         crate::theme::current().accent_soft
@@ -2451,6 +2460,7 @@ pub fn draw_pane(
     actions: &mut Vec<Action>,
     index: usize,
     tree_open: &std::collections::HashSet<PathBuf>,
+    colour_by_type: bool,
 ) {
     let full = ui.available_rect_before_wrap();
     // 在窗格任意位置按下左键都切换到该窗格，包括路径栏、标题、滚动条和空白。
@@ -2498,9 +2508,9 @@ pub fn draw_pane(
             ui.spacing_mut().item_spacing = Vec2::new(0.0, 0.0);
             let tab = pane.tab_mut();
             match tab.view {
-                ViewMode::Details => details_body(ui, ctx, tab, sizes, actions, active, index, false, tree_open),
-                ViewMode::List => details_body(ui, ctx, tab, sizes, actions, active, index, true, tree_open),
-                _ => grid_body(ui, ctx, tab, thumbs, sizes, actions, active, index),
+                ViewMode::Details => details_body(ui, ctx, tab, sizes, actions, active, index, false, tree_open, colour_by_type),
+                ViewMode::List => details_body(ui, ctx, tab, sizes, actions, active, index, true, tree_open, colour_by_type),
+                _ => grid_body(ui, ctx, tab, thumbs, sizes, actions, active, index, colour_by_type),
             }
             rename_field(ui, tab, actions, index);
         });
@@ -3271,6 +3281,24 @@ mod tests {
     }
 
     #[test]
+    fn tree_path_tracing_matches_ancestors_not_siblings() {
+        // The whole ancestor chain is highlighted, and component boundaries
+        // are respected so "UsersX" is never treated as under "Users".
+        let current = Path::new("C:\\Users\\anan\\Documents\\work");
+        assert!(super::tree_on_path(current, Path::new("C:\\")));
+        assert!(super::tree_on_path(current, Path::new("C:\\Users")));
+        assert!(super::tree_on_path(current, Path::new("C:\\Users\\anan\\Documents")));
+        assert!(super::tree_on_path(current, current)); // the leaf itself
+        assert!(!super::tree_on_path(current, Path::new("C:\\Users\\anon")));
+        assert!(!super::tree_on_path(current, Path::new("D:\\Users")));
+        // A trailing separator and case differences are normalised away.
+        assert!(super::tree_on_path(
+            Path::new("C:\\Users\\anan\\"),
+            Path::new("c:\\users")
+        ));
+    }
+
+    #[test]
     fn dragging_with_the_left_button_selects_several_rows() {
         use crate::panel::{Options, Tab};
         use std::collections::HashMap;
@@ -3300,7 +3328,7 @@ mod tests {
             let _ = ctx.run(input, |ctx| {
                 egui::CentralPanel::default().show(ctx, |ui| {
                     let ctx = ui.ctx().clone();
-                    details_body(ui, &ctx, tab, &sizes, actions, true, 0, false, &std::collections::HashSet::new());
+                    details_body(ui, &ctx, tab, &sizes, actions, true, 0, false, &std::collections::HashSet::new(), true);
                 });
             });
         };
@@ -3377,7 +3405,7 @@ mod tests {
                     let ctx = ui.ctx().clone();
                     details_body(
                         ui, &ctx, &mut tab, &sizes, &mut actions, true, 0, false,
-                        &std::collections::HashSet::new(),
+                        &std::collections::HashSet::new(), true,
                     );
                 });
             });

@@ -10,6 +10,7 @@ mod audio_support;
 mod audio_tags;
 mod columns;
 mod clipboard;
+mod colorize;
 mod defaults;
 mod drives;
 mod icons;
@@ -21,6 +22,7 @@ mod preview;
 mod readme;
 mod recycle;
 mod rename_engine;
+mod single_instance;
 mod sysicons;
 mod theme;
 mod tools;
@@ -134,5 +136,18 @@ fn main() -> eframe::Result<()> {
     if let Some(t) = theme {
         theme::set_for_session(t);
     }
-    app::run(screenshot, start, lang)
+    // Screenshots run several processes concurrently in CI; they must each
+    // draw their own window, so they opt out of single-instance detection.
+    if screenshot.is_none() {
+        match single_instance::acquire(start.as_deref()) {
+            single_instance::Startup::Forwarded => return Ok(()),
+            single_instance::Startup::Primary(guard) => {
+                return app::run(screenshot, start, lang, Some(guard));
+            }
+            single_instance::Startup::Unavailable => {
+                // The port is taken by an unrelated program. Still launch.
+            }
+        }
+    }
+    app::run(screenshot, start, lang, None)
 }
