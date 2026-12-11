@@ -10,7 +10,7 @@ How to build and run
 Install Rust (https://rustup.rs), then in this folder:
 
     cargo build                 # compile
-    cargo test                  # 183 unit tests
+    cargo test                  # 188 unit tests
     cargo run -- --screenshot shots/now.png
                                 # draw the window once, save it as a PNG, exit
 
@@ -175,9 +175,12 @@ empty folder and in the space under the last file.
 
 Delete moves the files to the Recycle Bin, where they can be brought back;
 Shift+Delete deletes them for good. The confirmation window says which of
-the two is going to happen. Right after a delete, Ctrl+Z puts the last
-deleted items back where they were without opening the bin. A permanent
-delete cannot be undone, and the message says so.
+the two is going to happen. Press Enter to confirm or Escape to cancel, no
+mouse needed. Delete also works while a name is being edited inline: it
+cancels the rename and deletes the selected file, so a slow second click never
+leaves Del appearing to do nothing. Right after a delete, Ctrl+Z puts the last
+deleted items back where they were without opening the bin. A permanent delete
+cannot be undone, and the message says so.
 
 The folder you were last looking at is remembered in
 APPDATA/DirectoryFile/last_dir.txt and opened on the next start. If that

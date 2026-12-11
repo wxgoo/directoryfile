@@ -1053,6 +1053,8 @@ impl App {
                 | Action::StartRename(..)
                 | Action::CommitRename(..)
                 | Action::CancelRename(..)
+                | Action::DeleteDialog(..)
+                | Action::DeletePermanent(..)
         ) {
             self.pending_rename = None;
         }
@@ -1949,12 +1951,6 @@ impl App {
         if self.dialog.is_some() || self.tool.is_some() || self.preview.is_some() {
             return;
         }
-        if self.panes[self.active].tab().renaming.is_some() {
-            // The rename field has the keyboard: every key belongs to it, so
-            // F2 must not start a second rename and Escape must reach the field.
-            return;
-        }
-        let typing = ctx.wants_keyboard_input();
         let pressed: Vec<(egui::Key, egui::Modifiers)> = ctx.input(|i| {
             let mut v = Vec::new();
             for e in &i.events {
@@ -1973,6 +1969,37 @@ impl App {
         if pressed.is_empty() {
             return;
         }
+        if self.panes[self.active].tab().renaming.is_some() {
+            // A slow second click on an already-selected row auto-starts an
+            // inline rename (Explorer's behaviour). The rename text field then
+            // holds the keyboard, which used to swallow Del entirely, so the
+            // person saw "selected a file, pressed Del, nothing happened".
+            // Del is a destructive file command, not a useful name edit (the
+            // caret sits on the name), so let it cancel the rename and delete.
+            let del = pressed
+                .iter()
+                .find(|(key, _)| *key == egui::Key::Delete);
+            if let Some((_, mods)) = del {
+                let pane = self.active;
+                let tab = self.panes[pane].tab_mut();
+                tab.renaming = None;
+                tab.rename_focus = false;
+                tab.rename_rect = None;
+                self.pending_rename = None;
+                let items = self.tool_items(Vec::new());
+                if !items.is_empty() {
+                    actions.push(if mods.shift {
+                        Action::DeletePermanent(items)
+                    } else {
+                        Action::DeleteDialog(items)
+                    });
+                }
+            }
+            // Every other key still belongs to the rename field: F2 must not
+            // start a second rename and Escape must reach the field.
+            return;
+        }
+        let typing = ctx.wants_keyboard_input();
         let active = self.active;
         let ctrl = pressed
             .iter()
@@ -3060,6 +3087,13 @@ if std::env::var_os("FILEPILOT_EXTRACT_MENU_DEMO").is_some() {
         )
     }
 
+    /// Enter confirms the default button of the delete confirmation dialog
+    /// (egui maps both the main and numpad Enter to `Key::Enter`). Split out
+    /// so it can be tested without rendering a full egui frame.
+    fn delete_confirm_pressed(ctx: &egui::Context) -> bool {
+        ctx.input(|i| i.key_pressed(egui::Key::Enter))
+    }
+
     fn dialogs(&mut self, ctx: &egui::Context, actions: &mut Vec<Action>) {
         let active = self.active;
         let mut close = false;
@@ -3464,6 +3498,13 @@ if std::env::var_os("FILEPILOT_EXTRACT_MENU_DEMO").is_some() {
                     }
                     if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
                         close = true;
+                    }
+                    // Enter confirms the highlighted "Delete" button, just as
+                    // it does in the Compress/Path dialogs. Only Escape was
+                    // handled here before, so people had to click with the
+                    // mouse even after selecting a file with the keyboard.
+                    if Self::delete_confirm_pressed(ctx) {
+                        go = true;
                     }
                     if go {
                         if let Some(job) = &self.job {
@@ -4603,6 +4644,168 @@ mod pane_tests {
         ];
         let kept = drop_items_for(items, &folder.join("2024"));
         assert_eq!(kept, vec![PathBuf::from("C:\\Work\\letter.txt")]);
+    }
+
+    #[test]
+    fn del_key_opens_delete_dialog_for_selection() {
+        let dir = temp_folder("del-key");
+        let file = dir.join("a.txt");
+        std::fs::write(&file, b"a").unwrap();
+        let mut app = app_with(dir.clone(), dir.clone());
+        app.panes[0].tab_mut().reload(&app.opts.clone());
+        app.panes[0].tab_mut().selected.insert(file.clone());
+        let ctx = egui::Context::default();
+        ctx.input_mut(|i| {
+            i.events.push(egui::Event::Key {
+                key: egui::Key::Delete,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: egui::Modifiers::default(),
+            });
+        });
+        let mut actions: Vec<Action> = Vec::new();
+        app.keyboard(&ctx, &mut actions);
+        let opened = actions.iter().any(|a| matches!(a, Action::DeleteDialog(_)));
+        assert!(opened, "Del with a file selected must open the delete dialog");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Regression for "selected a file, Del does nothing". A slow second
+    /// click on an already-selected row auto-starts inline rename; its text
+    /// field used to swallow Del entirely. Del must cancel the rename and
+    /// open the delete dialog for the selection.
+    #[test]
+    fn del_during_inline_rename_deletes_the_selected_file() {
+        let dir = temp_folder("del-during-rename");
+        let file = dir.join("a.txt");
+        std::fs::write(&file, b"a").unwrap();
+        let mut app = app_with(dir.clone(), dir.clone());
+        app.panes[0].tab_mut().reload(&app.opts.clone());
+        // Mimic the state after a slow click: one file selected and its inline
+        // rename field active.
+        app.panes[0].tab_mut().selected.insert(file.clone());
+        app.panes[0].tab_mut().renaming = Some((file.clone(), "a.txt".into()));
+        let ctx = egui::Context::default();
+        ctx.input_mut(|i| {
+            i.events.push(egui::Event::Key {
+                key: egui::Key::Delete,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: egui::Modifiers::default(),
+            });
+        });
+        let mut actions: Vec<Action> = Vec::new();
+        app.keyboard(&ctx, &mut actions);
+        assert!(
+            actions.iter().any(|a| matches!(a, Action::DeleteDialog(_))),
+            "Del during rename must open the delete dialog"
+        );
+        assert!(
+            app.panes[0].tab().renaming.is_none(),
+            "Del must cancel the inline rename"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn shift_del_during_inline_rename_is_permanent() {
+        let dir = temp_folder("shift-del-during-rename");
+        let file = dir.join("a.txt");
+        std::fs::write(&file, b"a").unwrap();
+        let mut app = app_with(dir.clone(), dir.clone());
+        app.panes[0].tab_mut().reload(&app.opts.clone());
+        app.panes[0].tab_mut().selected.insert(file.clone());
+        app.panes[0].tab_mut().renaming = Some((file.clone(), "a.txt".into()));
+        let ctx = egui::Context::default();
+        ctx.input_mut(|i| {
+            i.events.push(egui::Event::Key {
+                key: egui::Key::Delete,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: egui::Modifiers::SHIFT,
+            });
+        });
+        let mut actions: Vec<Action> = Vec::new();
+        app.keyboard(&ctx, &mut actions);
+        assert!(
+            actions.iter().any(|a| matches!(a, Action::DeletePermanent(_))),
+            "Shift+Del during rename must delete permanently"
+        );
+        assert!(app.panes[0].tab().renaming.is_none());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn enter_confirms_the_delete_dialog_but_other_keys_do_not() {
+        // Regression for "Enter has no effect in the delete confirmation,
+        // must click with the mouse". The Delete branch now listens for Enter;
+        // verify the shared key predicate recognizes it (and only it).
+        let ctx = egui::Context::default();
+        ctx.input_mut(|i| {
+            i.events.push(egui::Event::Key {
+                key: egui::Key::Enter,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: egui::Modifiers::default(),
+            });
+        });
+        assert!(
+            App::delete_confirm_pressed(&ctx),
+            "Enter must confirm the delete dialog"
+        );
+
+        let ctx2 = egui::Context::default();
+        ctx2.input_mut(|i| {
+            i.events.push(egui::Event::Key {
+                key: egui::Key::Escape,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: egui::Modifiers::default(),
+            });
+        });
+        assert!(
+            !App::delete_confirm_pressed(&ctx2),
+            "Escape is cancel, not confirm"
+        );
+    }
+
+    #[test]
+    fn other_keys_still_belong_to_the_rename_field() {
+        // F2 and arrow keys must not leak out of the rename field and trigger
+        // pane shortcuts (the reason rename keeps the keyboard in the first
+        // place). Only Del is special-cased.
+        let dir = temp_folder("rename-keeps-keys");
+        let file = dir.join("a.txt");
+        std::fs::write(&file, b"a").unwrap();
+        let mut app = app_with(dir.clone(), dir.clone());
+        app.panes[0].tab_mut().reload(&app.opts.clone());
+        app.panes[0].tab_mut().selected.insert(file.clone());
+        app.panes[0].tab_mut().renaming = Some((file.clone(), "a.txt".into()));
+        let ctx = egui::Context::default();
+        ctx.input_mut(|i| {
+            for key in [egui::Key::F2, egui::Key::ArrowDown, egui::Key::Backspace] {
+                i.events.push(egui::Event::Key {
+                    key,
+                    physical_key: None,
+                    pressed: true,
+                    repeat: false,
+                    modifiers: egui::Modifiers::default(),
+                });
+            }
+        });
+        let mut actions: Vec<Action> = Vec::new();
+        app.keyboard(&ctx, &mut actions);
+        assert!(
+            actions.is_empty(),
+            "keys in a rename field must not start pane actions"
+        );
+        assert!(app.panes[0].tab().renaming.is_some(), "rename stays active");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
