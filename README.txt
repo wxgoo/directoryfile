@@ -10,7 +10,7 @@ How to build and run
 Install Rust (https://rustup.rs), then in this folder:
 
     cargo build                 # compile
-    cargo test                  # 188 unit tests
+    cargo test                  # 230 unit tests
     cargo run -- --screenshot shots/now.png
                                 # draw the window once, save it as a PNG, exit
 
@@ -129,6 +129,32 @@ Double-click a file (or press Enter) to open it with its associated Windows
 program. The Windows shell is called directly, so no cmd/console window
 flashes first. Folders open in the same pane.
 
+Right-clicking a file or folder shows the real Windows Shell context menu,
+obtained through `IContextMenu`, so it is identical to Explorer for every file
+type: zip additionally offers "Windows Explorer", rar/7z only list the
+installed archivers, and third-party verbs and submenus appear unchanged. A
+right-click on an unselected row selects it first, and a whole selection is
+passed to the shell as one group. Our own commands are appended below a
+separator: open in a new tab, copy/move to the other pane, built-in unpack for
+archives, and compress to ZIP. Double-click still uses the default Windows
+association.
+
+Directory Opus-style power tools
+--------------------------------
+Ctrl+P opens the command palette: type a command name, shortcut or keyword
+(Chinese or English) to fuzzy-filter every menu command, use Up/Down to move
+and Enter to run. Ctrl+Shift+D compares the two panes as the two sides, listing
+same / different / left-only / right-only by relative path; the comparison key
+can be name, size, modified time, size+time or file content (streamed hash).
+Tick the differing rows and sync left-to-right or right-to-left (copies
+overwrite, deletes go to the Recycle Bin). The toolbar can be customised from
+its wrench button - tick buttons to show, use the up arrow to reorder, restore
+defaults - and the layout is saved. Details view can hide the size, type and
+modified columns; widths are still draggable and double-click resets one.
+Batch rename offers 20+ orderable rules, can save a rule chain as a named
+preset and reload it later, shares one engine for preview and apply, and flags
+rename collisions in the preview.
+
 Click a file once to select it, then click that same file once more (a *slow*
 second click) to turn its name into an edit field; F2 does the same. A quick
 double click always opens instead of renaming: the rename waits 330 ms (just
@@ -188,8 +214,9 @@ drive or folder no longer exists, the Downloads folder is opened instead
 of the bare user profile.
 
 "压缩为 ZIP…" in the context menu packs the selection into a zip archive
-(folders keep their names inside it). "在此处打开命令行" opens a command line
-in that folder.
+(folders keep their names inside it). A single recognised archive no longer
+shows this command; multi-selections still do. "在此处打开命令行" opens a
+command line in that folder.
 
 Every dialog (new folder, rename, delete, conflict, properties, path) has a
 close button in the top right of its title bar, so it can be dismissed

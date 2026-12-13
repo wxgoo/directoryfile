@@ -1,6 +1,6 @@
 [package]
 name = "directory-file"
-version = "0.1.13"
+version = "0.1.14"
 edition = "2021"
 description = "Directory File - a dual-pane desktop file manager, rebuilt from the evidence of a classic Windows file manager."
 
@@ -23,6 +23,7 @@ image = { version = "0.25", default-features = false, features = [
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 regex = "1"
 serde = { version = "1", features = ["derive"] }
+serde_json = "1"
 # Built-in reading: EPUB/DOCX/CBZ are zip containers, PDF is parsed directly.
 zip = { version = "2.4", default-features = false, features = ["deflate"] }
 lopdf = { version = "0.36", default-features = false }
@@ -38,6 +39,7 @@ winresource = "0.1"
 # are needed.
 [target.'cfg(windows)'.dependencies]
 winreg = "0.52"
+raw-window-handle = "0.6"
 
 [profile.release]
 opt-level = 2

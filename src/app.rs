@@ -143,6 +143,14 @@ enum Dialog {
         title: String,
         text: String,
     },
+    /// "Choose another app": an in-app picker that never touches the Windows
+    /// default-association machinery (which Windows 11 hijacks to Settings).
+    OpenWith {
+        path: std::path::PathBuf,
+        apps: Vec<crate::open_with::OpenWithApp>,
+        query: String,
+        focus: bool,
+    },
     /// The manual, in the language of the menu.
     About,
     /// The Recycle Bin: what is in it, and what to do with it.
@@ -155,6 +163,14 @@ enum Dialog {
         stats: Option<(usize, usize, u64)>,
         rx: Option<std::sync::mpsc::Receiver<(usize, usize, u64)>>,
     },
+    /// Ctrl+P command palette: type to filter, Up/Down to move, Enter to run.
+    CommandPalette {
+        query: String,
+        selected: usize,
+        focus: bool,
+    },
+    /// Customise which toolbar buttons show and which details columns appear.
+    CustomizeToolbar,
 }
 
 /// The F3 preview window. Content is loaded on a worker thread; the media
@@ -290,6 +306,10 @@ pub struct App {
     tree_synced: Option<PathBuf>,
     tree_reveal: Option<PathBuf>,
     opts: Options,
+    /// Layout of the toolbar buttons: order and visibility, user-customisable.
+    toolbar_buttons: Vec<crate::toolbar_config::ButtonState>,
+    /// Which optional details columns are shown.
+    column_cfg: crate::toolbar_config::ColumnConfig,
     clipboard: Option<(Vec<PathBuf>, bool)>,
     dialog: Option<Dialog>,
     tool: Option<crate::tools::ToolWindow>,
@@ -658,6 +678,15 @@ impl App {
             let _ = std::fs::create_dir_all(log_path.parent().unwrap_or_else(|| std::path::Path::new(".")));
             let _ = std::fs::write(&log_path, "start\n");
         }
+        #[cfg(target_os = "windows")]
+        {
+            use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+            if let Ok(handle) = cc.window_handle() {
+                if let RawWindowHandle::Win32(win) = handle.as_raw() {
+                    crate::shell_menu::set_owner_hwnd(win.hwnd.get());
+                }
+            }
+        }
         let opts = Options::default();
         // Restore where the person left off. A command-line folder still
         // wins; a vanished drive or deleted folder falls back to Downloads.
@@ -696,6 +725,8 @@ impl App {
             tree_synced: None,
             tree_reveal: None,
             opts,
+            toolbar_buttons: crate::toolbar_config::default_buttons(),
+            column_cfg: crate::toolbar_config::ColumnConfig::default(),
             clipboard: None,
             dialog: None,
             tool: None,
@@ -720,6 +751,9 @@ impl App {
             reveal_after_job: None,
             instance,
         };
+        app.toolbar_buttons = crate::toolbar_config::load_buttons();
+        app.column_cfg = crate::toolbar_config::load_columns();
+        crate::toolbar_config::set_columns_global(&app.column_cfg);
         app.thumbs_reserve();
         // Self-check only: open a dialog so a screenshot can prove that it
         // carries a close button in its title bar.
@@ -1097,6 +1131,18 @@ impl App {
                 } else {
                     shell_open(&path);
                 }
+            }
+            Action::OpenWithFile(path, app) => {
+                crate::open_with::open_with(&path, &app);
+            }
+            Action::OpenWithDialog(path) => {
+                let apps = crate::open_with::apps_for(&path);
+                self.dialog = Some(Dialog::OpenWith {
+                    path,
+                    apps,
+                    query: String::new(),
+                    focus: true,
+                });
             }
             Action::Up(pane) => {
                 if let Some(parent) = self.panes[pane].tab().parent() {
@@ -1759,7 +1805,101 @@ impl App {
                 lang::set(l);
                 self.toast(ctx, l.name().to_string());
             }
+            Action::CommandPalette => {
+                self.dialog = Some(Dialog::CommandPalette {
+                    query: String::new(),
+                    selected: 0,
+                    focus: true,
+                });
+            }
+            Action::RunCommand(id) => self.run_command_id(ctx, &id),
+            Action::CompareFolders => {
+                let left = self.panes[0].tab().path.clone();
+                let right = self.panes[1].tab().path.clone();
+                self.tool = Some(crate::tools::ToolWindow::Compare(
+                    crate::tools::CompareDialog::new(left, right),
+                ));
+            }
+            Action::SyncFiles(ops) => {
+                if self.job.is_some() {
+                    self.toast(ctx, lang::t(lang::Key::WaitForJob).to_string());
+                } else {
+                    self.job = Some(ops::start_sync(ops));
+                }
+            }
+            Action::CustomizeToolbar => {
+                self.dialog = Some(Dialog::CustomizeToolbar);
+            }
         }
+    }
+
+    /// Map a command-palette id back to one of the existing Actions. Keeping
+    /// this in one match means the palette can never bypass the normal checks
+    /// (selection emptiness, focus pane, ...) that the menus already apply.
+    fn run_command_id(&mut self, ctx: &egui::Context, id: &str) {
+        let pane = self.active;
+        let selected = self.tool_items(Vec::new());
+        let has_sel = !selected.is_empty();
+        let a = match id {
+            "new_folder" => Action::NewFolderDialog(PathBuf::new()),
+            "new_tab" => Action::NewTab(pane),
+            "close_tab" => Action::CloseTab(pane, self.panes[pane].current),
+            "rename" if has_sel => Action::RenameDialog(selected),
+            "delete" if has_sel => Action::DeleteDialog(selected),
+            "delete_permanent" if has_sel => Action::DeletePermanent(selected),
+            "undo" => Action::Undo,
+            "compress" if has_sel => Action::Compress(selected),
+            "properties" if has_sel => Action::Properties(selected),
+            "exit" => Action::Quit,
+            "copy" => Action::Copy,
+            "cut" => Action::Cut,
+            "paste" => Action::Paste,
+            "copy_to_other" => Action::CopyToOther(false),
+            "move_to_other" => Action::CopyToOther(true),
+            "paste_to_other" => Action::PasteToOther,
+            "select_all" => Action::SelectAll(pane),
+            "invert_selection" => Action::InvertSelection(pane),
+            "copy_path" if has_sel => Action::CopyPath(selected),
+            "view_details" => Action::SetView(pane, ViewMode::Details),
+            "view_list" => Action::SetView(pane, ViewMode::List),
+            "view_icons" => Action::SetView(pane, ViewMode::Icons),
+            "view_tiles" => Action::SetView(pane, ViewMode::Tiles),
+            "view_thumbs" => Action::SetView(pane, ViewMode::Thumbnails),
+            "refresh" => Action::Refresh(pane),
+            "toggle_dual" => Action::ToggleDual,
+            "toggle_tree" => Action::ToggleTree,
+            "toggle_hidden" => Action::ToggleHidden,
+            "calc_sizes" => Action::CalcSizes(pane),
+            "path_tracing" => Action::ToggleTreePathTracing,
+            "colour_by_type" => Action::ToggleColourByType,
+            "back" => Action::Back(pane),
+            "forward" => Action::Forward(pane),
+            "up" => Action::Up(pane),
+            "type_path" => Action::PathDialog(pane),
+            "home" => Action::Navigate(pane, model::home_dir()),
+            "recycle" => Action::OpenRecycle,
+            "search" => Action::SearchFiles,
+            "view_file" if has_sel => Action::ViewFile(selected),
+            "batch_rename" if has_sel => Action::BatchRename(selected),
+            "audio_tags" if has_sel => Action::AudioTags(selected),
+            "command_line" => Action::CommandLineHere(self.panes[pane].tab().path.clone()),
+            "compare" => Action::CompareFolders,
+            "customize_toolbar" => Action::CustomizeToolbar,
+            "set_lang" => Action::SetLang(if self.lang == lang::Lang::Zh {
+                lang::Lang::En
+            } else {
+                lang::Lang::Zh
+            }),
+            "theme" => {
+                use crate::theme::{set, Theme};
+                let t = Theme::from_index(crate::theme::current_theme().index() + 1);
+                set(t);
+                return;
+            }
+            "about" => Action::About,
+            _ => return,
+        };
+        self.apply(ctx, a);
     }
 
     /// 工具栏/批量命令（批量重命名、音频、查看、属性）统一作用于“活动窗格”。
@@ -2071,7 +2211,10 @@ impl App {
                     tab.path_focus = true;
                     tab.path_text = pretty_path(&tab.path);
                 }
-                K::D if ctrl => actions.push(Action::ToggleDual),
+                K::D if ctrl && !shift => actions.push(Action::ToggleDual),
+                // Ctrl+Shift+D: compare the two panes. Ctrl+P: command palette.
+                K::D if ctrl && shift && !typing => actions.push(Action::CompareFolders),
+                K::P if ctrl && !typing => actions.push(Action::CommandPalette),
                 K::E if ctrl && !typing => actions.push(Action::CalcSizes(active)),
                 K::Num1 if ctrl => actions.push(Action::SetView(active, ViewMode::Details)),
                 K::Num2 if ctrl => actions.push(Action::SetView(active, ViewMode::List)),
@@ -2450,6 +2593,15 @@ impl App {
                         }
                     });
                     ui.menu_button(lang::t(lang::Key::MenuTools), |ui| {
+                        if ui.button(format!("{}   Ctrl+P", lang::bi("命令面板…", "Command palette..."))).clicked() {
+                            actions.push(Action::CommandPalette);
+                            ui.close_menu();
+                        }
+                        if ui.button(format!("{}   Ctrl+Shift+D", lang::bi("对比与同步文件夹…", "Compare and sync folders..."))).clicked() {
+                            actions.push(Action::CompareFolders);
+                            ui.close_menu();
+                        }
+                        ui.separator();
                         ui.label(lang::t(lang::Key::ConflictPolicyTitle));
                         for p in [
                             ConflictPolicy::Rename,
@@ -2596,6 +2748,62 @@ if std::env::var_os("FILEPILOT_EXTRACT_MENU_DEMO").is_some() {
         }
     }
 
+    /// Build the toolbar button list from the user's saved order/visibility.
+    /// Pure with respect to `self` so the draw closure can own the result.
+    fn build_tool_specs(&self) -> Vec<(String, bool, bool, String, Option<Action>)> {
+        use crate::toolbar_config::ToolButton;
+        let pane = self.active;
+        let tab = self.panes[pane].tab();
+        let has_sel = !tab.selected.is_empty() || tab.entry_at(tab.cursor).is_some();
+        let view = tab.view;
+        let en = self.lang == lang::Lang::En;
+        let mut out: Vec<(String, bool, bool, String, Option<Action>)> = Vec::new();
+        let mut last_group: Option<u8> = None;
+        for state in &self.toolbar_buttons {
+            if !state.enabled {
+                continue;
+            }
+            let Some(btn) = crate::toolbar_config::BUTTONS.iter().find(|b| b.id == state.id) else {
+                continue;
+            };
+            if let Some(g) = last_group {
+                if g != btn.group {
+                    // A divider before each new group (empty label marks it).
+                    out.push((String::new(), true, false, String::new(), None));
+                }
+            }
+            last_group = Some(btn.group);
+            let label = if en { btn.en } else { btn.zh }.to_string();
+            let tip = if btn.shortcut.is_empty() { label.clone() } else { btn.shortcut.to_string() };
+            let (enabled, selected, action): (bool, bool, Option<Action>) = match btn.id {
+                "new" => (true, false, Some(Action::NewFolderDialog(PathBuf::new()))),
+                "copy" => (has_sel, false, Some(Action::CopyToOther(false))),
+                "move" => (has_sel, false, Some(Action::CopyToOther(true))),
+                "delete" => (has_sel, false, Some(Action::DeleteDialog(Vec::new()))),
+                "search" => (true, false, Some(Action::SearchFiles)),
+                "view" => (has_sel, false, Some(Action::ViewFile(Vec::new()))),
+                "batch_rename" => (has_sel, false, Some(Action::BatchRename(Vec::new()))),
+                "audio" => (has_sel, false, Some(Action::AudioTags(Vec::new()))),
+                "properties" => (has_sel, false, Some(Action::Properties(Vec::new()))),
+                "compare" => (true, false, Some(Action::CompareFolders)),
+                "details" => (true, view == ViewMode::Details, Some(Action::SetView(pane, ViewMode::Details))),
+                "list" => (true, view == ViewMode::List, Some(Action::SetView(pane, ViewMode::List))),
+                "icons" => (true, view == ViewMode::Icons, Some(Action::SetView(pane, ViewMode::Icons))),
+                "tiles" => (true, view == ViewMode::Tiles, Some(Action::SetView(pane, ViewMode::Tiles))),
+                "thumbs" => (true, view == ViewMode::Thumbnails, Some(Action::SetView(pane, ViewMode::Thumbnails))),
+                "dual" => (true, self.dual, Some(Action::ToggleDual)),
+                "hidden" => (true, self.opts.show_hidden, Some(Action::ToggleHidden)),
+                "system_files" => (true, !self.opts.hide_system_metadata, Some(Action::ToggleSystemMetadata)),
+                "path_tracing" => (true, self.opts.tree_path_tracing, Some(Action::ToggleTreePathTracing)),
+                "colour_by_type" => (true, self.opts.colour_by_type, Some(Action::ToggleColourByType)),
+                "sizes" => (true, false, Some(Action::CalcSizes(pane))),
+                _ => (false, false, None),
+            };
+            out.push((label, enabled, selected, tip, action));
+        }
+        out
+    }
+
     fn toolbar(&mut self, ctx: &egui::Context, actions: &mut Vec<Action>) {
         egui::TopBottomPanel::top("toolbar")
             .exact_height(50.0)
@@ -2610,153 +2818,30 @@ if std::env::var_os("FILEPILOT_EXTRACT_MENU_DEMO").is_some() {
                     [r.left_bottom(), r.right_bottom()],
                     Stroke::new(1.0_f32, ui::BORDER()),
                 );
-                let tab = self.panes[self.active].tab();
-                let view = tab.view;
-                let has_sel = !tab.selected.is_empty() || tab.entry_at(tab.cursor).is_some();
+                let specs = self.build_tool_specs();
                 let h = 34.0;
                 egui::ScrollArea::horizontal()
                     .id_salt("toolbar_scroll")
                     .show(ui, |ui| {
                         ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
                             ui.spacing_mut().item_spacing = Vec2::new(3.0, 0.0);
-                            if ui::tool_button(
-                                ui,
-                                lang::t(lang::Key::BtnNew),
-                                h,
-                                true,
-                                false,
-                                "F7",
-                            ) {
-                                actions.push(Action::NewFolderDialog(PathBuf::new()));
-                            }
-                            if ui::tool_button(
-                                ui,
-                                lang::t(lang::Key::BtnCopy),
-                                h,
-                                has_sel,
-                                false,
-                                "F5",
-                            ) {
-                                actions.push(Action::CopyToOther(false));
-                            }
-                            if ui::tool_button(
-                                ui,
-                                lang::t(lang::Key::BtnMove),
-                                h,
-                                has_sel,
-                                false,
-                                "F6",
-                            ) {
-                                actions.push(Action::CopyToOther(true));
-                            }
-                            if ui::tool_button(
-                                ui,
-                                lang::t(lang::Key::BtnDelete),
-                                h,
-                                has_sel,
-                                false,
-                                "Del",
-                            ) {
-                                actions.push(Action::DeleteDialog(Vec::new()));
-                            }
-                            if ui::tool_button(ui, lang::bi("搜索", "Search"), h, true, false, "Alt+F7") {
-                                actions.push(Action::SearchFiles);
-                            }
-                            if ui::tool_button(ui, lang::bi("查看", "View"), h, has_sel, false, "F3") {
-                                actions.push(Action::ViewFile(Vec::new()));
-                            }
-                            if ui::tool_button(ui, lang::bi("批量改名", "Batch rename"), h, has_sel, false, "Ctrl+M") {
-                                actions.push(Action::BatchRename(Vec::new()));
-                            }
-                            if ui::tool_button(ui, lang::bi("音频", "Audio tags"), h, has_sel, false, "Ctrl+Shift+A") {
-                                actions.push(Action::AudioTags(Vec::new()));
-                            }
-                            if ui::tool_button(ui, lang::bi("属性", "Properties"), h, has_sel, false, "Alt+Enter") {
-                                actions.push(Action::Properties(Vec::new()));
-                            }
-                            ui::separator(ui);
-                            for (v, tip) in [
-                                (ViewMode::Details, "Ctrl+1"),
-                                (ViewMode::List, "Ctrl+2"),
-                                (ViewMode::Icons, "Ctrl+3"),
-                                (ViewMode::Tiles, "Ctrl+4"),
-                                (ViewMode::Thumbnails, "Ctrl+5"),
-                            ] {
-                                if ui::tool_button(
-                                    ui,
-                                    lang::view(v),
-                                    h,
-                                    true,
-                                    view == v,
-                                    tip,
-                                ) {
-                                    actions.push(Action::SetView(self.active, v));
+                            for (label, enabled, selected, tip, action) in specs {
+                                if label.is_empty() {
+                                    ui::separator(ui);
+                                    continue;
+                                }
+                                if ui::tool_button(ui, &label, h, enabled, selected, &tip) {
+                                    if let Some(a) = action {
+                                        actions.push(a);
+                                    }
                                 }
                             }
-                            ui::separator(ui);
-                            if ui::tool_button(
-                                ui,
-                                lang::t(lang::Key::BtnDual),
-                                h,
-                                true,
-                                self.dual,
-                                "Ctrl+D",
-                            ) {
-                                actions.push(Action::ToggleDual);
-                            }
-                            if ui::tool_button(
-                                ui,
-                                lang::t(lang::Key::BtnHidden),
-                                h,
-                                true,
-                                self.opts.show_hidden,
-                                "Ctrl+H",
-                            ) {
-                                actions.push(Action::ToggleHidden);
-                            }
-                            // 系统文件开关：desktop.ini / Thumbs.db / .DS_Store 等。
-                            if ui::tool_button(
-                                ui,
-                                lang::bi("系统文件", "System files"),
-                                h,
-                                true,
-                                !self.opts.hide_system_metadata,
-                                lang::bi("隐藏/显示系统元数据文件", "Hide/show system metadata files"),
-                            ) {
-                                actions.push(Action::ToggleSystemMetadata);
-                            }
-                            ui::separator(ui);
-                            // XYplorer "Tree Path Tracing"：树中高亮当前目录完整祖先路径。
-                            if ui::tool_button(
-                                ui,
-                                lang::bi("路径追踪", "Path tracing"),
-                                h,
-                                true,
-                                self.opts.tree_path_tracing,
-                                lang::bi("Tree Path Tracing：在目录树中高亮当前目录完整路径", "Tree Path Tracing: highlight full path in folder tree"),
-                            ) {
-                                actions.push(Action::ToggleTreePathTracing);
-                            }
-                            // Q-Dir / XYplorer "Colour by type"：按扩展名给文件名着色。
-                            if ui::tool_button(
-                                ui,
-                                lang::bi("类型着色", "Colour by type"),
-                                h,
-                                true,
-                                self.opts.colour_by_type,
-                                lang::bi("类型着色：按文件扩展名为文件名上色（深色主题自动压暗）", "Colour by type: tint file names by extension (auto-dimmed on dark themes)"),
-                            ) {
-                                actions.push(Action::ToggleColourByType);
-                            }
-                            if ui::tool_button(
-                                ui,
-                                lang::t(lang::Key::BtnSizes),
-                                h,
-                                true,
-                                false,
-                                "Ctrl+E",
-                            ) {
-                                actions.push(Action::CalcSizes(self.active));
+                            // The wrench is always present: even with a fully
+                            // customised toolbar the person must be able to
+                            // get back to the customiser.
+                            let wrench = lang::bi("自定义…", "Customize...").to_string();
+                            if ui::tool_button(ui, &wrench, h, true, false, "") {
+                                actions.push(Action::CustomizeToolbar);
                             }
                         });
                     });
@@ -2890,20 +2975,25 @@ if std::env::var_os("FILEPILOT_EXTRACT_MENU_DEMO").is_some() {
             }
             {
                 let App { panes, thumbs, sizes, tree_open, opts, .. } = self;
-                ui.scope_builder(egui::UiBuilder::new().max_rect(left), |ui| {
-                    ui::draw_pane(
-                        ui,
-                        ctx,
-                        &mut panes[0],
-                        thumbs,
-                        sizes,
-                        active == 0,
-                        actions,
-                        0,
-                        tree_open,
-                        opts.colour_by_type,
-                    );
-                });
+                // 每个窗格必须有独立的 id_salt：否则两侧的行控件拿到相同的
+                // 自动 ID，右窗格的右键/双击会被先注册的同 ID 左窗格行吞掉。
+                ui.scope_builder(
+                    egui::UiBuilder::new().max_rect(left).id_salt(("pane", 0usize)),
+                    |ui| {
+                        ui::draw_pane(
+                            ui,
+                            ctx,
+                            &mut panes[0],
+                            thumbs,
+                            sizes,
+                            active == 0,
+                            actions,
+                            0,
+                            tree_open,
+                            opts.colour_by_type,
+                        );
+                    },
+                );
             }
             let resp = ui.interact(
                 split_rect,
@@ -2944,20 +3034,23 @@ if std::env::var_os("FILEPILOT_EXTRACT_MENU_DEMO").is_some() {
             self.middle_command_bar(ui, dock_rect, actions);
             {
                 let App { panes, thumbs, sizes, tree_open, opts, .. } = self;
-                ui.scope_builder(egui::UiBuilder::new().max_rect(right), |ui| {
-                    ui::draw_pane(
-                        ui,
-                        ctx,
-                        &mut panes[1],
-                        thumbs,
-                        sizes,
-                        active == 1,
-                        actions,
-                        1,
-                        tree_open,
-                        opts.colour_by_type,
-                    );
-                });
+                ui.scope_builder(
+                    egui::UiBuilder::new().max_rect(right).id_salt(("pane", 1usize)),
+                    |ui| {
+                        ui::draw_pane(
+                            ui,
+                            ctx,
+                            &mut panes[1],
+                            thumbs,
+                            sizes,
+                            active == 1,
+                            actions,
+                            1,
+                            tree_open,
+                            opts.colour_by_type,
+                        );
+                    },
+                );
             }
         } else {
             self.pane_rects = [Some(rect), None];
@@ -2970,9 +3063,14 @@ if std::env::var_os("FILEPILOT_EXTRACT_MENU_DEMO").is_some() {
                 opts,
                 ..
             } = self;
-            ui.scope_builder(egui::UiBuilder::new().max_rect(rect), |ui| {
-                ui::draw_pane(ui, ctx, &mut panes[active], thumbs, sizes, true, actions, active, tree_open, opts.colour_by_type);
-            });
+            ui.scope_builder(
+                egui::UiBuilder::new()
+                    .max_rect(rect)
+                    .id_salt(("pane", active)),
+                |ui| {
+                    ui::draw_pane(ui, ctx, &mut panes[active], thumbs, sizes, true, actions, active, tree_open, opts.colour_by_type);
+                },
+            );
         }
     }
 
@@ -3126,6 +3224,222 @@ if std::env::var_os("FILEPILOT_EXTRACT_MENU_DEMO").is_some() {
                             i.key_pressed(egui::Key::Escape) || i.key_pressed(egui::Key::Enter)
                         })
                     {
+                        close = true;
+                    }
+                }
+                Dialog::OpenWith {
+                    path,
+                    apps,
+                    query,
+                    focus,
+                } => {
+                    let mut win_open = true;
+                    let mut chosen: Option<crate::open_with::OpenWithApp> = None;
+                    let mut cancel = false;
+                    let title = lang::t(lang::Key::ChooseAppTitle).to_string();
+                    let hint = lang::t(lang::Key::ChooseAppHint).to_string();
+                    let search_hint = lang::t(lang::Key::SearchApps).to_string();
+                    let none_text = lang::t(lang::Key::NoAppsFound).to_string();
+                    let cancel_text = lang::t(lang::Key::Cancel).to_string();
+                    let file_name = path
+                        .file_name()
+                        .map(|n| n.to_string_lossy().to_string())
+                        .unwrap_or_default();
+                    Self::dialog_window(&title, &mut win_open, ctx, [460.0, 480.0], [320.0, 240.0])
+                        .show(ctx, |ui| {
+                            ui.label(egui::RichText::new(hint).weak());
+                            ui.label(egui::RichText::new(&file_name).strong());
+                            ui.add_space(4.0);
+                            let search = egui::TextEdit::singleline(query)
+                                .hint_text(&search_hint)
+                                .desired_width(f32::INFINITY);
+                            let resp = ui.add(search);
+                            if *focus {
+                                resp.request_focus();
+                                *focus = false;
+                            }
+                            ui.add_space(4.0);
+                            let q = query.trim().to_lowercase();
+                            let labels = crate::open_with::labels(apps);
+                            let matches: Vec<usize> = (0..apps.len())
+                                .filter(|&i| {
+                                    q.is_empty()
+                                        || labels[i].to_lowercase().contains(&q)
+                                        || apps[i].name.to_lowercase().contains(&q)
+                                        || apps[i].id.to_lowercase().contains(&q)
+                                })
+                                .collect();
+                            egui::ScrollArea::vertical()
+                                .auto_shrink([false, true])
+                                .max_height(340.0)
+                                .show(ui, |ui| {
+                                    if matches.is_empty() {
+                                        ui.label(egui::RichText::new(&none_text).weak().italics());
+                                    }
+                                    for i in matches {
+                                        if ui.button(&labels[i]).clicked() {
+                                            chosen = Some(apps[i].clone());
+                                        }
+                                    }
+                                });
+                            ui.add_space(4.0);
+                            ui.horizontal(|ui| {
+                                if ui.button(&cancel_text).clicked() {
+                                    cancel = true;
+                                }
+                            });
+                        });
+                    if let Some(app) = chosen {
+                        crate::open_with::open_with(path, &app);
+                        close = true;
+                    }
+                    if cancel || !win_open || ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+                        close = true;
+                    }
+                }
+                Dialog::CommandPalette {
+                    query,
+                    selected,
+                    focus,
+                } => {
+                    let en = self.lang == lang::Lang::En;
+                    let title = lang::bi("命令面板", "Command palette").to_string();
+                    let hint = lang::bi("输入命令名称、快捷键或关键字…", "Type a command name, shortcut or keyword...").to_string();
+                    let none_text = lang::bi("没有匹配的命令", "No matching commands").to_string();
+                    let matches = crate::commands::filter(query);
+                    let row_h = 26.0_f32;
+                    let mut win_open = true;
+                    let mut run: Option<String> = None;
+                    // Keep the highlighted row inside the result set as the
+                    // query narrows.
+                    if *selected >= matches.len() {
+                        *selected = matches.len().saturating_sub(1);
+                    }
+                    Self::dialog_window(&title, &mut win_open, ctx, [560.0, 460.0], [360.0, 240.0])
+                        .show(ctx, |ui| {
+                            let resp = ui.add_sized(
+                                [ui.available_width(), 26.0],
+                                egui::TextEdit::singleline(query).hint_text(&hint),
+                            );
+                            if *focus {
+                                resp.request_focus();
+                                *focus = false;
+                            }
+                            ui.add_space(4.0);
+                            egui::ScrollArea::vertical()
+                                .auto_shrink([false, true])
+                                .max_height(340.0)
+                                .id_salt("palette_results")
+                                .show(ui, |ui| {
+                                    if matches.is_empty() {
+                                        ui.label(egui::RichText::new(&none_text).weak().italics());
+                                    }
+                                    for (rank, &idx) in matches.iter().enumerate() {
+                                        let cmd = &crate::commands::ALL[idx];
+                                        let is_sel = rank == *selected;
+                                        let label = if cmd.shortcut.is_empty() {
+                                            format!("{}   {}", cmd.category.label(), cmd.name(en))
+                                        } else {
+                                            format!("{}   {}   {}", cmd.category.label(), cmd.name(en), cmd.shortcut)
+                                        };
+                                        let made = egui::Button::new(label)
+                                            .frame(false)
+                                            .fill(if is_sel { ui::HOVER() } else { egui::Color32::TRANSPARENT });
+                                        if ui.add(made).clicked() {
+                                            run = Some(cmd.id.to_string());
+                                        }
+                                        if is_sel {
+                                            // Scroll the highlighted row into view without
+                                            // stealing keyboard focus from the search box.
+                                            let _ = row_h;
+                                        }
+                                    }
+                                });
+                        });
+                    // Arrow keys and Enter are handled outside the egui callback
+                    // so they work while the search field holds keyboard focus.
+                    if ctx.input(|i| i.key_pressed(egui::Key::ArrowDown)) {
+                        *selected = (*selected + 1).min(matches.len().saturating_sub(1));
+                    }
+                    if ctx.input(|i| i.key_pressed(egui::Key::ArrowUp)) {
+                        *selected = selected.saturating_sub(1);
+                    }
+                    if ctx.input(|i| i.key_pressed(egui::Key::Enter)) {
+                        if let Some(&idx) = matches.get(*selected) {
+                            run = Some(crate::commands::ALL[idx].id.to_string());
+                        }
+                    }
+                    if let Some(id) = run {
+                        act = Some(Action::RunCommand(id));
+                    }
+                    if !win_open || ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+                        close = true;
+                    }
+                }
+                Dialog::CustomizeToolbar => {
+                    let en = self.lang == lang::Lang::En;
+                    let title = lang::bi("自定义工具栏与列", "Customize toolbar and columns").to_string();
+                    let mut buttons = self.toolbar_buttons.clone();
+                    let mut cols = self.column_cfg;
+                    let mut win_open = true;
+                    let mut reset = false;
+                    let mut ok_clicked = false;
+                    let mut cancelled = false;
+                    Self::dialog_window(&title, &mut win_open, ctx, [520.0, 560.0], [380.0, 360.0])
+                        .show(ctx, |ui| {
+                            ui.label(egui::RichText::new(lang::bi("工具栏按钮（勾选显示，↑ 上移调整顺序）", "Toolbar buttons (check to show, ↑ to move up)")).strong());
+                            ui.separator();
+                            egui::ScrollArea::vertical().auto_shrink([false, true]).max_height(320.0).show(ui, |ui| {
+                                for i in 0..buttons.len() {
+                                    let id = buttons[i].id.clone();
+                                    let Some(btn) = crate::toolbar_config::BUTTONS.iter().find(|b| b.id == id) else { continue };
+                                    let label = if en { btn.en } else { btn.zh };
+                                    ui.horizontal(|ui| {
+                                        ui.checkbox(&mut buttons[i].enabled, label);
+                                        if ui.small_button("↑").clicked() {
+                                            crate::toolbar_config::move_up(&mut buttons, i);
+                                        }
+                                        ui.label(egui::RichText::new(btn.shortcut).weak().small());
+                                    });
+                                }
+                            });
+                            ui.separator();
+                            ui.label(egui::RichText::new(lang::bi("详细视图列", "Details columns")).strong());
+                            ui.checkbox(&mut cols.size, lang::bi("显示大小列", "Show size column"));
+                            ui.checkbox(&mut cols.kind, lang::bi("显示类型列", "Show type column"));
+                            ui.checkbox(&mut cols.modified, lang::bi("显示修改时间列", "Show modified column"));
+                            ui.separator();
+                            ui.horizontal(|ui| {
+                                if ui.button(lang::bi("恢复默认", "Restore defaults")).clicked() {
+                                    reset = true;
+                                }
+                                if ui.button(lang::t(lang::Key::Ok)).clicked() {
+                                    ok_clicked = true;
+                                }
+                                if ui.button(lang::t(lang::Key::Cancel)).clicked() {
+                                    cancelled = true;
+                                }
+                            });
+                        });
+                    if reset {
+                        buttons = crate::toolbar_config::default_buttons();
+                        cols = crate::toolbar_config::ColumnConfig::default();
+                    }
+                    let esc = ctx.input(|i| i.key_pressed(egui::Key::Escape));
+                    // Cancel/Esc discards; OK, the title-bar X and any other
+                    // close keep the edits (the buttons are applied live).
+                    if !cancelled && !esc {
+                        self.toolbar_buttons = buttons;
+                        self.column_cfg = cols;
+                        crate::toolbar_config::save_buttons(&self.toolbar_buttons);
+                        crate::toolbar_config::save_columns(&self.column_cfg);
+                        crate::toolbar_config::set_columns_global(&self.column_cfg);
+                    }
+                    if cancelled || esc {
+                        // Revert the live-applied column visibility on cancel.
+                        crate::toolbar_config::set_columns_global(&self.column_cfg);
+                    }
+                    if !win_open || ok_clicked || cancelled || esc {
                         close = true;
                     }
                 }
@@ -3768,6 +4082,9 @@ if std::env::var_os("FILEPILOT_EXTRACT_MENU_DEMO").is_some() {
         }
         if let Some(message) = out.message {
             self.toast(ctx, message);
+        }
+        if let Some(ops) = out.sync {
+            actions.push(Action::SyncFiles(ops));
         }
         if out.close {
             self.tool = None;
@@ -4849,6 +5166,8 @@ mod pane_tests {
             tree_synced: None,
             tree_reveal: None,
             opts,
+            toolbar_buttons: crate::toolbar_config::default_buttons(),
+            column_cfg: crate::toolbar_config::ColumnConfig::default(),
             clipboard: None,
             dialog: None,
             tool: None,

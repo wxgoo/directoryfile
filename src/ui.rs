@@ -137,6 +137,10 @@ pub enum Action {
     NavigateQuick(usize, PathBuf),
     Open(usize, PathBuf),
     OpenNewTab(usize, PathBuf),
+    /// Open a file with a specific program picked from the "Open with" menu.
+    OpenWithFile(PathBuf, crate::open_with::OpenWithApp),
+    /// Show the system's "choose an app" dialog for a file.
+    OpenWithDialog(PathBuf),
     Up(usize),
     Back(usize),
     Forward(usize),
@@ -226,6 +230,16 @@ pub enum Action {
     /// directory (the other pane, a tree node, or the active pane for files
     /// dropped in from Windows).
     DropFiles(Vec<PathBuf>, PathBuf, bool),
+    /// Ctrl+P: open the searchable command palette.
+    CommandPalette,
+    /// Ctrl+Shift+D: compare and sync the two panes.
+    CompareFolders,
+    /// Open the toolbar / column customization dialog.
+    CustomizeToolbar,
+    /// Execute a folder-sync plan produced by the compare window.
+    SyncFiles(Vec<crate::compare::SyncOp>),
+    /// A command id chosen in the palette; `apply` maps it back to an Action.
+    RunCommand(String),
 }
 
 pub struct Thumb {
@@ -982,6 +996,140 @@ fn status_bar(ui: &mut egui::Ui, tab: &Tab, w: f32, active: bool) {
 
 // --------------------------------------------------------------- mouse menu
 
+/// Archives get their own unpack commands instead. Windows' "open with"
+/// entries for them are unreliable (CompressedFolder delegates through the
+/// shell, HaoZip can re-compress the archive into `D:.zip`), so do not offer
+/// the submenu for any recognised archive type.
+#[allow(dead_code)] // fallback menu when the native shell menu is unavailable
+fn open_with_applicable(path: &Path, is_dir: bool) -> bool {
+    !is_dir && crate::ops::archive_kind(path).is_none()
+}
+
+/// A single archive should not be zipped into another archive. Keep the
+/// command for multi-selections, which may mix archives with ordinary files.
+#[allow(dead_code)] // fallback menu when the native shell menu is unavailable
+fn compress_applicable(path: &Path, multi: bool) -> bool {
+    multi || crate::ops::archive_kind(path).is_none()
+}
+
+/// Paths handed to the shell menu: the whole selection when the clicked row
+/// is part of it, otherwise just that row (Explorer selects it first).
+fn shell_menu_paths(tab: &Tab, clicked: &Path) -> Vec<PathBuf> {
+    // A moved/deleted file can linger in the selection until the pane reloads.
+    // Handing a dead path to IContextMenu makes the whole native menu fail,
+    // so only pass paths that still exist and always include the clicked row.
+    if tab.selected.contains(clicked) && tab.selected.len() > 1 {
+        let mut paths: Vec<PathBuf> = tab
+            .selected
+            .iter()
+            .filter(|p| p.exists())
+            .cloned()
+            .collect();
+        if !paths.iter().any(|p| p == clicked) {
+            paths.push(clicked.to_path_buf());
+        }
+        paths
+    } else {
+        vec![clicked.to_path_buf()]
+    }
+}
+
+const NATIVE_OPEN_NEW_TAB: u32 = crate::shell_menu::CUSTOM_FIRST + 1;
+const NATIVE_COPY_OTHER: u32 = crate::shell_menu::CUSTOM_FIRST + 2;
+const NATIVE_MOVE_OTHER: u32 = crate::shell_menu::CUSTOM_FIRST + 3;
+const NATIVE_EXTRACT_HERE: u32 = crate::shell_menu::CUSTOM_FIRST + 4;
+const NATIVE_EXTRACT_FOLDER: u32 = crate::shell_menu::CUSTOM_FIRST + 5;
+const NATIVE_EXTRACT_EXTERNAL: u32 = crate::shell_menu::CUSTOM_FIRST + 6;
+const NATIVE_COMPRESS: u32 = crate::shell_menu::CUSTOM_FIRST + 7;
+// The shell menu hides Explorer's "Open with" on many file types (Windows 11
+// folds it behind "Show more options"), so append our own app list. Ids are
+// reserved in separate ranges to keep them stable across folders.
+const NATIVE_OPEN_WITH_FIRST: u32 = crate::shell_menu::CUSTOM_FIRST + 100;
+const NATIVE_OPEN_WITH_OTHER: u32 = crate::shell_menu::CUSTOM_FIRST + 200;
+
+/// Commands we add below the native shell verbs. These are the dual-pane and
+/// archive features Explorer cannot offer, kept without hiding its own menu.
+fn native_menu_extras(path: &Path, is_dir: bool, multi: bool) -> Vec<crate::shell_menu::MenuExtra> {
+    use crate::shell_menu::MenuExtra;
+    let mut extra = vec![MenuExtra::item(
+        NATIVE_OPEN_NEW_TAB,
+        lang::bi("在新标签打开", "Open in new tab"),
+    )];
+    // Windows 11 hides "Open with" for a lot of associations. Put the same
+    // program list we had in the fallback menu back at the top of the native
+    // menu; archives keep using their own extract commands instead.
+    if !multi && open_with_applicable(path, is_dir) {
+        let apps = crate::open_with::apps_for(path);
+        let labels = crate::open_with::labels(&apps);
+        let mut children: Vec<(u32, String)> = labels
+            .into_iter()
+            .take((NATIVE_OPEN_WITH_OTHER - NATIVE_OPEN_WITH_FIRST) as usize)
+            .enumerate()
+            .map(|(i, label)| (NATIVE_OPEN_WITH_FIRST + i as u32, label))
+            .collect();
+        children.push((
+            NATIVE_OPEN_WITH_OTHER,
+            lang::t(lang::Key::ChooseAnotherApp).to_string(),
+        ));
+        extra.push(MenuExtra::submenu(
+            lang::t(lang::Key::OpenWith),
+            children,
+        ));
+    }
+    if !multi {
+        extra.push(MenuExtra::item(
+            NATIVE_COPY_OTHER,
+            lang::bi("复制到另一窗格 (F5)", "Copy to other pane (F5)"),
+        ));
+        extra.push(MenuExtra::item(
+            NATIVE_MOVE_OTHER,
+            lang::bi("移动到另一窗格 (F6)", "Move to other pane (F6)"),
+        ));
+    }
+    if crate::ops::archive_kind(path).is_some() {
+        extra.push(MenuExtra::item(NATIVE_EXTRACT_HERE, lang::bi("解压到此处", "Extract here")));
+        extra.push(MenuExtra::item(
+            NATIVE_EXTRACT_FOLDER,
+            lang::bi("解压到同名文件夹", "Extract to folder"),
+        ));
+        extra.push(MenuExtra::item(
+            NATIVE_EXTRACT_EXTERNAL,
+            lang::bi("使用外部解压程序", "Extract with external program"),
+        ));
+    } else if !is_dir && compress_applicable(path, multi) {
+        extra.push(MenuExtra::item(NATIVE_COMPRESS, lang::bi("压缩为 ZIP…", "Compress to ZIP...")));
+    }
+    extra
+}
+
+fn native_menu_action(command: u32, pane: usize, clicked: &Path) -> Option<Action> {
+    if command == NATIVE_OPEN_WITH_OTHER {
+        return Some(Action::OpenWithDialog(clicked.to_path_buf()));
+    }
+    if (NATIVE_OPEN_WITH_FIRST..NATIVE_OPEN_WITH_OTHER).contains(&command) {
+        let apps = crate::open_with::apps_for(clicked);
+        let i = (command - NATIVE_OPEN_WITH_FIRST) as usize;
+        return apps
+            .get(i)
+            .map(|app| Action::OpenWithFile(clicked.to_path_buf(), app.clone()));
+    }
+    Some(match command {
+        NATIVE_OPEN_NEW_TAB => Action::OpenNewTab(pane, clicked.to_path_buf()),
+        NATIVE_COPY_OTHER => Action::CopyToOther(false),
+        NATIVE_MOVE_OTHER => Action::CopyToOther(true),
+        NATIVE_EXTRACT_HERE => {
+            Action::ExtractArchives(Vec::new(), crate::ops::ExtractMode::Here)
+        }
+        NATIVE_EXTRACT_FOLDER => {
+            Action::ExtractArchives(Vec::new(), crate::ops::ExtractMode::Folder)
+        }
+        NATIVE_EXTRACT_EXTERNAL => Action::ExtractArchivesExternal(Vec::new()),
+        NATIVE_COMPRESS => Action::Compress(Vec::new()),
+        _ => return None,
+    })
+}
+
+#[allow(dead_code)] // kept as a fallback for non-Windows builds
 fn row_menu(
     ui: &mut egui::Ui,
     actions: &mut Vec<Action>,
@@ -1005,6 +1153,27 @@ fn row_menu(
     if is_dir && ui.button(lang::t(lang::Key::OpenInNewTab)).clicked() {
         actions.push(Action::OpenNewTab(index, path.to_path_buf()));
         menu_close(ui);
+    }
+    // "Open with": the registered programs for this file type, with the
+    // system's own app picker at the end. Only files have an association.
+    if open_with_applicable(path, is_dir) {
+        let apps = crate::open_with::apps_for(path);
+        let labels = crate::open_with::labels(&apps);
+        ui.menu_button(format!("{}  >", lang::t(lang::Key::OpenWith)), |ui| {
+            for (app, label) in apps.iter().zip(labels.iter()) {
+                if ui.button(label).clicked() {
+                    actions.push(Action::OpenWithFile(path.to_path_buf(), app.clone()));
+                    menu_close(ui);
+                }
+            }
+            if !apps.is_empty() {
+                ui.separator();
+            }
+            if ui.button(lang::t(lang::Key::ChooseAnotherApp)).clicked() {
+                actions.push(Action::OpenWithDialog(path.to_path_buf()));
+                menu_close(ui);
+            }
+        });
     }
     // Archives get their own block of unpack commands, the way a classic
     // file manager does: unpack here, unpack into a folder of its own, or
@@ -1141,10 +1310,11 @@ fn row_menu(
     }
     ui.separator();
     // Packing is the other half of unpacking: a zip of the selection,
-    // named after it.
-    if ui
-        .button(lang::bi("压缩为 ZIP…", "Compress to ZIP..."))
-        .clicked()
+    // named after it. An archive itself is not zipped again.
+    if compress_applicable(path, multi)
+        && ui
+            .button(lang::bi("压缩为 ZIP…", "Compress to ZIP..."))
+            .clicked()
     {
         actions.push(Action::Compress(Vec::new()));
         menu_close(ui);
@@ -1171,10 +1341,23 @@ fn row_menu(
 /// The widths and the x of each column boundary, from the stored widths.
 fn header_cols(width: f32, cols: &crate::columns::ColWidths) -> (f32, f32, f32, f32, f32, f32) {
     let l = cols.layout(width);
-    let (name_w, size_w, kind_w) = (l[0], l[1], l[2]);
+    let cfg = crate::toolbar_config::columns_global();
+    let mut name_w = l[0];
+    let mut size_w = if cfg.size { l[1] } else { 0.0 };
+    let mut kind_w = if cfg.kind { l[2] } else { 0.0 };
+    let mut last_w = if cfg.modified { l[3] } else { 0.0 };
+    // A hidden "modified" column gives its width back to the name column so
+    // no dead space is left at the right edge.
+    if !cfg.modified {
+        name_w += last_w;
+        last_w = 0.0;
+    }
     let x_size = name_w;
     let x_type = x_size + size_w;
     let x_mod = x_type + kind_w;
+    // Return modified width in the 6th slot's companion: callers use
+    // `width - x_mod` for the last column, so only the x positions matter.
+    let _ = last_w;
     (name_w, x_size, x_type, x_mod, size_w, kind_w)
 }
 
@@ -1463,12 +1646,17 @@ fn details_body(
     );
     // Each heading stops 4 px short of the divider beside it, so dragging a
     // divider never doubles as a click on the heading.
-    let cols = [
-        (SortKey::Name, 0.0, x_size - 4.0, false),
-        (SortKey::Size, x_size + 4.0, x_size + size_w - 4.0, true),
-        (SortKey::Type, x_type + 4.0, x_mod - 4.0, false),
-        (SortKey::Modified, x_mod + 4.0, width, false),
-    ];
+    let cfg = crate::toolbar_config::columns_global();
+    let mut cols = vec![(SortKey::Name, 0.0, x_size - 4.0, false)];
+    if cfg.size {
+        cols.push((SortKey::Size, x_size + 4.0, x_size + size_w - 4.0, true));
+    }
+    if cfg.kind {
+        cols.push((SortKey::Type, x_type + 4.0, if cfg.modified { x_mod - 4.0 } else { width }, false));
+    }
+    if cfg.modified {
+        cols.push((SortKey::Modified, x_mod + 4.0, width, false));
+    }
     for (key, x0, x1, right) in cols {
         let r = Rect::from_min_max(
             egui::pos2(hrect.left() + x0, hrect.top()),
@@ -1544,7 +1732,15 @@ fn details_body(
     // heading row: light cells with a faint rule between them, which is what
     // FilePilot already drew - but the rule there can be dragged, and a
     // double-click puts one column back to its starting width.
-    for (i, x) in [x_size, x_type, x_mod].iter().enumerate() {
+    let divider_positions = [
+        (0usize, x_size, cfg.size),
+        (1usize, x_type, cfg.kind),
+        (2usize, x_mod, cfg.modified),
+    ];
+    for (i, x, visible) in divider_positions {
+        if !visible {
+            continue;
+        }
         let grip = Rect::from_min_max(
             egui::pos2(hrect.left() + x - 3.0, hrect.top()),
             egui::pos2(hrect.left() + x + 3.0, hrect.bottom()),
@@ -1779,35 +1975,42 @@ fn details_body(
                     );
                 }
                 if !compact {
-                    let size_text = if is_dir {
-                        match sizes.get(&path) {
-                            Some(b) => model::format_size_column(*b, tab.size_fmt),
-                            None => String::new(),
-                        }
-                    } else {
-                        model::format_size_column(size, tab.size_fmt)
-                    };
-                    painter.text(
-                        egui::pos2(rect.left() + x_size + size_w - 8.0, rect.center().y),
-                        Align2::RIGHT_CENTER,
-                        size_text,
-                        font_small.clone(),
-                        dim,
-                    );
-                    painter.text(
-                        egui::pos2(rect.left() + x_type + 8.0, rect.center().y),
-                        Align2::LEFT_CENTER,
-                        type_desc,
-                        font_small.clone(),
-                        dim,
-                    );
-                    painter.text(
-                        egui::pos2(rect.right() - 8.0, rect.center().y),
-                        Align2::RIGHT_CENTER,
-                        format_time(modified),
-                        font_small.clone(),
-                        dim,
-                    );
+                    let cfg = crate::toolbar_config::columns_global();
+                    if cfg.size {
+                        let size_text = if is_dir {
+                            match sizes.get(&path) {
+                                Some(b) => model::format_size_column(*b, tab.size_fmt),
+                                None => String::new(),
+                            }
+                        } else {
+                            model::format_size_column(size, tab.size_fmt)
+                        };
+                        painter.text(
+                            egui::pos2(rect.left() + x_size + size_w - 8.0, rect.center().y),
+                            Align2::RIGHT_CENTER,
+                            size_text,
+                            font_small.clone(),
+                            dim,
+                        );
+                    }
+                    if cfg.kind {
+                        painter.text(
+                            egui::pos2(rect.left() + x_type + 8.0, rect.center().y),
+                            Align2::LEFT_CENTER,
+                            type_desc,
+                            font_small.clone(),
+                            dim,
+                        );
+                    }
+                    if cfg.modified {
+                        painter.text(
+                            egui::pos2(rect.right() - 8.0, rect.center().y),
+                            Align2::RIGHT_CENTER,
+                            format_time(modified),
+                            font_small.clone(),
+                            dim,
+                        );
+                    }
                 }
                 if scroll_target == Some(vi) {
                     ui.scroll_to_rect(rect, Some(egui::Align::Center));
@@ -1864,9 +2067,31 @@ fn details_body(
                 if resp.double_clicked() && !cresp_clicked && !dragging {
                     actions.push(Action::Open(index, path.clone()));
                 }
-                resp.context_menu(|ui| {
+                // When the native menu cannot be built (COM hiccup, stale
+                // selection, a shell handler that refuses the paths), fall
+                // back to our own row menu instead of swallowing the click.
+                let native_menu_done = std::cell::Cell::new(false);
+                if resp.secondary_clicked() {
                     if !selected {
-                        actions.push(Action::Focus(index));
+                        tab.selected.clear();
+                        tab.selected.insert(path.clone());
+                        tab.cursor = vi;
+                    }
+                    let extras = native_menu_extras(&path, is_dir, multi);
+                    match crate::shell_menu::show(&shell_menu_paths(tab, &path), &extras) {
+                        Some(cmd) => {
+                            native_menu_done.set(true);
+                            if let Some(action) = native_menu_action(cmd, index, &path) {
+                                actions.push(action);
+                            }
+                        }
+                        None => actions.push(Action::Focus(index)),
+                    }
+                }
+                resp.context_menu(|ui| {
+                    if native_menu_done.replace(false) {
+                        ui.close_menu();
+                        return;
                     }
                     row_menu(ui, actions, index, &path, is_dir, multi, tab.sort);
                 });
@@ -2424,7 +2649,29 @@ fn grid_body(
                     if resp.double_clicked() && !dragging {
                         actions.push(Action::Open(index, path.clone()));
                     }
+                    let native_menu_done = std::cell::Cell::new(false);
+                    if resp.secondary_clicked() {
+                        if !selected {
+                            tab.selected.clear();
+                            tab.selected.insert(path.clone());
+                            tab.cursor = vi;
+                        }
+                        let extras = native_menu_extras(&path, is_dir, multi);
+                        match crate::shell_menu::show(&shell_menu_paths(tab, &path), &extras) {
+                            Some(cmd) => {
+                                native_menu_done.set(true);
+                                if let Some(action) = native_menu_action(cmd, index, &path) {
+                                    actions.push(action);
+                                }
+                            }
+                            None => actions.push(Action::Focus(index)),
+                        }
+                    }
                     resp.context_menu(|ui| {
+                        if native_menu_done.replace(false) {
+                            ui.close_menu();
+                            return;
+                        }
                         row_menu(ui, actions, index, &path, is_dir, multi, tab.sort);
                     });
                 }
@@ -3626,6 +3873,83 @@ mod tests {
             actions.iter().any(|a| matches!(a, Action::Navigate(0, p) if tree_same(p, &clicked))),
             "single click must also open the drive in the pane: {actions:?}"
         );
+    }
+
+    #[test]
+    fn open_with_is_hidden_for_every_recognised_archive() {
+        for name in [
+            "a.zip", "a.jar", "a.rar", "a.7z", "a.tar", "a.tgz", "a.tar.gz",
+            "a.gz", "a.bz2", "a.xz", "a.iso",
+        ] {
+            assert!(
+                !super::open_with_applicable(Path::new(name), false),
+                "Open with must be hidden for {name}"
+            );
+        }
+        assert!(super::open_with_applicable(Path::new("notes.txt"), false));
+        assert!(!super::open_with_applicable(Path::new("folder"), true));
+    }
+
+    #[test]
+    fn compress_to_zip_is_hidden_for_a_single_archive() {
+        for name in ["a.zip", "a.7z", "a.rar", "a.tar.gz", "a.iso"] {
+            assert!(
+                !super::compress_applicable(Path::new(name), false),
+                "do not re-compress {name}"
+            );
+        }
+        assert!(super::compress_applicable(Path::new("notes.txt"), false));
+        assert!(super::compress_applicable(Path::new("folder"), false));
+        // A multi-selection may still contain ordinary files to pack.
+        assert!(super::compress_applicable(Path::new("a.zip"), true));
+    }
+
+    #[test]
+    fn shell_menu_uses_the_whole_selection_only_for_a_selected_row() {
+        let dir = std::env::temp_dir().join(format!("df-menu-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        let a = dir.join("a.txt");
+        let b = dir.join("b.txt");
+        let c = dir.join("c.txt");
+        for p in [&a, &b] {
+            let _ = std::fs::write(p, b"");
+        }
+        let mut tab = crate::panel::Tab::new(dir.clone());
+        tab.selected.insert(a.clone());
+        tab.selected.insert(b.clone());
+        assert_eq!(super::shell_menu_paths(&tab, &a).len(), 2);
+        assert_eq!(super::shell_menu_paths(&tab, &c), vec![c]);
+        // A path that vanished after the move must not kill the whole menu.
+        let _ = std::fs::remove_file(&b);
+        assert_eq!(super::shell_menu_paths(&tab, &a), vec![a.clone()]);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn native_menu_adds_our_dual_pane_and_archive_commands() {
+        fn ids(extras: &[crate::shell_menu::MenuExtra]) -> Vec<u32> {
+            let mut out: Vec<u32> = extras.iter().map(|e| e.id).collect();
+            for e in extras {
+                out.extend(e.children.iter().map(|(id, _)| *id));
+            }
+            out
+        }
+        let txt = super::native_menu_extras(Path::new("a.txt"), false, false);
+        assert!(ids(&txt).contains(&super::NATIVE_COPY_OTHER));
+        assert!(ids(&txt).contains(&super::NATIVE_COMPRESS));
+        assert!(ids(&txt).contains(&super::NATIVE_OPEN_WITH_OTHER));
+        let zip = super::native_menu_extras(Path::new("a.zip"), false, false);
+        assert!(ids(&zip).contains(&super::NATIVE_EXTRACT_HERE));
+        assert!(!ids(&zip).contains(&super::NATIVE_COMPRESS));
+        assert!(!ids(&zip).contains(&super::NATIVE_OPEN_WITH_OTHER));
+        assert!(matches!(
+            super::native_menu_action(super::NATIVE_OPEN_NEW_TAB, 1, Path::new("a.txt")),
+            Some(Action::OpenNewTab(1, p)) if p == Path::new("a.txt")
+        ));
+        assert!(matches!(
+            super::native_menu_action(super::NATIVE_OPEN_WITH_OTHER, 0, Path::new("a.txt")),
+            Some(Action::OpenWithDialog(p)) if p == Path::new("a.txt")
+        ));
     }
 }
 

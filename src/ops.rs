@@ -365,6 +365,74 @@ pub fn start_delete(items: Vec<PathBuf>, permanent: bool) -> Job {
     })
 }
 
+/// Execute a folder-sync plan from the compare window. Copies overwrite the
+/// destination (that is what "sync" means); deletes go to the Recycle Bin so
+/// they can be undone. All operations run in one cancellable job.
+pub fn start_sync(ops: Vec<crate::compare::SyncOp>) -> Job {
+    use crate::compare::SyncOp;
+    let label = crate::lang::bi(
+        &format!("正在同步 {} 个项目", ops.len()),
+        &format!("Syncing {} items", ops.len()),
+    )
+    .to_string();
+    spawn(label, move |tx, cancel| {
+        let total = ops.len();
+        let mut ok = 0usize;
+        let mut failed = Vec::new();
+        let bytes = AtomicU64::new(0);
+        let mut to_delete: Vec<PathBuf> = Vec::new();
+        for (n, op) in ops.iter().enumerate() {
+            if cancel.load(Ordering::Relaxed) {
+                break;
+            }
+            let current = match op {
+                SyncOp::Copy { from, to } => from
+                    .file_name()
+                    .map(|s| s.to_string_lossy().to_string())
+                    .unwrap_or_default(),
+                SyncOp::Delete(p) => p
+                    .file_name()
+                    .map(|s| s.to_string_lossy().to_string())
+                    .unwrap_or_default(),
+            };
+            let _ = tx.send(JobEvent::Progress {
+                done: n,
+                total,
+                current,
+            });
+            match op {
+                SyncOp::Copy { from, to } => {
+                    if let Some(parent) = to.parent() {
+                        let _ = fs::create_dir_all(parent);
+                    }
+                    match copy_tree(from, to, cancel, &bytes) {
+                        Ok(_) => ok += 1,
+                        Err(e) => failed.push(format!("{}: {e}", to.display())),
+                    }
+                }
+                SyncOp::Delete(p) => to_delete.push(p.clone()),
+            }
+        }
+        if !to_delete.is_empty() {
+            let refused = crate::trash::send_to_recycle_bin(&to_delete);
+            ok += to_delete.len() - refused.len();
+            for p in refused {
+                let r = if p.is_dir() { fs::remove_dir_all(&p) } else { fs::remove_file(&p) };
+                if r.is_ok() {
+                    ok += 1;
+                } else {
+                    failed.push(format!("{}: could not delete", p.display()));
+                }
+            }
+        }
+        let _ = tx.send(JobEvent::Done {
+            ok,
+            failed,
+            cancelled: cancel.load(Ordering::Relaxed),
+        });
+    })
+}
+
 /// Pack items into a zip file.
 ///
 /// `dest` is the archive to write. A folder keeps its own name inside the

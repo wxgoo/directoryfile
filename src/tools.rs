@@ -343,6 +343,12 @@ pub struct RenameDialog {
     add_kind: Option<RuleKind>,
     /// (current path, original path), newest batch first in insertion order.
     undo: Vec<(PathBuf, PathBuf)>,
+    /// Saved rule-chain presets (Directory Opus style) and the UI state for
+    /// saving/loading them.
+    presets: Vec<crate::rename_presets::NamedPreset>,
+    preset_name: String,
+    preset_choice: usize,
+    preset_msg: String,
 }
 
 impl RenameDialog {
@@ -366,7 +372,41 @@ impl RenameDialog {
             message: String::new(),
             add_kind: None,
             undo: Vec::new(),
+            presets: crate::rename_presets::load(),
+            preset_name: String::new(),
+            preset_choice: 0,
+            preset_msg: String::new(),
         }
+    }
+
+    /// Current rule chain + options as a serialisable preset.
+    fn current_preset_data(&self) -> crate::rename_presets::PresetData {
+        crate::rename_presets::PresetData {
+            rules: self.rules.clone(),
+            allow_extension_change: self.options.allow_extension_change,
+            include_directories: self.options.include_directories,
+            skip_invalid: self.options.skip_invalid,
+            include_folder_contents: self.include_folder_contents,
+        }
+    }
+
+    /// Replace the rule chain/options with a loaded preset.
+    fn apply_preset_data(&mut self, data: crate::rename_presets::PresetData) {
+        self.rules = if data.rules.is_empty() {
+            vec![RuleItem { enabled: true, rule: default_rule(RuleKind::Replace) }]
+        } else {
+            data.rules
+        };
+        self.options.allow_extension_change = data.allow_extension_change;
+        self.options.include_directories = data.include_directories;
+        self.options.skip_invalid = data.skip_invalid;
+        let contents_changed = self.include_folder_contents != data.include_folder_contents;
+        self.include_folder_contents = data.include_folder_contents;
+        self.active = 0;
+        if contents_changed {
+            self.rebuild_paths();
+        }
+        self.dirty = true;
     }
 
     fn rebuild_paths(&mut self) {
@@ -401,10 +441,10 @@ impl RenameDialog {
                 egui::pos2(full.left(), full.bottom() - 36.0),
                 full.right_bottom(),
             );
-            let header_rect = egui::Rect::from_min_size(full.min, Vec2::new(full.width(), 78.0));
-            let rule_h = (full.height() * 0.31).clamp(104.0, 224.0);
+            let header_rect = egui::Rect::from_min_size(full.min, Vec2::new(full.width(), 110.0));
+            let rule_h = (full.height() * 0.29).clamp(104.0, 224.0);
             let rule_rect = egui::Rect::from_min_size(
-                egui::pos2(full.left(), full.top() + 82.0),
+                egui::pos2(full.left(), full.top() + 114.0),
                 Vec2::new(full.width(), rule_h),
             );
             let summary_rect = egui::Rect::from_min_size(
@@ -486,6 +526,72 @@ impl RenameDialog {
                         self.rebuild_paths();
                     }
                 });
+
+                // ---- saved rule-chain presets ----
+                enum PresetAction { Load(usize), Save, Delete(usize) }
+                let mut preset_action: Option<PresetAction> = None;
+                ui.horizontal(|ui| {
+                    ui.label(egui::RichText::new(bi("方案：", "Preset:")).strong());
+                    if self.presets.is_empty() {
+                        ui.label(egui::RichText::new(bi("（还没有保存的方案）", "(no saved presets)")).weak().small());
+                    } else {
+                        let names: Vec<String> = self.presets.iter().map(|p| p.name.clone()).collect();
+                        let current = self.preset_choice.min(names.len() - 1);
+                        let mut chosen = current;
+                        egui::ComboBox::from_id_salt("rename_preset")
+                            .selected_text(&names[current])
+                            .show_index(ui, &mut chosen, names.len(), |i| names[i].clone());
+                        self.preset_choice = chosen;
+                        if ui.button(bi("加载", "Load")).clicked() {
+                            preset_action = Some(PresetAction::Load(chosen));
+                        }
+                        if ui.small_button("✕").on_hover_text(bi("删除此方案", "Delete this preset")).clicked() {
+                            preset_action = Some(PresetAction::Delete(chosen));
+                        }
+                    }
+                    let save_name = ui.text_edit_singleline(&mut self.preset_name);
+                    if save_name.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
+                        preset_action = Some(PresetAction::Save);
+                    }
+                    if ui.button(bi("保存方案", "Save preset")).clicked() {
+                        preset_action = Some(PresetAction::Save);
+                    }
+                    if !self.preset_msg.is_empty() {
+                        ui.label(egui::RichText::new(&self.preset_msg).weak().small());
+                    }
+                });
+                match preset_action {
+                    Some(PresetAction::Load(i)) => {
+                        if let Some(p) = self.presets.get(i) {
+                            self.apply_preset_data(p.data.clone());
+                            self.preset_msg = bi("已加载方案", "Preset loaded").to_string();
+                        }
+                    }
+                    Some(PresetAction::Save) => {
+                        let name = if self.preset_name.trim().is_empty() {
+                            bi("未命名方案", "Untitled preset").to_string()
+                        } else {
+                            self.preset_name.trim().to_string()
+                        };
+                        let data = self.current_preset_data();
+                        crate::rename_presets::upsert(
+                            &mut self.presets,
+                            crate::rename_presets::NamedPreset { name: name.clone(), data },
+                        );
+                        crate::rename_presets::save(&self.presets);
+                        self.preset_choice = self.presets.iter().position(|p| p.name == name).unwrap_or(0);
+                        self.preset_msg = bi("已保存", "Saved").to_string();
+                    }
+                    Some(PresetAction::Delete(i)) => {
+                        if i < self.presets.len() {
+                            self.presets.remove(i);
+                            crate::rename_presets::save(&self.presets);
+                            self.preset_choice = self.preset_choice.saturating_sub(1);
+                            self.preset_msg = bi("已删除", "Deleted").to_string();
+                        }
+                    }
+                    None => {}
+                }
             });
 
             ui.allocate_ui_at_rect(rule_rect, |ui| {
@@ -2071,6 +2177,223 @@ fn wildcard_match(name: &str, pattern: &str, case_sensitive: bool) -> bool {
 }
 
 // ===========================================================================
+// Folder compare & sync (Directory Opus style, two panes are the two sides)
+// ===========================================================================
+
+/// A compare-and-sync window. The two sides are seeded from the two panes.
+pub struct CompareDialog {
+    left: PathBuf,
+    right: PathBuf,
+    by: crate::compare::CompareBy,
+    recursive: bool,
+    rows: Vec<crate::compare::Row>,
+    checked: HashSet<usize>,
+    status: String,
+    focus_new: bool,
+}
+
+impl CompareDialog {
+    pub fn new(left: PathBuf, right: PathBuf) -> Self {
+        let mut d = Self {
+            left,
+            right,
+            by: crate::compare::CompareBy::SizeAndTime,
+            recursive: true,
+            rows: Vec::new(),
+            checked: HashSet::new(),
+            status: String::new(),
+            focus_new: true,
+        };
+        d.rescan();
+        d
+    }
+
+    fn rescan(&mut self) {
+        self.rows = crate::compare::compare(&self.left, &self.right, self.by, self.recursive);
+        // Pre-check everything that differs, so the common "sync all changes"
+        // is one click. Same rows start unchecked.
+        self.checked = self
+            .rows
+            .iter()
+            .enumerate()
+            .filter(|(_, r)| r.diff != crate::compare::Diff::Same)
+            .map(|(i, _)| i)
+            .collect();
+        let (same, diff, lo, ro) = self.counts();
+        self.status = bi(
+            &format!("{same} 相同 · {diff} 不同 · {lo} 仅左 · {ro} 仅右"),
+            &format!("{same} same · {diff} different · {lo} left only · {ro} right only"),
+        )
+        .to_string();
+    }
+
+    fn counts(&self) -> (usize, usize, usize, usize) {
+        use crate::compare::Diff::*;
+        let mut same = 0;
+        let mut diff = 0;
+        let mut lo = 0;
+        let mut ro = 0;
+        for r in &self.rows {
+            match r.diff {
+                Same => same += 1,
+                Different => diff += 1,
+                LeftOnly => lo += 1,
+                RightOnly => ro += 1,
+            }
+        }
+        (same, diff, lo, ro)
+    }
+
+    fn checked_rows(&self) -> Vec<crate::compare::Row> {
+        let mut idx: Vec<usize> = self.checked.iter().copied().collect();
+        idx.sort_unstable();
+        idx.into_iter()
+            .filter_map(|i| self.rows.get(i).cloned())
+            .collect()
+    }
+
+    fn request_sync(&self, out: &mut ToolOutput, to_right: bool) {
+        let rows = self.checked_rows();
+        if rows.is_empty() {
+            out.message = Some(bi("没有选中要同步的项目", "Nothing selected to sync").to_string());
+            return;
+        }
+        let plan = crate::compare::sync_plan(&rows, &self.left, &self.right, to_right, false);
+        if plan.is_empty() {
+            out.message = Some(bi("选中的项目无需同步", "Selected items need no sync").to_string());
+            return;
+        }
+        let n = plan.len();
+        out.sync = Some(plan);
+        out.message = Some(bi(
+            &format!("已安排 {n} 项同步操作"),
+            &format!("Queued {n} sync operations"),
+        )
+        .to_string());
+    }
+
+    pub fn show(&mut self, ctx: &egui::Context, out: &mut ToolOutput) {
+        let mut open = true;
+        let (default, minimum, available) = dialog_size(ctx, [1000.0, 680.0], [620.0, 420.0]);
+        let title = bi("对比与同步文件夹", "Compare and sync folders").to_string();
+        let mut close_clicked = false;
+        constrain_window(
+            egui::Window::new(&title)
+                .open(&mut open)
+                .resizable(true)
+                .collapsible(false),
+            ctx,
+            default,
+            minimum,
+            available,
+        )
+        .show(ctx, |ui| {
+            // Side headers.
+            ui.horizontal(|ui| {
+                ui.label(egui::RichText::new(bi("左侧：", "Left:")).strong());
+                ui.label(pretty_path(&self.left));
+                ui.label(egui::RichText::new("   ⇄   ").weak());
+                ui.label(egui::RichText::new(bi("右侧：", "Right:")).strong());
+                ui.label(pretty_path(&self.right));
+            });
+            ui.horizontal(|ui| {
+                ui.label(bi("比较方式：", "Compare by:"));
+                egui::ComboBox::from_id_salt("cmp_by")
+                    .selected_text(if lang::cur() == lang::Lang::Zh {
+                        self.by.label()
+                    } else {
+                        self.by.label_en()
+                    })
+                    .show_ui(ui, |ui| {
+                        for b in crate::compare::CompareBy::ALL {
+                            let name = if lang::cur() == lang::Lang::Zh { b.label() } else { b.label_en() };
+                            if ui.selectable_label(self.by == b, name).clicked() {
+                                self.by = b;
+                                self.rescan();
+                            }
+                        }
+                    });
+                if ui.checkbox(&mut self.recursive, bi("包含子文件夹", "Include subfolders")).changed() {
+                    self.rescan();
+                }
+                if ui.button(bi("重新对比", "Rescan")).clicked() {
+                    self.rescan();
+                }
+                ui.label(egui::RichText::new(&self.status).weak().small());
+            });
+            ui.separator();
+
+            // Result list, fills the middle.
+            let en = lang::cur() == lang::Lang::En;
+            let all_checked = !self.rows.is_empty() && self.checked.len() == self.rows.len();
+            let mut toggle_all = None;
+            ui.horizontal(|ui| {
+                let mut head = all_checked;
+                if ui.checkbox(&mut head, bi("全选", "Select all")).clicked() {
+                    toggle_all = Some(head);
+                }
+                ui.label(egui::RichText::new(bi("选择要同步的行，然后用下方按钮决定方向", "Select rows, then choose a sync direction below")).weak().small());
+            });
+            if let Some(on) = toggle_all {
+                if on {
+                    self.checked = (0..self.rows.len()).collect();
+                } else {
+                    self.checked.clear();
+                }
+            }
+
+            egui::ScrollArea::vertical()
+                .auto_shrink([false, true])
+                .id_salt("cmp_rows")
+                .show(ui, |ui| {
+                    for (i, row) in self.rows.iter().enumerate() {
+                        let mut checked = self.checked.contains(&i);
+                        let (badge, color) = match row.diff {
+                            crate::compare::Diff::LeftOnly => (row.diff.label(), crate::theme::current().accent),
+                            crate::compare::Diff::RightOnly => (row.diff.label(), crate::theme::current().accent_soft),
+                            crate::compare::Diff::Different => (row.diff.label(), crate::theme::current().dialog_accent),
+                            crate::compare::Diff::Same => (row.diff.label(), crate::theme::current().text_dim),
+                        };
+                        ui.horizontal(|ui| {
+                            if ui.checkbox(&mut checked, "").clicked() {
+                                if checked {
+                                    self.checked.insert(i);
+                                } else {
+                                    self.checked.remove(&i);
+                                }
+                            }
+                            ui.label(egui::RichText::new(if en { badge } else { badge }).color(color).strong());
+                            ui.label(&row.rel);
+                            let ls = row.left.as_ref().map(|m| if m.is_dir { "<DIR>".to_string() } else { format_size_auto(m.size) }).unwrap_or_default();
+                            let rs = row.right.as_ref().map(|m| if m.is_dir { "<DIR>".to_string() } else { format_size_auto(m.size) }).unwrap_or_default();
+                            ui.label(egui::RichText::new(format!("{ls:>10}")).weak().monospace());
+                            ui.label(egui::RichText::new(" | ").weak());
+                            ui.label(egui::RichText::new(format!("{rs:>10}")).weak().monospace());
+                        });
+                    }
+                });
+
+            ui.separator();
+            ui.horizontal(|ui| {
+                if ui.button(bi("⇢ 左 → 右：复制/删除", "⇢ Left → Right: copy/delete")).clicked() {
+                    self.request_sync(out, true);
+                }
+                if ui.button(bi("⇠ 左 ← 右：复制/删除", "⇠ Left ← Right: copy/delete")).clicked() {
+                    self.request_sync(out, false);
+                }
+                if ui.button(bi("取消", "Cancel")).clicked() {
+                    close_clicked = true;
+                }
+            });
+            let _ = &self.focus_new;
+        });
+        if !open || close_clicked {
+            out.close = true;
+        }
+    }
+}
+
+// ===========================================================================
 // Shared window result
 // ===========================================================================
 
@@ -2081,12 +2404,16 @@ pub struct ToolOutput {
     pub navigate: Option<PathBuf>,
     pub reveal: Option<PathBuf>,
     pub message: Option<String>,
+    /// Sync operations requested by the folder-compare tool; `app` turns them
+    /// into copy/delete jobs (see `Action::SyncFiles`).
+    pub sync: Option<Vec<crate::compare::SyncOp>>,
 }
 
 pub enum ToolWindow {
     Rename(RenameDialog),
     Audio(AudioDialog),
     Search(SearchDialog),
+    Compare(CompareDialog),
 }
 
 impl ToolWindow {
@@ -2095,6 +2422,7 @@ impl ToolWindow {
             Self::Rename(d) => d.show(ctx, out),
             Self::Audio(d) => d.show(ctx, out),
             Self::Search(d) => d.show(ctx, out),
+            Self::Compare(d) => d.show(ctx, out),
         }
     }
 }
