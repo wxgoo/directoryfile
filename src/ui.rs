@@ -1175,6 +1175,19 @@ fn row_menu(
             }
         });
     }
+    // File properties: size, type, dates, attributes. Always available.
+    if ui
+        .button(format!("{}    Alt+Enter", lang::bi("属性", "Properties")))
+        .clicked()
+    {
+        actions.push(Action::Properties(vec![path.to_path_buf()]));
+        menu_close(ui);
+    }
+    // Undo the most recent delete from the Recycle Bin.
+    if ui.button(lang::t(lang::Key::Undo)).clicked() {
+        actions.push(Action::Undo);
+        menu_close(ui);
+    }
     // Archives get their own block of unpack commands, the way a classic
     // file manager does: unpack here, unpack into a folder of its own, or
     // hand the job to an outside program.
@@ -1304,8 +1317,19 @@ fn row_menu(
         actions.push(Action::DeleteDialog(Vec::new()));
         menu_close(ui);
     }
+    if ui
+        .button(format!("{}    Shift+Del", lang::bi("永久删除", "Delete Permanently")))
+        .clicked()
+    {
+        actions.push(Action::DeletePermanent(vec![path.to_path_buf()]));
+        menu_close(ui);
+    }
     if !multi && ui.button(lang::t(lang::Key::CopyFullPath)).clicked() {
         actions.push(Action::CopyPath(vec![path.to_path_buf()]));
+        menu_close(ui);
+    }
+    if ui.button(lang::t(lang::Key::InvertSelection)).clicked() {
+        actions.push(Action::InvertSelection(index));
         menu_close(ui);
     }
     ui.separator();
@@ -2067,42 +2091,28 @@ fn details_body(
                 if resp.double_clicked() && !cresp_clicked && !dragging {
                     actions.push(Action::Open(index, path.clone()));
                 }
-                // When the native menu cannot be built (COM hiccup, stale
-                // selection, a shell handler that refuses the paths), fall
-                // back to our own row menu instead of swallowing the click.
-                let native_menu_done = std::cell::Cell::new(false);
                 if resp.secondary_clicked() {
                     if !selected {
                         tab.selected.clear();
                         tab.selected.insert(path.clone());
                         tab.cursor = vi;
                     }
-                    let extras = native_menu_extras(&path, is_dir, multi);
-                    match crate::shell_menu::show(&shell_menu_paths(tab, &path), &extras) {
-                        Some(cmd) => {
-                            native_menu_done.set(true);
-                            if let Some(action) = native_menu_action(cmd, index, &path) {
-                                actions.push(action);
-                            }
-                        }
-                        None => actions.push(Action::Focus(index)),
-                    }
                 }
                 resp.context_menu(|ui| {
-                    if native_menu_done.replace(false) {
-                        ui.close_menu();
-                        return;
-                    }
                     row_menu(ui, actions, index, &path, is_dir, multi, tab.sort);
                 });
             }
         });
     marquee_select(ui, tab, actions, index, body_rect, &row_rects);
     // The space under the last row is the folder itself. Right-clicking it
-    // gives the same menu as right-clicking an empty folder.
+    // opens our own egui menu (View, Sort, New, Paste, …), the same for every
+    // pane. No native shell menu – that used to hang on some folders.
     let leftover = (available_h - list_h).max(0.0);
     if leftover > 2.0 {
         let (_, empty) = ui.allocate_exact_size(Vec2::new(body_w, leftover), Sense::click());
+        if empty.secondary_clicked() {
+            actions.push(Action::Focus(index));
+        }
         empty.context_menu(|ui| {
             background_menu(ui, actions, index);
         });
@@ -2214,6 +2224,14 @@ pub fn background_menu(ui: &mut egui::Ui, actions: &mut Vec<Action>, index: usiz
         actions.push(Action::Refresh(index));
         menu_close(ui);
     }
+    if ui.button(lang::t(lang::Key::InvertSelection)).clicked() {
+        actions.push(Action::InvertSelection(index));
+        menu_close(ui);
+    }
+    if ui.button(lang::t(lang::Key::Undo)).clicked() {
+        actions.push(Action::Undo);
+        menu_close(ui);
+    }
     ui.separator();
     // The paste entry is always there, like in Explorer: whether something
     // can be pasted is decided when it is used.
@@ -2232,6 +2250,10 @@ pub fn background_menu(ui: &mut egui::Ui, actions: &mut Vec<Action>, index: usiz
         .clicked()
     {
         actions.push(Action::PasteToOther);
+        menu_close(ui);
+    }
+    if ui.button(lang::t(lang::Key::NewTab)).clicked() {
+        actions.push(Action::NewTab(index));
         menu_close(ui);
     }
     if ui
@@ -2285,6 +2307,19 @@ pub fn background_menu(ui: &mut egui::Ui, actions: &mut Vec<Action>, index: usiz
         .clicked()
     {
         actions.push(Action::Properties(Vec::new()));
+        menu_close(ui);
+    }
+    ui.separator();
+    if ui.button(lang::t(lang::Key::ShowHidden)).clicked() {
+        actions.push(Action::ToggleHidden);
+        menu_close(ui);
+    }
+    if ui.button(lang::t(lang::Key::DualPane)).clicked() {
+        actions.push(Action::ToggleDual);
+        menu_close(ui);
+    }
+    if ui.button(lang::t(lang::Key::FolderTree)).clicked() {
+        actions.push(Action::ToggleTree);
         menu_close(ui);
     }
     ui.separator();
@@ -2649,29 +2684,14 @@ fn grid_body(
                     if resp.double_clicked() && !dragging {
                         actions.push(Action::Open(index, path.clone()));
                     }
-                    let native_menu_done = std::cell::Cell::new(false);
                     if resp.secondary_clicked() {
                         if !selected {
                             tab.selected.clear();
                             tab.selected.insert(path.clone());
                             tab.cursor = vi;
                         }
-                        let extras = native_menu_extras(&path, is_dir, multi);
-                        match crate::shell_menu::show(&shell_menu_paths(tab, &path), &extras) {
-                            Some(cmd) => {
-                                native_menu_done.set(true);
-                                if let Some(action) = native_menu_action(cmd, index, &path) {
-                                    actions.push(action);
-                                }
-                            }
-                            None => actions.push(Action::Focus(index)),
-                        }
                     }
                     resp.context_menu(|ui| {
-                        if native_menu_done.replace(false) {
-                            ui.close_menu();
-                            return;
-                        }
                         row_menu(ui, actions, index, &path, is_dir, multi, tab.sort);
                     });
                 }
@@ -2681,6 +2701,9 @@ fn grid_body(
     let leftover = (available_h - list_h).max(0.0);
     if leftover > 2.0 {
         let (_, empty) = ui.allocate_exact_size(Vec2::new(width, leftover), Sense::click());
+        if empty.secondary_clicked() {
+            actions.push(Action::Focus(index));
+        }
         empty.context_menu(|ui| {
             background_menu(ui, actions, index);
         });

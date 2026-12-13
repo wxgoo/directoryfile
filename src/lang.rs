@@ -176,6 +176,8 @@ pub enum Key {
     FontMissing,
     FontNoGlyphs,
     UnnamedDevice,
+    /// Undo the most recent delete from the Recycle Bin.
+    Undo,
 }
 
 /// The table: key, Chinese, English.
@@ -308,6 +310,7 @@ const TABLE: &[(Key, &str, &str)] = &[
         "the font set cannot draw Chinese characters",
     ),
     (Key::UnnamedDevice, "未命名设备", "Unnamed device"),
+    (Key::Undo, "撤销删除", "Undo Delete"),
 ];
 
 /// Look a phrase up in one language.
