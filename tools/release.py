@@ -254,7 +254,7 @@ def release_body(tag, exe):
   它的 `is_cut_command()` 里有一条
   `(cfg!(target_os = "windows") && modifiers.shift && keycode == Key::Delete)`，
   而 `on_keyboard_input()` 命中后会 push 一个 `egui::Event::Cut` 然后直接
-  `return`，**根本不再产生 `Event::Key { key: Delete, pressed: true }`**。
+  `return`，**根本不再产生 `Event::Key {{ key: Delete, pressed: true }}`**。
   keyboard() 只收集 `Event::Key`，于是 pressed 为空、整个函数提前返回，
   Shift+Del 完全没反应。之前针对 GetKeyState 位语义做的修复都作用在
   一个不存在的 Delete 事件上，所以一直没修好。
