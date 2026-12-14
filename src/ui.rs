@@ -1321,7 +1321,10 @@ fn row_menu(
         .button(format!("{}    Shift+Del", lang::bi("永久删除", "Delete Permanently")))
         .clicked()
     {
-        actions.push(Action::DeletePermanent(vec![path.to_path_buf()]));
+        // The whole selection goes, exactly like "Delete" above. Taking
+        // only the row that was clicked made a multi-selection look like
+        // the command had done nothing at all.
+        actions.push(Action::DeletePermanent(Vec::new()));
         menu_close(ui);
     }
     if !multi && ui.button(lang::t(lang::Key::CopyFullPath)).clicked() {
@@ -2053,6 +2056,9 @@ fn details_body(
                     }
                 }
                 if resp.clicked() && !cresp_clicked && !dragging {
+                    // The click lands on the list, so the list takes the
+                    // keyboard back from the filter box.
+                    release_text_focus(ctx);
                     let mods = ui.input(|i| i.modifiers);
                     if mods.shift {
                         let anchor = tab.cursor.min(n.saturating_sub(1));
@@ -2097,6 +2103,11 @@ fn details_body(
                         tab.selected.insert(path.clone());
                         tab.cursor = vi;
                     }
+                    // Right-clicking a row must make its pane active, just like
+                    // a left click does. Otherwise Copy/Cut/Paste and other
+                    // parameterless commands act on the *other* pane and look
+                    // like they "do nothing".
+                    actions.push(Action::Focus(index));
                 }
                 resp.context_menu(|ui| {
                     row_menu(ui, actions, index, &path, is_dir, multi, tab.sort);
@@ -2646,6 +2657,9 @@ fn grid_body(
                         }
                     }
                     if resp.clicked() && !dragging {
+                        // The click lands on the tiles, so they take the
+                        // keyboard back from the filter box.
+                        release_text_focus(ctx);
                         let mods = ui.input(|i| i.modifiers);
                         if mods.shift {
                             let anchor = tab.cursor.min(n.saturating_sub(1));
@@ -2690,6 +2704,9 @@ fn grid_body(
                             tab.selected.insert(path.clone());
                             tab.cursor = vi;
                         }
+                        // Same as the details view: focus the clicked pane so
+                        // parameterless commands don't hit the other pane.
+                        actions.push(Action::Focus(index));
                     }
                     resp.context_menu(|ui| {
                         row_menu(ui, actions, index, &path, is_dir, multi, tab.sort);
@@ -2791,6 +2808,33 @@ pub fn draw_pane(
 
 // ------------------------------------------------------------------- rename
 
+/// Is this widget id one of the text fields this app owns?
+///
+/// The quick-filter box and the inline path field are the only permanent
+/// text fields in the panes. egui keeps the keyboard focus on a `TextEdit`
+/// until another widget explicitly asks for it - clicking a file row does
+/// *not* take the focus away - so a single click in the filter box used to
+/// trap the keyboard there for the rest of the session, and every shortcut
+/// (Delete, Shift+Delete, F2, Ctrl+C, the arrow keys) was swallowed.
+pub(crate) fn is_text_field(id: egui::Id) -> bool {
+    (0..2).any(|pane| {
+        id == egui::Id::new(("filter", pane)) || id == egui::Id::new(("inline_path", pane))
+    })
+}
+
+/// Hand the keyboard back to the file list.
+///
+/// Explorer gives the keyboard back to the list as soon as a file is
+/// clicked; egui would otherwise leave it in the filter box, where every
+/// shortcut is swallowed.
+pub(crate) fn release_text_focus(ctx: &egui::Context) {
+    let focused = ctx.memory(|m| m.focused());
+    let Some(id) = focused else { return };
+    if is_text_field(id) {
+        ctx.memory_mut(|m| m.surrender_focus(id));
+    }
+}
+
 /// Put the in-place rename field over the name it is replacing.
 ///
 /// The details view records where the name would have been (`tab.rename_rect`);
@@ -2803,6 +2847,13 @@ fn rename_field(ui: &mut egui::Ui, tab: &mut Tab, actions: &mut Vec<Action>, ind
         return;
     };
     let Some(r) = tab.rename_rect else {
+        // The name is not on screen any more (it was filtered away, or the
+        // view changed), so there is no field to draw. Leaving `renaming`
+        // set would keep the rename branch in `keyboard()` alive, and that
+        // branch swallows every other key - the user would just see
+        // "nothing happens" and no way out.
+        tab.renaming = None;
+        tab.rename_focus = false;
         return;
     };
     let rect = Rect::from_min_max(egui::pos2(r[0], r[1]), egui::pos2(r[2], r[3]));
@@ -3471,6 +3522,43 @@ mod tests {
         assert!(!drag_moves(&[], Path::new("C:\\")));
     }
 
+    /// A rename whose name is not on screen has no field to draw. Leaving the
+    /// rename "open" in that case kept the keyboard branch in `keyboard()`
+    /// alive, and that branch swallows every other key - the user was left
+    /// with a program where nothing responded and no way out.
+    #[test]
+    fn a_rename_without_a_visible_field_is_dropped_instead_of_hanging() {
+        let ctx = egui::Context::default();
+        let mut tab = crate::panel::Tab::new(std::env::temp_dir());
+        tab.renaming = Some((PathBuf::from("C:\\a.txt"), "a.txt".into()));
+        tab.rename_rect = None;
+        let mut actions: Vec<Action> = Vec::new();
+        let _ = ctx.run(egui::RawInput::default(), |c| {
+            egui::CentralPanel::default().show(c, |ui| {
+                super::rename_field(ui, &mut tab, &mut actions, 0);
+            });
+        });
+        assert!(
+            tab.renaming.is_none(),
+            "a rename with no field on screen must be dropped, not left hanging"
+        );
+    }
+
+    /// Clicking a file has to take the keyboard back from the filter box,
+    /// the way Explorer's list does.
+    #[test]
+    fn clicking_a_file_gives_the_keyboard_back_from_the_filter_box() {
+        let ctx = egui::Context::default();
+        let filter = egui::Id::new(("filter", 0));
+        ctx.memory_mut(|m| m.request_focus(filter));
+        assert_eq!(ctx.memory(|m| m.focused()), Some(filter));
+        super::release_text_focus(&ctx);
+        assert!(
+            ctx.memory(|m| m.focused()).is_none(),
+            "the filter box must let go of the keyboard once a file is clicked"
+        );
+    }
+
     #[test]
     fn drive_crumb_is_blue_only_in_xp_theme() {
         // The drive crumb used to be ACCENT() in every theme, so Cool/Dark/
@@ -3485,6 +3573,169 @@ mod tests {
                 );
             }
         }
+    }
+
+    /// Render the real row menu and click at every y with a *fresh* context
+    /// each time, so an opened submenu from one probe cannot leak into the
+    /// next. Collect which Actions actually fire. This pinpoints buttons that
+    /// exist in code but never respond to a real click (id collision, clipped
+    /// rect, a widget painted over them, ...).
+    #[test]
+    fn probe_row_menu_delete_permanent_is_clickable() {
+        use crate::model::SortKey;
+        let path = PathBuf::from("C:\\tmp\\note.txt");
+        let mut fired: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
+        let mut perma_y: Vec<f32> = Vec::new();
+        for y in (4..1400).step_by(2) {
+            let ctx = egui::Context::default();
+            let screen =
+                egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(520.0, 1500.0));
+            let pos = egui::pos2(40.0, y as f32);
+            let mut actions: Vec<Action> = Vec::new();
+            // warm-up frame so widgets settle / ids register
+            let input0 = egui::RawInput {
+                screen_rect: Some(screen),
+                time: Some(0.0),
+                events: vec![egui::Event::PointerMoved(pos)],
+                ..Default::default()
+            };
+            let _ = ctx.run(input0, |c| {
+                egui::CentralPanel::default().show(c, |ui| {
+                    super::row_menu(ui, &mut actions, 0, &path, false, false, SortKey::Name);
+                });
+            });
+            // frame 1: move + press
+            let input1 = egui::RawInput {
+                screen_rect: Some(screen),
+                time: Some(0.01),
+                events: vec![
+                    egui::Event::PointerMoved(pos),
+                    egui::Event::PointerButton {
+                        pos,
+                        button: egui::PointerButton::Primary,
+                        pressed: true,
+                        modifiers: Default::default(),
+                    },
+                ],
+                ..Default::default()
+            };
+            let _ = ctx.run(input1, |c| {
+                egui::CentralPanel::default().show(c, |ui| {
+                    super::row_menu(ui, &mut actions, 0, &path, false, false, SortKey::Name);
+                });
+            });
+            // frame 2: keep pointer over the button, then release
+            let input2 = egui::RawInput {
+                screen_rect: Some(screen),
+                time: Some(0.02),
+                events: vec![
+                    egui::Event::PointerMoved(pos),
+                    egui::Event::PointerButton {
+                        pos,
+                        button: egui::PointerButton::Primary,
+                        pressed: false,
+                        modifiers: Default::default(),
+                    },
+                ],
+                ..Default::default()
+            };
+            let _ = ctx.run(input2, |c| {
+                egui::CentralPanel::default().show(c, |ui| {
+                    super::row_menu(ui, &mut actions, 0, &path, false, false, SortKey::Name);
+                });
+            });
+            for a in actions {
+                let s = format!("{a:?}");
+                let name = s.split(['(', '{']).next().unwrap_or(&s).trim().to_string();
+                if name == "DeletePermanent" {
+                    perma_y.push(y as f32);
+                }
+                fired.insert(name);
+            }
+        }
+        assert!(
+            !perma_y.is_empty(),
+            "永久删除按钮在真实渲染下点击无任何 Action；能触发的按钮={fired:?}"
+        );
+    }
+
+    /// "永久删除" in the row menu has to act on the whole selection, exactly
+    /// like "删除" next to it. Taking only the row that was clicked made a
+    /// multi-selection look like the command had done nothing at all.
+    #[test]
+    fn the_context_menu_permanent_delete_covers_the_whole_selection() {
+        use crate::model::SortKey;
+        let path = PathBuf::from("C:\\tmp\\note.txt");
+        let mut payload: Option<Vec<PathBuf>> = None;
+        for y in (4..1400).step_by(2) {
+            let ctx = egui::Context::default();
+            let screen =
+                egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(520.0, 1500.0));
+            let pos = egui::pos2(40.0, y as f32);
+            let mut actions: Vec<Action> = Vec::new();
+            let input0 = egui::RawInput {
+                screen_rect: Some(screen),
+                time: Some(0.0),
+                events: vec![egui::Event::PointerMoved(pos)],
+                ..Default::default()
+            };
+            let _ = ctx.run(input0, |c| {
+                egui::CentralPanel::default().show(c, |ui| {
+                    super::row_menu(ui, &mut actions, 0, &path, false, true, SortKey::Name);
+                });
+            });
+            let input1 = egui::RawInput {
+                screen_rect: Some(screen),
+                time: Some(0.01),
+                events: vec![
+                    egui::Event::PointerMoved(pos),
+                    egui::Event::PointerButton {
+                        pos,
+                        button: egui::PointerButton::Primary,
+                        pressed: true,
+                        modifiers: Default::default(),
+                    },
+                ],
+                ..Default::default()
+            };
+            let _ = ctx.run(input1, |c| {
+                egui::CentralPanel::default().show(c, |ui| {
+                    super::row_menu(ui, &mut actions, 0, &path, false, true, SortKey::Name);
+                });
+            });
+            let input2 = egui::RawInput {
+                screen_rect: Some(screen),
+                time: Some(0.02),
+                events: vec![
+                    egui::Event::PointerMoved(pos),
+                    egui::Event::PointerButton {
+                        pos,
+                        button: egui::PointerButton::Primary,
+                        pressed: false,
+                        modifiers: Default::default(),
+                    },
+                ],
+                ..Default::default()
+            };
+            let _ = ctx.run(input2, |c| {
+                egui::CentralPanel::default().show(c, |ui| {
+                    super::row_menu(ui, &mut actions, 0, &path, false, true, SortKey::Name);
+                });
+            });
+            for a in actions {
+                if let Action::DeletePermanent(items) = a {
+                    payload = Some(items);
+                }
+            }
+            if payload.is_some() {
+                break;
+            }
+        }
+        let items = payload.expect("永久删除按钮在真实渲染下点击无任何 Action");
+        assert!(
+            items.is_empty(),
+            "永久删除必须作用于整个选中集，而不是只有右键的那一行: {items:?}"
+        );
     }
 
     #[test]
@@ -3946,6 +4197,70 @@ mod tests {
         let _ = std::fs::remove_file(&b);
         assert_eq!(super::shell_menu_paths(&tab, &a), vec![a.clone()]);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A right-click menu must not make egui believe that the user is typing.
+    ///
+    /// `Context::wants_keyboard_input` is `memory.focused().is_some()`, so any
+    /// widget holding the keyboard makes it true. If that were used as "the
+    /// user is typing in a text field", every shortcut (Delete, F2, Ctrl+C,
+    /// the arrow keys) would be swallowed the moment a menu was open.
+    #[test]
+    fn an_open_context_menu_does_not_count_as_typing() {
+        let ctx = egui::Context::default();
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(400.0, 400.0));
+        let mut menu_open = false;
+        let mut claims_keyboard_while_open = false;
+        let mut row_rect: Option<egui::Rect> = None;
+        for step in 0..5u32 {
+            let mut events = Vec::new();
+            if let Some(r) = row_rect {
+                let c = r.center();
+                events.push(egui::Event::PointerMoved(c));
+                if step == 1 {
+                    events.push(egui::Event::PointerButton {
+                        pos: c,
+                        button: egui::PointerButton::Secondary,
+                        pressed: true,
+                        modifiers: Default::default(),
+                    });
+                }
+                if step == 2 {
+                    events.push(egui::Event::PointerButton {
+                        pos: c,
+                        button: egui::PointerButton::Secondary,
+                        pressed: false,
+                        modifiers: Default::default(),
+                    });
+                }
+            }
+            let _ = ctx.run(
+                egui::RawInput {
+                    screen_rect: Some(screen),
+                    time: Some(step as f64 * 0.1),
+                    events,
+                    ..Default::default()
+                },
+                |c| {
+                    egui::CentralPanel::default().show(c, |ui| {
+                        let resp = ui.button("row");
+                        row_rect = Some(resp.rect);
+                        resp.context_menu(|ui| {
+                            let _ = ui.button("permanently delete");
+                        });
+                    });
+                },
+            );
+            if ctx.is_context_menu_open() {
+                menu_open = true;
+                claims_keyboard_while_open |= ctx.wants_keyboard_input();
+            }
+        }
+        assert!(menu_open, "the right-click menu should have opened");
+        assert!(
+            !claims_keyboard_while_open,
+            "an open context menu must not make egui claim keyboard input"
+        );
     }
 
     #[test]

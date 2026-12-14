@@ -156,7 +156,9 @@ pub fn list_dir(path: &Path) -> Result<Vec<Entry>, String> {
     for item in rd {
         let Ok(item) = item else { continue };
         let name = item.file_name().to_string_lossy().to_string();
-        let child = item.path();
+        // The parent folder may still carry the `\\?\` prefix; the entries
+        // must not, or every path we hand to the shell would fail.
+        let child = plain_path(&item.path());
         // metadata() follows links, symlink_metadata() does not; use the first
         // for facts and the second to notice links.
         let meta = match fs::metadata(&child) {
@@ -292,6 +294,26 @@ pub fn pretty_path(p: &Path) -> String {
         s[..s.len() - 1].to_string()
     } else {
         s
+    }
+}
+
+/// Drop the `\\?\` prefix that `canonicalize()` puts in front of Windows
+/// paths.
+///
+/// The prefix is a Win32 "give me the exact bytes" form. The shell does not
+/// understand it: `explorer /select,`, `cmd /k cd`, 7-Zip, WinRAR and
+/// `ShellExecute` all fail on such a path, and most of them fail *silently*.
+/// That is why "show in file manager", "open with" and "extract here" could
+/// do nothing at all. Every path that leaves the app is therefore plain.
+pub fn plain_path(path: &Path) -> PathBuf {
+    let s = path.to_string_lossy();
+    if let Some(rest) = s.strip_prefix(r"\\?\UNC\") {
+        // `\\?\UNC\server\share` is the verbatim form of `\\server\share`.
+        return PathBuf::from(format!(r"\\{rest}"));
+    }
+    match s.strip_prefix(r"\\?\") {
+        Some(rest) => PathBuf::from(rest),
+        None => path.to_path_buf(),
     }
 }
 
@@ -701,7 +723,11 @@ fn usable_dir(path: &Path) -> Option<PathBuf> {
     if !path.is_dir() {
         return None;
     }
-    Some(std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf()))
+    // `canonicalize()` returns the `\\?\` form on Windows; keep the plain one
+    // so that every path derived from it can be handed to the shell.
+    Some(plain_path(
+        &std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf()),
+    ))
 }
 
 /// The folder to open at start-up. An explicit command-line folder wins;
@@ -874,13 +900,57 @@ pub fn remember_dir(path: &Path) {
 mod tests {
     use super::*;
 
+    /// The `\\?\` prefix makes every shell call fail silently, so no path that
+    /// leaves the app may carry it.
+    #[test]
+    fn plain_path_removes_the_verbatim_prefix() {
+        assert_eq!(
+            plain_path(Path::new(r"\\?\C:\Users\Me\a.txt")),
+            PathBuf::from(r"C:\Users\Me\a.txt")
+        );
+        assert_eq!(
+            plain_path(Path::new(r"\\?\UNC\server\share\a.txt")),
+            PathBuf::from(r"\\server\share\a.txt")
+        );
+        // A path that is already plain is left alone.
+        assert_eq!(
+            plain_path(Path::new(r"C:\Users\Me\a.txt")),
+            PathBuf::from(r"C:\Users\Me\a.txt")
+        );
+    }
+
+    /// The entries of a folder must be plain, even when the folder itself
+    /// was reached through a canonicalized path.
+    #[test]
+    fn listed_entries_never_carry_the_verbatim_prefix() {
+        let dir = std::env::temp_dir().join("directory-file-plain-entries");
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("a.txt"), b"a").unwrap();
+        let canonical = fs::canonicalize(&dir).unwrap();
+        let entries = list_dir(&canonical).unwrap();
+        assert!(!entries.is_empty());
+        for e in &entries {
+            assert!(
+                !e.path.to_string_lossy().starts_with(r"\\?\"),
+                "entry path must be plain: {:?}",
+                e.path
+            );
+        }
+        let _ = fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn last_folder_is_restored() {
         let dir = std::env::temp_dir().join("directory-file-last-folder");
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         let picked = start_dir_from(Some(dir.clone()), None);
-        assert_eq!(picked, fs::canonicalize(&dir).unwrap());
+        assert_eq!(picked, plain_path(&fs::canonicalize(&dir).unwrap()));
+        assert!(
+            !picked.to_string_lossy().starts_with(r"\\?\"),
+            "the folder we open must be a plain path the shell understands"
+        );
         let _ = fs::remove_dir_all(&dir);
     }
 
@@ -891,7 +961,10 @@ mod tests {
         let picked = start_dir_from(Some(gone), None);
         let downloads = known_folder("downloads");
         if downloads.is_dir() {
-            assert_eq!(picked, fs::canonicalize(&downloads).unwrap_or(downloads));
+            assert_eq!(
+                picked,
+                plain_path(&fs::canonicalize(&downloads).unwrap_or(downloads))
+            );
         } else {
             assert!(picked.is_dir());
         }
@@ -907,7 +980,7 @@ mod tests {
         fs::create_dir_all(&cli).unwrap();
         fs::create_dir_all(&saved).unwrap();
         let picked = start_dir_from(Some(saved.clone()), Some(cli.clone()));
-        assert_eq!(picked, fs::canonicalize(&cli).unwrap());
+        assert_eq!(picked, plain_path(&fs::canonicalize(&cli).unwrap()));
         let _ = fs::remove_dir_all(&cli);
         let _ = fs::remove_dir_all(&saved);
     }

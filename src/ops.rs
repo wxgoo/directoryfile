@@ -285,10 +285,13 @@ pub fn start_copy(items: Vec<PathBuf>, dest: PathBuf, moving: bool, policy: Conf
 /// Unlike the helper programs the preview starts, this one is meant to be
 /// seen: it gets a console window of its own.
 pub fn open_command_line(dir: &Path) {
+    // `cmd` does not understand the `\\?\` prefix, so the folder must be
+    // plain or the console opens in the wrong place.
+    let shown = crate::model::plain_path(dir);
     let mut cmd = std::process::Command::new("cmd.exe");
     cmd.arg("/k");
-    cmd.arg(format!("cd /d \"{}\"", dir.display()));
-    cmd.current_dir(dir);
+    cmd.arg(format!("cd /d \"{}\"", shown.display()));
+    cmd.current_dir(&shown);
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
@@ -311,7 +314,16 @@ pub fn start_delete(items: Vec<PathBuf>, permanent: bool) -> Job {
         // The Recycle Bin first: the shell can undo that, and it is the
         // safe answer to "delete this".
         let mut remaining: Vec<PathBuf> = items.clone();
-        if !permanent {
+        if permanent {
+            // Shift+Delete goes to the shell as well, but without the
+            // FOF_ALLOWUNDO flag - that flag is exactly what tells the
+            // shell to file the item in the Recycle Bin instead of
+            // removing it for good. The shell still copes with read-only
+            // files and locked ones the way Explorer does.
+            let refused = crate::trash::delete_permanently(&items);
+            ok += items.len() - refused.len();
+            remaining = refused;
+        } else {
             let refused = crate::trash::send_to_recycle_bin(&items);
             ok += items.len() - refused.len();
             remaining = refused;
@@ -866,23 +878,26 @@ pub fn external_unpacker() -> Option<ExternalUnpacker> {
 
 fn run_external(unpacker: &ExternalUnpacker, archive: &Path, dest: &Path) -> Result<(), String> {
     fs::create_dir_all(dest).map_err(|e| e.to_string())?;
+    // The external archivers do not understand the `\\?\` prefix either.
+    let archive = crate::model::plain_path(archive);
+    let dest = crate::model::plain_path(dest);
     let mut cmd = std::process::Command::new(&unpacker.exe);
     match unpacker.name {
         "7-Zip" => {
             cmd.args(["x", "-y"]);
             cmd.arg(format!("-o{}", dest.display()));
-            cmd.arg(archive);
+            cmd.arg(&archive);
         }
         "WinRAR" => {
             cmd.args(["x", "-y", "-o+"]);
-            cmd.arg(archive);
-            cmd.arg(dest);
+            cmd.arg(&archive);
+            cmd.arg(&dest);
         }
         _ => {
             cmd.args(["-xf"]);
-            cmd.arg(archive);
+            cmd.arg(&archive);
             cmd.arg("-C");
-            cmd.arg(dest);
+            cmd.arg(&dest);
         }
     }
     let out = crate::preview::quiet(&mut cmd)
@@ -1143,6 +1158,53 @@ mod tests {
         assert!(
             refused.is_empty(),
             "the shell should have taken the file: {refused:?}"
+        );
+        assert!(!file.exists(), "the file must be gone from the folder");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// The whole point of Shift+Delete: the file is gone for good and the
+    /// Recycle Bin never hears about it.
+    ///
+    /// `FOF_ALLOWUNDO` is the flag that decides this. The permanent delete
+    /// leaves it out, so the shell removes the file instead of filing it
+    /// away - and the bin must not get an entry for it.
+    #[test]
+    fn a_permanent_delete_leaves_no_trace_in_the_recycle_bin() {
+        let dir = temp_dir("permanent");
+        let file = dir.join("彻底没了.txt");
+        fs::write(&file, b"x").unwrap();
+        let refused = crate::trash::delete_permanently(&[file.clone()]);
+        assert!(
+            refused.is_empty(),
+            "the shell should have removed the file: {refused:?}"
+        );
+        assert!(!file.exists(), "the file must be gone from the folder");
+        let leftovers: Vec<String> = crate::recycle::entries()
+            .iter()
+            .filter(|e| e.original == file)
+            .map(|e| e.info.display().to_string())
+            .collect();
+        assert!(
+            leftovers.is_empty(),
+            "a permanent delete must not leave the file in the Recycle Bin: {leftovers:?}"
+        );
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// The shell does not understand the `\\?\` form that `canonicalize()`
+    /// produces, and a delete that is passed such a path fails silently.
+    /// The permanent delete therefore hands the shell plain paths.
+    #[test]
+    fn a_permanent_delete_copes_with_the_verbatim_path_form() {
+        let dir = temp_dir("verbatim");
+        let file = dir.join("长路径名.txt");
+        fs::write(&file, b"x").unwrap();
+        let verbatim = PathBuf::from(format!(r"\\?\{}", file.display()));
+        let refused = crate::trash::delete_permanently(&[verbatim]);
+        assert!(
+            refused.is_empty(),
+            "the shell should have removed the file: {refused:?}"
         );
         assert!(!file.exists(), "the file must be gone from the folder");
         let _ = fs::remove_dir_all(&dir);

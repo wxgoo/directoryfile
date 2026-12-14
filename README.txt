@@ -10,7 +10,7 @@ How to build and run
 Install Rust (https://rustup.rs), then in this folder:
 
     cargo build                 # compile
-    cargo test                  # 230 unit tests
+    cargo test                  # 247 unit tests
     cargo run -- --screenshot shots/now.png
                                 # draw the window once, save it as a PNG, exit
 
@@ -207,6 +207,13 @@ cancels the rename and deletes the selected file, so a slow second click never
 leaves Del appearing to do nothing. Right after a delete, Ctrl+Z puts the last
 deleted items back where they were without opening the bin. A permanent delete
 cannot be undone, and the message says so.
+
+The shortcuts keep working while the preview pane is open, and the keyboard
+goes back to the file list as soon as a file is clicked, so a click in the
+quick-filter box no longer leaves every key looking dead. The Shift key is
+also read straight from Windows, so Shift+Delete is always a permanent delete
+and never quietly turns into a move to the Recycle Bin. The right-click menu's
+"永久删除" applies to the whole selection, just like "删除" next to it.
 
 The folder you were last looking at is remembered in
 APPDATA/DirectoryFile/last_dir.txt and opened on the next start. If that

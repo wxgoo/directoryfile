@@ -10,6 +10,36 @@ use std::path::PathBuf;
 /// Send files to the Recycle Bin. Returns the files the shell refused.
 #[cfg(windows)]
 pub fn send_to_recycle_bin(items: &[PathBuf]) -> Vec<PathBuf> {
+    shell_delete(items, delete_kind::RECYCLE)
+}
+
+/// Delete files for good - what Shift+Delete does.
+///
+/// Explorer does not remove such files with a plain file API. It hands them
+/// to the shell and leaves out `FOF_ALLOWUNDO`, and that single flag is
+/// what decides whether the shell files the item in the Recycle Bin or
+/// removes it for good. Leaving the flag out gives a real permanent delete
+/// while the shell still copes with read-only files, locked files and long
+/// paths the way Explorer does.
+///
+/// Returns whatever is still on disk, so the caller can fall back to a
+/// plain removal for the few items the shell refused.
+#[cfg(windows)]
+pub fn delete_permanently(items: &[PathBuf]) -> Vec<PathBuf> {
+    shell_delete(items, delete_kind::FOR_GOOD)
+}
+
+/// Which kind of delete the shell should perform.
+#[cfg(windows)]
+mod delete_kind {
+    pub(super) const RECYCLE: u8 = 0;
+    pub(super) const FOR_GOOD: u8 = 1;
+}
+
+/// The one shell delete, used for both the Recycle Bin and the permanent
+/// kind - the difference is only the `FOF_ALLOWUNDO` flag.
+#[cfg(windows)]
+fn shell_delete(items: &[PathBuf], kind: u8) -> Vec<PathBuf> {
     use std::ffi::c_void;
 
     const FO_DELETE: u32 = 0x0003;
@@ -41,13 +71,22 @@ pub fn send_to_recycle_bin(items: &[PathBuf]) -> Vec<PathBuf> {
         return Vec::new();
     }
     // The shell wants one long string of paths, each closed by a null, and
-    // the whole list closed by a second null.
+    // the whole list closed by a second null. The paths have to be plain
+    // and absolute: the shell does not understand the `\\?\` form that
+    // `canonicalize()` produces, and a bare file name would skip the
+    // Recycle Bin even when the flag is set.
     let mut list: Vec<u16> = Vec::new();
     for path in items {
-        list.extend(path.to_string_lossy().encode_utf16());
+        let plain = crate::model::plain_path(path);
+        list.extend(plain.to_string_lossy().encode_utf16());
         list.push(0);
     }
     list.push(0);
+
+    let mut flags = FOF_NOCONFIRMATION | FOF_NOCONFIRMMKDIR | FOF_NOERRORUI | FOF_SILENT;
+    if kind == delete_kind::RECYCLE {
+        flags |= FOF_ALLOWUNDO;
+    }
 
     let mut aborted: i32 = 0;
     let op = SHFILEOPSTRUCTW {
@@ -55,11 +94,7 @@ pub fn send_to_recycle_bin(items: &[PathBuf]) -> Vec<PathBuf> {
         wFunc: FO_DELETE,
         pFrom: list.as_ptr(),
         pTo: std::ptr::null(),
-        fFlags: FOF_ALLOWUNDO
-            | FOF_NOCONFIRMATION
-            | FOF_NOCONFIRMMKDIR
-            | FOF_NOERRORUI
-            | FOF_SILENT,
+        fFlags: flags,
         fAnyOperationsAborted: &mut aborted,
         hNameMappings: std::ptr::null_mut(),
         lpszProgressTitle: std::ptr::null(),
@@ -75,6 +110,13 @@ pub fn send_to_recycle_bin(items: &[PathBuf]) -> Vec<PathBuf> {
 
 #[cfg(not(windows))]
 pub fn send_to_recycle_bin(items: &[PathBuf]) -> Vec<PathBuf> {
+    items.to_vec()
+}
+
+/// Delete files for good. On Windows the shell does it, exactly like
+/// Explorer's Shift+Delete.
+#[cfg(not(windows))]
+pub fn delete_permanently(items: &[PathBuf]) -> Vec<PathBuf> {
     items.to_vec()
 }
 

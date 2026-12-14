@@ -429,9 +429,12 @@ fn shell_open(path: &Path) {
 #[cfg(target_os = "windows")]
 fn shell_open_wide(path: &Path, verb: &str) -> (Vec<u16>, Vec<u16>) {
     use std::os::windows::ffi::OsStrExt;
+    // The shell does not understand the `\\?\` prefix: it would refuse the
+    // path without saying why.
+    let plain = crate::model::plain_path(path);
     (
         verb.encode_utf16().chain(std::iter::once(0)).collect(),
-        path.as_os_str()
+        plain.as_os_str()
             .encode_wide()
             .chain(std::iter::once(0))
             .collect(),
@@ -473,11 +476,21 @@ extern "system" {
     ) -> isize;
 }
 
+/// The argument `explorer.exe` needs to show a file in its window.
+///
+/// Explorer rejects the `\\?\` prefix and needs the path in quotes when it
+/// contains spaces; without both it opens nothing at all. Kept separate from
+/// the call itself so it can be tested without starting Explorer.
+fn explorer_select_arg(path: &Path) -> String {
+    let shown = crate::model::plain_path(path).to_string_lossy().to_string();
+    format!("/select,\"{shown}\"")
+}
+
 fn reveal_in_system(path: &Path) {
     #[cfg(target_os = "windows")]
     {
         let _ = std::process::Command::new("explorer")
-            .arg(format!("/select,{}", path.display()))
+            .arg(explorer_select_arg(path))
             .spawn();
     }
     #[cfg(not(target_os = "windows"))]
@@ -621,6 +634,41 @@ fn collect_batch_items(tab: &Tab) -> Vec<PathBuf> {
 /// 临时诊断日志：仅当 `FILEPILOT_DIAG` 为非空、非 "0" 时写入。
 /// 路径 = `std::env::temp_dir()\directoryfile-diag.log`
 /// （Windows 一般是 `%TEMP%\directoryfile-diag.log`，`%TMP%` 同目录）。
+/// Is the Shift key physically down right now?
+///
+/// The modifier flags that ride along with an egui key event are not
+/// dependable. On this machine a Delete event arrives with `shift: false`
+/// even while Shift is held, and the global modifier state is not always
+/// in step either - one run saw `Shift+Del` come out as a plain delete.
+/// Windows itself knows the real answer, so ask it:
+///
+/// * `GetAsyncKeyState` reads the state of the key right now. Its low bit
+///   is "the key is down"; the high bit only says "was pressed since the
+///   last call", and any other program asking the same question clears
+///   that - which is how Shift+Del ended up looking like a plain Del.
+/// * `GetKeyState` reads the state of the calling thread's keyboard, which
+///   is the very state the message that woke us up carried.
+#[cfg(windows)]
+fn shift_is_down() -> bool {
+    extern "system" {
+        #[link(name = "user32")]
+        fn GetAsyncKeyState(v_key: i32) -> i16;
+        #[link(name = "user32")]
+        fn GetKeyState(v_key: i32) -> i16;
+    }
+    const VK_SHIFT: i32 = 0x10;
+    unsafe {
+        let async_down = GetAsyncKeyState(VK_SHIFT) as u16 & 0x0001 != 0;
+        let thread_down = GetKeyState(VK_SHIFT) as u16 & 0x0001 != 0;
+        async_down || thread_down
+    }
+}
+
+#[cfg(not(windows))]
+fn shift_is_down() -> bool {
+    false
+}
+
 fn diag(msg: impl AsRef<str>) {
     if !diag_enabled() {
         return;
@@ -1480,6 +1528,7 @@ impl App {
                 } else {
                     items
                 };
+                diag(format!("DeleteDialog items={}", items.len()));
                 if items.is_empty() {
                     self.toast(ctx, lang::t(lang::Key::NothingSelected).to_string());
                     return;
@@ -1495,6 +1544,7 @@ impl App {
                 } else {
                     items
                 };
+                diag(format!("DeletePermanent items={}", items.len()));
                 if items.is_empty() {
                     self.toast(ctx, lang::t(lang::Key::NothingSelected).to_string());
                     return;
@@ -2087,8 +2137,29 @@ impl App {
         }
     }
 
+    /// Is the keyboard sitting in one of the app's own text fields?
+    ///
+    /// `Context::wants_keyboard_input` is `memory.focused().is_some()`, so it
+    /// is true for *any* widget that holds the focus - including one that has
+    /// already disappeared from the UI. The quick-filter box lives in the
+    /// pane for the whole session, and egui does not move the focus when a
+    /// file row is clicked, so one click in the filter box used to disable
+    /// every shortcut for the rest of the session: Delete, Shift+Delete,
+    /// F2, Ctrl+C - all of them silently did nothing.
+    ///
+    /// Only the fields this app owns count as "the user is typing" now, so a
+    /// stale focus can never take the keyboard away again.
+    fn text_field_has_focus(&self, ctx: &egui::Context) -> bool {
+        ctx.memory(|m| m.focused())
+            .is_some_and(crate::ui::is_text_field)
+    }
+
     fn keyboard(&mut self, ctx: &egui::Context, actions: &mut Vec<Action>) {
-        if self.dialog.is_some() || self.tool.is_some() || self.preview.is_some() {
+        // A modal dialog or a tool window owns the keyboard. The preview dock
+        // is a side panel and not a modal, so the list shortcuts have to keep
+        // working while it is open - otherwise every key silently does
+        // nothing.
+        if self.dialog.is_some() || self.tool.is_some() {
             return;
         }
         let pressed: Vec<(egui::Key, egui::Modifiers)> = ctx.input(|i| {
@@ -2109,7 +2180,42 @@ impl App {
         if pressed.is_empty() {
             return;
         }
+        if diag_enabled() {
+            let focus = ctx
+                .memory(|m| m.focused())
+                .map(|f| f.short_debug_format())
+                .unwrap_or_else(|| "-".into());
+            let keys: Vec<String> = pressed
+                .iter()
+                .map(|(k, m)| {
+                    format!(
+                        "{:?}{}",
+                        k,
+                        if m.shift { "+shift" } else { "" }
+                    )
+                })
+                .collect();
+            diag(format!(
+                "key active={} dialog={} tool={} rename={} focus={} ev_shift={} global_shift={} win_shift={} keys={:?}",
+                self.active,
+                self.dialog.is_some(),
+                self.tool.is_some(),
+                self.panes[self.active].tab().renaming.is_some(),
+                focus,
+                pressed.iter().any(|(_, m)| m.shift),
+                ctx.input(|i| i.modifiers.shift),
+                shift_is_down(),
+                keys
+            ));
+        }
         if self.panes[self.active].tab().renaming.is_some() {
+            // Escape always cancels the rename. It must not be swallowed by
+            // the branch below, which only knows about the Delete key.
+            if pressed.iter().any(|(k, _)| *k == egui::Key::Escape) {
+                let pane = self.active;
+                actions.push(Action::CancelRename(pane));
+                return;
+            }
             // A slow second click on an already-selected row auto-starts an
             // inline rename (Explorer's behaviour). The rename text field then
             // holds the keyboard, which used to swallow Del entirely, so the
@@ -2128,7 +2234,13 @@ impl App {
                 self.pending_rename = None;
                 let items = self.tool_items(Vec::new());
                 if !items.is_empty() {
-                    actions.push(if mods.shift {
+                    // Some IMEs / keyboard layouts leave `shift` off on the
+                    // Delete key event itself even while Shift is physically
+                    // held. Fall back to the live global modifier state so
+                    // Shift+Del is never silently downgraded to a recycle-bin
+                    // delete.
+                    let shift_held = mods.shift || ctx.input(|i| i.modifiers.shift);
+                    actions.push(if shift_held {
                         Action::DeletePermanent(items)
                     } else {
                         Action::DeleteDialog(items)
@@ -2139,13 +2251,19 @@ impl App {
             // start a second rename and Escape must reach the field.
             return;
         }
-        let typing = ctx.wants_keyboard_input();
+        let typing = self.text_field_has_focus(ctx) && !ctx.is_context_menu_open();
         let active = self.active;
         let ctrl = pressed
             .iter()
             .any(|(_, m)| m.command || m.ctrl);
         let alt = pressed.iter().any(|(_, m)| m.alt);
-        let shift = pressed.iter().any(|(_, m)| m.shift);
+        // The Delete key event can arrive without SHIFT in its modifiers on
+        // some layouts/IMEs even when Shift is physically held; egui also
+        // tracks the live modifier state, and Windows itself knows the real
+        // answer. Any one of the three is enough - they fail independently.
+        let shift = pressed.iter().any(|(_, m)| m.shift)
+            || ctx.input(|i| i.modifiers.shift)
+            || shift_is_down();
         for (key, _) in pressed {
             use egui::Key as K;
             match key {
@@ -2171,6 +2289,13 @@ impl App {
                     actions.push(Action::DeletePermanent(Vec::new()));
                 }
                 K::Delete if !typing => actions.push(Action::DeleteDialog(Vec::new())),
+                K::Delete if shift => {
+                    // The keyboard was in the filter box, but Shift+Del has no
+                    // meaning while typing - there is no text to select with
+                    // it - so it still means "delete for good". Before this,
+                    // the key was swallowed and the user saw nothing at all.
+                    actions.push(Action::DeletePermanent(Vec::new()));
+                }
                 K::Tab if ctrl => {
                     let p = self.panes[active].current;
                     let n = self.panes[active].tabs.len();
@@ -2222,7 +2347,9 @@ impl App {
                 K::Num4 if ctrl => actions.push(Action::SetView(active, ViewMode::Tiles)),
                 K::Num5 if ctrl => actions.push(Action::SetView(active, ViewMode::Thumbnails)),
                 K::Escape => {
-                    if !typing {
+                    // The preview dock closes itself on Escape; the same
+                    // keystroke must not also clear the selection.
+                    if !typing && self.preview.is_none() {
                         let tab = self.panes[active].tab_mut();
                         if !tab.filter.is_empty() {
                             tab.filter.clear();
@@ -4963,6 +5090,175 @@ mod pane_tests {
         assert_eq!(kept, vec![PathBuf::from("C:\\Work\\letter.txt")]);
     }
 
+    /// Real-world regression: with some layouts/IMEs the Delete key event's
+    /// own `modifiers.shift` is false even though Shift is physically held
+    /// (the OS keeps it only in the live modifier state). Shift+Del must still
+    /// be a permanent delete, never silently downgraded to the Recycle Bin.
+    #[test]
+    fn shift_del_with_shift_only_in_live_modifiers_is_permanent() {
+        let dir = temp_folder("shift-del-live-mods");
+        let file = dir.join("a.txt");
+        std::fs::write(&file, b"a").unwrap();
+        let mut app = app_with(dir.clone(), dir.clone());
+        app.panes[0].tab_mut().reload(&app.opts.clone());
+        app.panes[0].tab_mut().selected.insert(file.clone());
+        let ctx = egui::Context::default();
+        ctx.input_mut(|i| {
+            // The Key event itself has NO shift flag (the failing condition).
+            i.events.push(egui::Event::Key {
+                key: egui::Key::Delete,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: egui::Modifiers::default(),
+            });
+            // ...but the live modifier state still reports Shift held.
+            i.modifiers.shift = true;
+        });
+        let mut actions: Vec<Action> = Vec::new();
+        app.keyboard(&ctx, &mut actions);
+        assert!(
+            actions.iter().any(|a| matches!(a, Action::DeletePermanent(_))),
+            "Shift+Del with shift only in live modifiers must delete permanently, got {actions:?}"
+        );
+        assert!(
+            !actions.iter().any(|a| matches!(a, Action::DeleteDialog(_))),
+            "must not fall back to a recycle-bin delete: {actions:?}"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Real-world regression: "Shift+Del does nothing".
+    ///
+    /// egui keeps the keyboard focus on a `TextEdit` until another widget
+    /// asks for it - clicking a file row does *not* move it. The quick-filter
+    /// box lives in the pane for the whole session, so one click in it left
+    /// the focus there and `wants_keyboard_input()` stayed true for good.
+    /// Every shortcut was swallowed from then on, which is exactly what the
+    /// user saw: Shift+Del, and later every other key, did nothing at all.
+    #[test]
+    fn shift_del_still_deletes_when_the_filter_box_holds_the_focus() {
+        let dir = temp_folder("shift-del-filter-focus");
+        let file = dir.join("a.txt");
+        std::fs::write(&file, b"a").unwrap();
+        let mut app = app_with(dir.clone(), dir.clone());
+        app.panes[0].tab_mut().reload(&app.opts.clone());
+        app.panes[0].tab_mut().selected.insert(file.clone());
+        let ctx = egui::Context::default();
+        // The filter box of the left pane holds the keyboard.
+        ctx.memory_mut(|m| m.request_focus(egui::Id::new(("filter", 0))));
+        ctx.input_mut(|i| {
+            i.events.push(egui::Event::Key {
+                key: egui::Key::Delete,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: egui::Modifiers::SHIFT,
+            });
+        });
+        let mut actions: Vec<Action> = Vec::new();
+        app.keyboard(&ctx, &mut actions);
+        assert!(
+            actions.iter().any(|a| matches!(a, Action::DeletePermanent(_))),
+            "Shift+Del must delete for good even when the filter box has the focus, got {actions:?}"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A plain Del inside the filter box belongs to the text: it must not
+    /// start a delete of the selected file behind the user's back.
+    #[test]
+    fn plain_del_in_the_filter_box_only_edits_the_text() {
+        let dir = temp_folder("del-filter-focus");
+        let file = dir.join("a.txt");
+        std::fs::write(&file, b"a").unwrap();
+        let mut app = app_with(dir.clone(), dir.clone());
+        app.panes[0].tab_mut().reload(&app.opts.clone());
+        app.panes[0].tab_mut().selected.insert(file.clone());
+        let ctx = egui::Context::default();
+        ctx.memory_mut(|m| m.request_focus(egui::Id::new(("filter", 0))));
+        ctx.input_mut(|i| {
+            i.events.push(egui::Event::Key {
+                key: egui::Key::Delete,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: egui::Modifiers::default(),
+            });
+        });
+        let mut actions: Vec<Action> = Vec::new();
+        app.keyboard(&ctx, &mut actions);
+        assert!(
+            !actions.iter()
+                .any(|a| matches!(a, Action::DeleteDialog(_) | Action::DeletePermanent(_))),
+            "Del in the filter box must not delete the selected file, got {actions:?}"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A stale focus on a widget that is no longer on screen must not take
+    /// the keyboard away either.
+    #[test]
+    fn a_focus_on_an_unknown_widget_does_not_disable_the_shortcuts() {
+        let dir = temp_folder("stale-focus");
+        let file = dir.join("a.txt");
+        std::fs::write(&file, b"a").unwrap();
+        let mut app = app_with(dir.clone(), dir.clone());
+        app.panes[0].tab_mut().reload(&app.opts.clone());
+        app.panes[0].tab_mut().selected.insert(file.clone());
+        let ctx = egui::Context::default();
+        ctx.memory_mut(|m| m.request_focus(egui::Id::new(("gone", 7))));
+        ctx.input_mut(|i| {
+            i.events.push(egui::Event::Key {
+                key: egui::Key::Delete,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: egui::Modifiers::SHIFT,
+            });
+        });
+        let mut actions: Vec<Action> = Vec::new();
+        app.keyboard(&ctx, &mut actions);
+        assert!(
+            actions.iter().any(|a| matches!(a, Action::DeletePermanent(_))),
+            "a stale focus must not swallow Shift+Del, got {actions:?}"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Escape must always get out of the inline rename. The branch that
+    /// handles Delete used to swallow every other key, so the rename could
+    /// not be cancelled from the keyboard at all.
+    #[test]
+    fn escape_cancels_the_inline_rename() {
+        let dir = temp_folder("escape-cancels-rename");
+        let file = dir.join("a.txt");
+        std::fs::write(&file, b"a").unwrap();
+        let mut app = app_with(dir.clone(), dir.clone());
+        app.panes[0].tab_mut().reload(&app.opts.clone());
+        app.panes[0].tab_mut().selected.insert(file.clone());
+        app.panes[0].tab_mut().renaming = Some((file.clone(), "a.txt".into()));
+        let ctx = egui::Context::default();
+        ctx.input_mut(|i| {
+            i.events.push(egui::Event::Key {
+                key: egui::Key::Escape,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: egui::Modifiers::default(),
+            });
+        });
+        let mut actions: Vec<Action> = Vec::new();
+        app.keyboard(&ctx, &mut actions);
+        assert!(
+            actions
+                .iter()
+                .any(|a| matches!(a, Action::CancelRename(_))),
+            "Escape must cancel the inline rename, got {actions:?}"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn del_key_opens_delete_dialog_for_selection() {
         let dir = temp_folder("del-key");
@@ -5142,6 +5438,130 @@ mod pane_tests {
         let a = plain_path_key(Path::new(r"\\?\C:\Users\Me\照片"));
         let b = plain_path_key(Path::new(r"c:\users\me\照片\"));
         assert_eq!(a, b, "canonical and shell spellings must match for undo");
+    }
+
+    /// "Show in file manager" has to hand Explorer a path it understands:
+    /// no `\\?\` prefix, and quotes around a path with spaces.
+    #[test]
+    fn explorer_argument_is_plain_and_quoted() {
+        assert_eq!(
+            explorer_select_arg(Path::new(r"\\?\C:\Users\Me\a.txt")),
+            r#"/select,"C:\Users\Me\a.txt""#
+        );
+        assert_eq!(
+            explorer_select_arg(Path::new(r"C:\My Files\a.txt")),
+            r#"/select,"C:\My Files\a.txt""#
+        );
+    }
+
+    /// Regression for "Shift+Del does nothing": an open right-click menu
+    /// must not swallow the shortcut.
+    #[test]
+    fn shift_del_works_while_a_context_menu_is_open() {
+        let dir = temp_folder("shift-del-with-menu");
+        let file = dir.join("a.txt");
+        std::fs::write(&file, b"a").unwrap();
+        let mut app = app_with(dir.clone(), dir.clone());
+        app.panes[0].tab_mut().reload(&app.opts.clone());
+        app.panes[0].tab_mut().selected.insert(file.clone());
+
+        // Open a context menu the way a right-click does.
+        let ctx = egui::Context::default();
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(400.0, 400.0));
+        let mut row_rect: Option<egui::Rect> = None;
+        for step in 0..5u32 {
+            let mut events = Vec::new();
+            if let Some(r) = row_rect {
+                let c = r.center();
+                events.push(egui::Event::PointerMoved(c));
+                if step == 1 {
+                    events.push(egui::Event::PointerButton {
+                        pos: c,
+                        button: egui::PointerButton::Secondary,
+                        pressed: true,
+                        modifiers: Default::default(),
+                    });
+                }
+                if step == 2 {
+                    events.push(egui::Event::PointerButton {
+                        pos: c,
+                        button: egui::PointerButton::Secondary,
+                        pressed: false,
+                        modifiers: Default::default(),
+                    });
+                }
+            }
+            let _ = ctx.run(
+                egui::RawInput {
+                    screen_rect: Some(screen),
+                    time: Some(step as f64 * 0.1),
+                    events,
+                    ..Default::default()
+                },
+                |c| {
+                    egui::CentralPanel::default().show(c, |ui| {
+                        let resp = ui.button("row");
+                        row_rect = Some(resp.rect);
+                        resp.context_menu(|ui| {
+                            let _ = ui.button("permanently delete");
+                        });
+                    });
+                },
+            );
+        }
+        assert!(ctx.is_context_menu_open(), "the context menu should be open");
+
+        ctx.input_mut(|i| {
+            i.events.push(egui::Event::Key {
+                key: egui::Key::Delete,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: egui::Modifiers::SHIFT,
+            });
+        });
+        let mut actions: Vec<Action> = Vec::new();
+        app.keyboard(&ctx, &mut actions);
+        assert!(
+            actions
+                .iter()
+                .any(|a| matches!(a, Action::DeletePermanent(_))),
+            "Shift+Del must delete permanently even while the menu is open"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The preview dock is a side panel, not a modal: the list shortcuts have
+    /// to keep working while it is open.
+    #[test]
+    fn the_preview_dock_does_not_disable_the_list_shortcuts() {
+        let dir = temp_folder("preview-does-not-block");
+        let file = dir.join("a.txt");
+        std::fs::write(&file, b"a").unwrap();
+        let mut app = app_with(dir.clone(), dir.clone());
+        app.panes[0].tab_mut().reload(&app.opts.clone());
+        app.panes[0].tab_mut().selected.insert(file.clone());
+        app.preview = Some(crate::app::PreviewState::new(&file));
+
+        let ctx = egui::Context::default();
+        ctx.input_mut(|i| {
+            i.events.push(egui::Event::Key {
+                key: egui::Key::Delete,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: egui::Modifiers::SHIFT,
+            });
+        });
+        let mut actions: Vec<Action> = Vec::new();
+        app.keyboard(&ctx, &mut actions);
+        assert!(
+            actions
+                .iter()
+                .any(|a| matches!(a, Action::DeletePermanent(_))),
+            "the preview dock must not swallow Shift+Del"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     fn temp_folder(tag: &str) -> PathBuf {

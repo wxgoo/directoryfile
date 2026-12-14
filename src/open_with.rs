@@ -252,7 +252,10 @@ mod windows {
     /// do not split a path with spaces into several arguments (which used to
     /// make it re-compress the archive into `D:.zip`).
     pub(super) fn quoted_file_wide(path: &Path) -> Vec<u16> {
-        let chars: Vec<u16> = path.as_os_str().encode_wide().collect();
+        // The shell does not understand the `\\?\` prefix: it would fail
+        // without a word.
+        let plain = crate::model::plain_path(path);
+        let chars: Vec<u16> = plain.as_os_str().encode_wide().collect();
         let quote = chars.iter().any(|&c| c == 0x20 || c == 0x09);
         let mut out = Vec::with_capacity(chars.len() + 3);
         if quote {
@@ -270,7 +273,7 @@ mod windows {
     /// shell verbs, `DelegateExecute` and argument handling intact.
     fn open_with_class(path: &Path, class: &str) -> bool {
         let verb = wide("open");
-        let file: Vec<u16> = path
+        let file: Vec<u16> = crate::model::plain_path(path)
             .as_os_str()
             .encode_wide()
             .chain(std::iter::once(0))
@@ -512,7 +515,7 @@ mod windows {
     /// Open with the file's own default association (ShellExecute with the
     /// default verb). Used only when a ProgID has no explicit open command.
     pub(super) fn open_default(path: &Path) {
-        let wide: Vec<u16> = path
+        let wide: Vec<u16> = crate::model::plain_path(path)
             .as_os_str()
             .encode_wide()
             .chain(std::iter::once(0))
