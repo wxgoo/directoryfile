@@ -248,29 +248,31 @@ def gitee():
 def release_body(tag, exe):
     return f"""{tag}
 
-修好 Shift+Delete，并堵住「任何组合键都能永久删除」的漏洞
+找到并修好 Shift+Delete 的真正根因：按键被 egui-winit 整个吞掉
 
-- 根因在 Shift 状态的取法。旧代码读 GetKeyState(VK_SHIFT) & 0x0001，
-  那个低位是「粘滞位」：Shift 按过一次就永远是 1，而且换成按 Ctrl 或 Alt
-  它也不变。本机实测——按住 Shift sync=0xFF81，松开 sync=0x0001（残留），
-  按住 Ctrl 时 SHIFT 仍读 0x0001。于是 Shift 一旦按过，之后每一个 Delete
-  （普通 Del、Ctrl+Del、Alt+Del）都被认成 Shift+Del，直接永久删除、
-  连回收站都不进。
-- 现在只读高位 0x8000。这正是 winit 自己用来拼修饰键状态的位
-  （winit-0.30.13 platform_impl/windows/keyboard_layout.rs 的 key_pressed）。
-- GetKeyState 是「按线程」的：只反映本线程最后处理的那条输入消息。实测应用
-  线程一度读到 shift=0x0000，而系统全局其实是 0xFF80——Shift 的按下消息
-  还没被取出来。因此再叠加 GetAsyncKeyState 的高位：那是全局物理状态，
-  不受消息队列时序影响，且实测在松开的瞬间就归 0，绝不残留。
-- 三路合并判定——按键事件自带的修饰键标志、egui 实时状态、Windows 物理状态，
-  任一为真即算 Shift 按住；而 Ctrl 与 Alt 一票否决，只有光秃秃的 Shift
-  才允许永久删除。
-- 复核 ops 层无需改动：永久删除走 SHFileOperationW 且不带 FOF_ALLOWUNDO
-  （正是这个标志决定进不进回收站），进回收站才带；返回值与
-  fAnyOperationsAborted 都检查，被拒绝的文件回落到 fs::remove_file 并计入
-  失败数，不会被 let _ = 静默吞掉。
+- **根因**：egui-winit 0.31.1 在 Windows 上把 Shift+Delete 当作「剪切」。
+  它的 `is_cut_command()` 里有一条
+  `(cfg!(target_os = "windows") && modifiers.shift && keycode == Key::Delete)`，
+  而 `on_keyboard_input()` 命中后会 push 一个 `egui::Event::Cut` 然后直接
+  `return`，**根本不再产生 `Event::Key { key: Delete, pressed: true }`**。
+  keyboard() 只收集 `Event::Key`，于是 pressed 为空、整个函数提前返回，
+  Shift+Del 完全没反应。之前针对 GetKeyState 位语义做的修复都作用在
+  一个不存在的 Delete 事件上，所以一直没修好。
+- **修复**：收集事件时同时记录 `Event::Cut`；用 egui 的持久 `i.modifiers`
+  区分它究竟是 Shift+Delete 还是 Ctrl+X（两者都会产生 Cut），
+  只有「Shift 且无 Ctrl/Alt」才转成 `Action::DeletePermanent`。
+  编辑态下 Cut 仍交给文本框（Windows 文本框里 Shift+Del 就是剪切）。
+  内联改名分支也同步处理；诊断日志新增 `cut=` 字段。
+- 早前 v0.1.17 的修复继续保留：只读 GetKeyState / GetAsyncKeyState 的
+  高位 0x8000（低位 0x0001 是粘滞位，按过一次永不清除、换成 Ctrl/Alt 也不变，
+  这曾让任何键 + Del 都变成永久删除），三路合并判定且 Ctrl/Alt 一票否决。
+- 顺带查清注入探针为何始终失效：keybd_event / SendInput 注入下一个键时
+  Windows 会释放合成的 Shift（实测 Shift 按下 0xFF80/0x8001，
+  Delete 按下瞬间变成 0x0000/0x0000），所以自动注入无法复现真人 Shift+Del。
+  早期日志里「只有 Delete 抬起、伴随一个伪 Cut 事件」的那个 Cut，
+  正是 Shift+Delete 本身。
 
-测试 253 项全部通过。
+测试 256 项全部通过。
 
 EXE SHA256: {sha256(exe)}
 """

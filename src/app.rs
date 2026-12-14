@@ -2287,22 +2287,28 @@ impl App {
         if self.dialog.is_some() || self.tool.is_some() {
             return;
         }
-        let pressed: Vec<(egui::Key, egui::Modifiers)> = ctx.input(|i| {
+        let (pressed, cut) = ctx.input(|i| {
             let mut v = Vec::new();
+            let mut cut = false;
             for e in &i.events {
-                if let egui::Event::Key {
-                    key,
-                    pressed: true,
-                    modifiers,
-                    ..
-                } = e
-                {
-                    v.push((*key, *modifiers));
+                match e {
+                    egui::Event::Key {
+                        key,
+                        pressed: true,
+                        modifiers,
+                        ..
+                    } => v.push((*key, *modifiers)),
+                    // egui-winit turns Shift+Delete into `Event::Cut` on
+                    // Windows (its `is_cut_command`), and returns before it
+                    // ever pushes the corresponding `Event::Key`. Without
+                    // this the shortcut is swallowed whole.
+                    egui::Event::Cut => cut = true,
+                    _ => {}
                 }
             }
-            v
+            (v, cut)
         });
-        if pressed.is_empty() {
+        if pressed.is_empty() && !cut {
             return;
         }
         if diag_enabled() {
@@ -2328,17 +2334,31 @@ impl App {
             let live = live_modifiers(ctx);
             let win = win_modifiers();
             diag(format!(
-                "key active={} dialog={} tool={} rename={} focus={} ev={ev:?} live={live:?} win={win:?} raw={} permanent={} keys={:?}",
+                "key active={} dialog={} tool={} rename={} focus={} cut={} ev={ev:?} live={live:?} win={win:?} raw={} permanent={} keys={:?}",
                 self.active,
                 self.dialog.is_some(),
                 self.tool.is_some(),
                 self.panes[self.active].tab().renaming.is_some(),
                 focus,
+                cut,
                 wants_permanent_delete(ev, live, win),
                 raw_key_bits(),
                 keys
             ));
         }
+        // `Event::Cut` is what egui-winit emits for Shift+Delete on Windows
+        // (`is_cut_command`: shift && Key::Delete), and it returns before
+        // pushing any `Event::Key`. It is also emitted for Ctrl+X, so ask
+        // the modifiers which one it was. egui's `i.modifiers` is the very
+        // state egui-winit used to make that decision, and it persists
+        // across frames (egui-winit keeps `self.egui_input.modifiers` and
+        // hands it to every `take_egui_input`), so it is authoritative here.
+        let cut_is_shift_delete = cut
+            && wants_permanent_delete(
+                ModifierKeys::default(),
+                live_modifiers(ctx),
+                win_modifiers(),
+            );
         if self.panes[self.active].tab().renaming.is_some() {
             // Escape always cancels the rename. It must not be swallowed by
             // the branch below, which only knows about the Delete key.
@@ -2353,10 +2373,15 @@ impl App {
             // person saw "selected a file, pressed Del, nothing happened".
             // Del is a destructive file command, not a useful name edit (the
             // caret sits on the name), so let it cancel the rename and delete.
-            let del = pressed
+            let del_mods = pressed
                 .iter()
-                .find(|(key, _)| *key == egui::Key::Delete);
-            if let Some((_, mods)) = del {
+                .find(|(key, _)| *key == egui::Key::Delete)
+                .map(|(_, m)| ModifierKeys {
+                    shift: m.shift,
+                    ctrl: m.command || m.ctrl,
+                    alt: m.alt,
+                });
+            if del_mods.is_some() || cut_is_shift_delete {
                 let pane = self.active;
                 let tab = self.panes[pane].tab_mut();
                 tab.renaming = None;
@@ -2369,13 +2394,11 @@ impl App {
                     // Delete key event itself even while Shift is physically
                     // held. Fall back to the live global modifier state and to
                     // Windows itself so Shift+Del is never silently downgraded
-                    // to a recycle-bin delete.
+                    // to a recycle-bin delete. For the `Event::Cut` form
+                    // there is no Delete key event at all, so the live and
+                    // physical sources are the only ones available.
                     let permanent = wants_permanent_delete(
-                        ModifierKeys {
-                            shift: mods.shift,
-                            ctrl: mods.command || mods.ctrl,
-                            alt: mods.alt,
-                        },
+                        del_mods.unwrap_or_default(),
                         live_modifiers(ctx),
                         win_modifiers(),
                     );
@@ -2409,6 +2432,15 @@ impl App {
         // delete is only ever triggered by Shift and nothing else.
         let shift = ev_mods.shift || live_mods.shift || win_mods.shift;
         let permanent = wants_permanent_delete(ev_mods, live_mods, win_mods);
+        // On Windows egui-winit converts Shift+Delete into `Event::Cut` and
+        // never emits the Delete key event, so none of the `K::Delete` arms
+        // below can ever fire for the real shortcut. Handle that form here.
+        // While editing text, `Event::Cut` belongs to the text field (cutting
+        // the selection is what Shift+Delete does in a text box on Windows),
+        // so only the file list turns it into a permanent delete.
+        if cut_is_shift_delete && !typing {
+            actions.push(Action::DeletePermanent(Vec::new()));
+        }
         for (key, _) in pressed {
             use egui::Key as K;
             match key {
@@ -5858,6 +5890,81 @@ mod pane_tests {
             "Shift+Del must not ask for the Recycle Bin, got {actions:?}"
         );
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The real root cause of "Shift+Delete does nothing".
+    ///
+    /// egui-winit 0.31.1's `is_cut_command` treats
+    /// `shift && Key::Delete` as Cut **on Windows**, and its
+    /// `on_keyboard_input` pushes `egui::Event::Cut` then `return`s before
+    /// it ever pushes the `Event::Key` for Delete. So there is no Delete
+    /// key-down to dispatch - no amount of modifier-bit fixing can help.
+    /// The shortcut only works if `Event::Cut` is recognised as it.
+    #[test]
+    fn cut_event_from_egui_winit_deletes_for_good() {
+        let dir = temp_folder("cut-event-shift-del");
+        let file = dir.join("a.txt");
+        std::fs::write(&file, b"a").unwrap();
+        let mut app = app_with(dir.clone(), dir.clone());
+        app.panes[0].tab_mut().reload(&app.opts.clone());
+        app.panes[0].tab_mut().selected.insert(file.clone());
+        let ctx = egui::Context::default();
+        ctx.input_mut(|i| {
+            // Exactly what egui-winit delivers for Shift+Delete on Windows:
+            // a Cut event, and no Key event at all.
+            i.events.push(egui::Event::Cut);
+            i.modifiers.shift = true;
+        });
+        let mut actions: Vec<Action> = Vec::new();
+        app.keyboard(&ctx, &mut actions);
+        assert!(
+            actions
+                .iter()
+                .any(|a| matches!(a, Action::DeletePermanent(_))),
+            "a Shift+Delete Cut event must delete for good, got {actions:?}"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// `Event::Cut` is also what Ctrl+X produces, so a plain Cut event
+    /// must never be taken for Shift+Delete.
+    #[test]
+    fn ctrl_x_cut_event_does_not_delete_for_good() {
+        let dir = temp_folder("ctrl-x-cut-event");
+        let file = dir.join("a.txt");
+        std::fs::write(&file, b"a").unwrap();
+        let mut app = app_with(dir.clone(), dir.clone());
+        app.panes[0].tab_mut().reload(&app.opts.clone());
+        app.panes[0].tab_mut().selected.insert(file.clone());
+        let ctx = egui::Context::default();
+        ctx.input_mut(|i| {
+            i.events.push(egui::Event::Cut);
+            i.modifiers.ctrl = true;
+        });
+        let mut actions: Vec<Action> = Vec::new();
+        app.keyboard(&ctx, &mut actions);
+        assert!(
+            !actions
+                .iter()
+                .any(|a| matches!(a, Action::DeletePermanent(_) | Action::DeleteDialog(_))),
+            "Ctrl+X must not be mistaken for Shift+Delete, got {actions:?}"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// egui's `i.modifiers` is persistent across frames: egui-winit keeps
+    /// `self.egui_input.modifiers` and hands it to every `take_egui_input`.
+    /// So when Shift went down in an earlier frame and this frame contains
+    /// only the Delete event, the live source still carries the Shift.
+    #[test]
+    fn live_modifiers_cover_a_shift_pressed_in_a_previous_frame() {
+        let ev = ModifierKeys::default(); // this frame has no Shift key event
+        let live = ModifierKeys {
+            shift: true,
+            ..Default::default()
+        };
+        let win = ModifierKeys::default(); // physical state not read
+        assert!(wants_permanent_delete(ev, live, win));
     }
 
     /// Only the live high-order bit may be read - from either Windows API.
