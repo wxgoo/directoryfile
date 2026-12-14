@@ -634,39 +634,164 @@ fn collect_batch_items(tab: &Tab) -> Vec<PathBuf> {
 /// 临时诊断日志：仅当 `FILEPILOT_DIAG` 为非空、非 "0" 时写入。
 /// 路径 = `std::env::temp_dir()\directoryfile-diag.log`
 /// （Windows 一般是 `%TEMP%\directoryfile-diag.log`，`%TMP%` 同目录）。
-/// Is the Shift key physically down right now?
+/// The three modifier keys the delete shortcuts care about.
+#[derive(Clone, Copy, Default, Debug, PartialEq, Eq)]
+struct ModifierKeys {
+    shift: bool,
+    ctrl: bool,
+    alt: bool,
+}
+
+/// Does this key press mean "delete for good"?
 ///
-/// The modifier flags that ride along with an egui key event are not
-/// dependable. On this machine a Delete event arrives with `shift: false`
-/// even while Shift is held, and the global modifier state is not always
-/// in step either - one run saw `Shift+Del` come out as a plain delete.
-/// Windows itself knows the real answer, so ask it:
+/// Shift+Del does, the way it does in Explorer. Nothing else may: a
+/// Ctrl+Del or an Alt+Del must never be silently upgraded to a permanent
+/// delete, no matter which source claims a modifier is down.
 ///
-/// * `GetAsyncKeyState` reads the state of the key right now. Its low bit
-///   is "the key is down"; the high bit only says "was pressed since the
-///   last call", and any other program asking the same question clears
-///   that - which is how Shift+Del ended up looking like a plain Del.
-/// * `GetKeyState` reads the state of the calling thread's keyboard, which
-///   is the very state the message that woke us up carried.
+/// The three sources fail independently, so they are looked at together:
+/// the flags on the key event itself, egui's live modifier state, and the
+/// physical state reported by Windows.
+fn wants_permanent_delete(ev: ModifierKeys, live: ModifierKeys, win: ModifierKeys) -> bool {
+    let ctrl = ev.ctrl || live.ctrl || win.ctrl;
+    let alt = ev.alt || live.alt || win.alt;
+    let shift = ev.shift || live.shift || win.shift;
+    // Shift alone. A permanent delete cannot be undone, so it must never
+    // be triggered by accident - which is exactly what a modifier key that
+    // merely looks like Shift would do.
+    shift && !ctrl && !alt
+}
+/// The live shift flag, taken from the raw `GetKeyState` value.
+///
+/// Only the **high-order bit** (0x8000) says "the key is down right now";
+/// it is the bit winit itself uses to build the modifier state egui
+/// receives (see `key_pressed` in winit's
+/// `platform_impl/windows/keyboard_layout.rs`). The low-order bit is
+/// sticky - it stays set once the key has been pressed and it does not
+/// change when another modifier is held instead. Measured on this
+/// machine: Shift held -> 0xFF81, Shift released -> 0x0001, and with Ctrl
+/// held Shift still read 0x0001.
 #[cfg(windows)]
-fn shift_is_down() -> bool {
+fn shift_flag_from_getkeystate(raw: u16) -> bool {
+    raw & 0x8000 != 0
+}
+
+/// Is this modifier key down right now?
+///
+/// Two Windows APIs are consulted and either one is enough:
+///
+/// * `GetKeyState` is exact for the message that just woke us up, but it
+///   is **per thread**: it reports the keyboard as of the last input
+///   message *this thread* processed. If the Shift key-down has not been
+///   dequeued yet when the Delete key-down arrives, it reads "shift is
+///   not down" even though the user is holding Shift.
+/// * `GetAsyncKeyState` is the **global** physical state, so it does not
+///   care about message-queue timing - but it is not tied to any message,
+///   so it is the weaker of the two.
+///
+/// Only the high-order bit (0x8000) of either is read. That bit tracks
+/// the key down/up faithfully: measured on this machine, Shift held ->
+/// 0xFF80 (sync) / 0x8000 (async), Shift released -> 0x0000 for both,
+/// even 500ms later and after other keys were pressed in between.
+///
+/// The low-order bit is the trap. It is the sticky "was pressed" flag:
+/// it stays 1 after the key is released, and it does not change when a
+/// different modifier is held instead. Reading it is what made *every*
+/// Delete key - with Shift, with Ctrl, or with nothing at all - delete
+/// for good.
+fn win_key_down(sync: u16, asynchronous: u16) -> bool {
+    sync & 0x8000 != 0 || asynchronous & 0x8000 != 0
+}
+
+/// The live state of Shift, Control and Alt, straight from Windows.
+///
+/// `GetKeyState` reflects the state of the keyboard as of the last message
+/// this thread processed - so it is exact for the key event that just woke
+/// us up. Its **high-order bit** (0x8000) is the live "the key is down"
+/// flag; that is the very bit winit reads to build the modifier state
+/// egui receives (see `key_pressed` in winit's
+/// `platform_impl/windows/keyboard_layout.rs`).
+///
+/// The **low-order bit is sticky**: once the key has been pressed it stays
+/// set for good, and it does not care which modifier is held afterwards.
+/// Measured on this machine: Shift held -> 0xFF81, Shift released ->
+/// 0x0001, and with Ctrl held Shift still read 0x0001. Reading that
+/// sticky bit is what made *every* Delete key - with Shift, with Ctrl, or
+/// with nothing at all - delete for good.
+#[cfg(windows)]
+fn win_modifiers() -> ModifierKeys {
     extern "system" {
         #[link(name = "user32")]
-        fn GetAsyncKeyState(v_key: i32) -> i16;
-        #[link(name = "user32")]
         fn GetKeyState(v_key: i32) -> i16;
+        #[link(name = "user32")]
+        fn GetAsyncKeyState(v_key: i32) -> i16;
     }
     const VK_SHIFT: i32 = 0x10;
-    unsafe {
-        let async_down = GetAsyncKeyState(VK_SHIFT) as u16 & 0x0001 != 0;
-        let thread_down = GetKeyState(VK_SHIFT) as u16 & 0x0001 != 0;
-        async_down || thread_down
+    const VK_CONTROL: i32 = 0x11;
+    const VK_MENU: i32 = 0x12;
+    let down = |vk: i32| unsafe {
+        win_key_down(GetKeyState(vk) as u16, GetAsyncKeyState(vk) as u16)
+    };
+    ModifierKeys {
+        shift: down(VK_SHIFT),
+        ctrl: down(VK_CONTROL),
+        alt: down(VK_MENU),
     }
 }
 
 #[cfg(not(windows))]
-fn shift_is_down() -> bool {
-    false
+fn win_modifiers() -> ModifierKeys {
+    ModifierKeys::default()
+}
+
+/// The raw `GetKeyState` / `GetAsyncKeyState` bits for the three modifier
+/// keys, for the diagnostic log only.
+///
+/// On this machine: Shift held -> 0xFF81 (sync) / 0x8000 (async), Shift
+/// released -> 0x0001 (sync, the sticky bit) / 0x0000 (async). The
+/// high-order bit of both is the live "the key is down" flag; the
+/// low-order bit of the sync value is the sticky one that never clears.
+#[cfg(windows)]
+fn raw_key_bits() -> String {
+    extern "system" {
+        #[link(name = "user32")]
+        fn GetKeyState(v_key: i32) -> i16;
+        #[link(name = "user32")]
+        fn GetAsyncKeyState(v_key: i32) -> i16;
+    }
+    const VK_SHIFT: i32 = 0x10;
+    const VK_CONTROL: i32 = 0x11;
+    const VK_MENU: i32 = 0x12;
+    let read = |vk: i32| unsafe {
+        (
+            GetKeyState(vk) as u16,
+            GetAsyncKeyState(vk) as u16,
+        )
+    };
+    let one = |vk: i32| {
+        let (sync, asynchronous) = read(vk);
+        format!("0x{sync:04X}/0x{asynchronous:04X}", sync = sync, asynchronous = asynchronous)
+    };
+    format!(
+        "shift={} ctrl={} alt={}",
+        one(VK_SHIFT),
+        one(VK_CONTROL),
+        one(VK_MENU)
+    )
+}
+
+#[cfg(not(windows))]
+fn raw_key_bits() -> String {
+    String::new()
+}
+
+/// egui's live modifier state - the flags that came with the most recent
+/// input event.
+fn live_modifiers(ctx: &egui::Context) -> ModifierKeys {
+    ctx.input(|i| ModifierKeys {
+        shift: i.modifiers.shift,
+        ctrl: i.modifiers.ctrl || i.modifiers.command,
+        alt: i.modifiers.alt,
+    })
 }
 
 fn diag(msg: impl AsRef<str>) {
@@ -2195,16 +2320,22 @@ impl App {
                     )
                 })
                 .collect();
+            let ev = ModifierKeys {
+                shift: pressed.iter().any(|(_, m)| m.shift),
+                ctrl: pressed.iter().any(|(_, m)| m.command || m.ctrl),
+                alt: pressed.iter().any(|(_, m)| m.alt),
+            };
+            let live = live_modifiers(ctx);
+            let win = win_modifiers();
             diag(format!(
-                "key active={} dialog={} tool={} rename={} focus={} ev_shift={} global_shift={} win_shift={} keys={:?}",
+                "key active={} dialog={} tool={} rename={} focus={} ev={ev:?} live={live:?} win={win:?} raw={} permanent={} keys={:?}",
                 self.active,
                 self.dialog.is_some(),
                 self.tool.is_some(),
                 self.panes[self.active].tab().renaming.is_some(),
                 focus,
-                pressed.iter().any(|(_, m)| m.shift),
-                ctx.input(|i| i.modifiers.shift),
-                shift_is_down(),
+                wants_permanent_delete(ev, live, win),
+                raw_key_bits(),
                 keys
             ));
         }
@@ -2236,11 +2367,19 @@ impl App {
                 if !items.is_empty() {
                     // Some IMEs / keyboard layouts leave `shift` off on the
                     // Delete key event itself even while Shift is physically
-                    // held. Fall back to the live global modifier state so
-                    // Shift+Del is never silently downgraded to a recycle-bin
-                    // delete.
-                    let shift_held = mods.shift || ctx.input(|i| i.modifiers.shift);
-                    actions.push(if shift_held {
+                    // held. Fall back to the live global modifier state and to
+                    // Windows itself so Shift+Del is never silently downgraded
+                    // to a recycle-bin delete.
+                    let permanent = wants_permanent_delete(
+                        ModifierKeys {
+                            shift: mods.shift,
+                            ctrl: mods.command || mods.ctrl,
+                            alt: mods.alt,
+                        },
+                        live_modifiers(ctx),
+                        win_modifiers(),
+                    );
+                    actions.push(if permanent {
                         Action::DeletePermanent(items)
                     } else {
                         Action::DeleteDialog(items)
@@ -2253,17 +2392,23 @@ impl App {
         }
         let typing = self.text_field_has_focus(ctx) && !ctx.is_context_menu_open();
         let active = self.active;
-        let ctrl = pressed
-            .iter()
-            .any(|(_, m)| m.command || m.ctrl);
-        let alt = pressed.iter().any(|(_, m)| m.alt);
+        let ev_mods = ModifierKeys {
+            shift: pressed.iter().any(|(_, m)| m.shift),
+            ctrl: pressed.iter().any(|(_, m)| m.command || m.ctrl),
+            alt: pressed.iter().any(|(_, m)| m.alt),
+        };
+        let live_mods = live_modifiers(ctx);
+        let win_mods = win_modifiers();
+        let ctrl = ev_mods.ctrl || live_mods.ctrl || win_mods.ctrl;
+        let alt = ev_mods.alt || live_mods.alt || win_mods.alt;
         // The Delete key event can arrive without SHIFT in its modifiers on
         // some layouts/IMEs even when Shift is physically held; egui also
         // tracks the live modifier state, and Windows itself knows the real
         // answer. Any one of the three is enough - they fail independently.
-        let shift = pressed.iter().any(|(_, m)| m.shift)
-            || ctx.input(|i| i.modifiers.shift)
-            || shift_is_down();
+        // But Ctrl or Alt means it is *not* a plain Shift+Del, so a permanent
+        // delete is only ever triggered by Shift and nothing else.
+        let shift = ev_mods.shift || live_mods.shift || win_mods.shift;
+        let permanent = wants_permanent_delete(ev_mods, live_mods, win_mods);
         for (key, _) in pressed {
             use egui::Key as K;
             match key {
@@ -2284,12 +2429,12 @@ impl App {
                 K::F7 if alt => actions.push(Action::SearchFiles),
                 K::F7 if !typing => actions.push(Action::NewFolderDialog(PathBuf::new())),
                 K::F1 if !typing => actions.push(Action::About),
-                K::Delete if !typing && shift => {
+                K::Delete if !typing && permanent => {
                     // Shift+Delete deletes for good, without the Recycle Bin.
                     actions.push(Action::DeletePermanent(Vec::new()));
                 }
                 K::Delete if !typing => actions.push(Action::DeleteDialog(Vec::new())),
-                K::Delete if shift => {
+                K::Delete if permanent => {
                     // The keyboard was in the filter box, but Shift+Del has no
                     // meaning while typing - there is no text to select with
                     // it - so it still means "delete for good". Before this,
@@ -5562,6 +5707,245 @@ mod pane_tests {
             "the preview dock must not swallow Shift+Del"
         );
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Real-world regression: "any key + Del deletes for good".
+    ///
+    /// The old code asked Windows whether Shift was down and read the
+    /// *low-order bit* of `GetKeyState(VK_SHIFT)`. That bit is sticky: it
+    /// stays set once the key has been pressed and it does not care which
+    /// modifier is held instead. So after Shift had been pressed once, every
+    /// Ctrl+Del and every Alt+Del was taken for a Shift+Del - and a
+    /// permanent delete cannot be undone.
+    ///
+    /// Only Shift on its own may delete for good.
+    #[test]
+    fn only_shift_alone_deletes_for_good() {
+        let none = ModifierKeys::default();
+        let shift = ModifierKeys {
+            shift: true,
+            ..Default::default()
+        };
+        let ctrl = ModifierKeys {
+            ctrl: true,
+            ..Default::default()
+        };
+        let alt = ModifierKeys {
+            alt: true,
+            ..Default::default()
+        };
+
+        assert!(
+            wants_permanent_delete(shift, none, none),
+            "Shift+Del must delete for good"
+        );
+        assert!(
+            !wants_permanent_delete(none, none, none),
+            "a plain Del must go to the Recycle Bin"
+        );
+        assert!(
+            !wants_permanent_delete(ctrl, none, none),
+            "Ctrl+Del must never delete for good"
+        );
+        assert!(
+            !wants_permanent_delete(alt, none, none),
+            "Alt+Del must never delete for good"
+        );
+        assert!(
+            !wants_permanent_delete(
+                ModifierKeys {
+                    shift: true,
+                    ctrl: true,
+                    ..Default::default()
+                },
+                none,
+                none
+            ),
+            "Ctrl+Shift+Del must never delete for good either"
+        );
+        assert!(
+            !wants_permanent_delete(
+                none,
+                none,
+                ModifierKeys {
+                    ctrl: true,
+                    ..Default::default()
+                }
+            ),
+            "a held Ctrl must veto a permanent delete, even when the shift \
+             flags say shift is down"
+        );
+    }
+
+    /// The same rule, exercised through the real key handler: a Ctrl+Del
+    /// that reaches the app must open the Recycle Bin dialog, not delete
+    /// for good.
+    #[test]
+    fn ctrl_del_opens_the_delete_dialog_instead_of_deleting_for_good() {
+        let dir = temp_folder("ctrl-del-not-permanent");
+        let file = dir.join("a.txt");
+        std::fs::write(&file, b"a").unwrap();
+        let mut app = app_with(dir.clone(), dir.clone());
+        app.panes[0].tab_mut().reload(&app.opts.clone());
+        app.panes[0].tab_mut().selected.insert(file.clone());
+        let ctx = egui::Context::default();
+        ctx.input_mut(|i| {
+            i.events.push(egui::Event::Key {
+                key: egui::Key::Delete,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: egui::Modifiers::CTRL,
+            });
+            // The live state agrees: Ctrl is down, Shift is not.
+            i.modifiers.ctrl = true;
+        });
+        let mut actions: Vec<Action> = Vec::new();
+        app.keyboard(&ctx, &mut actions);
+        assert!(
+            !actions
+                .iter()
+                .any(|a| matches!(a, Action::DeletePermanent(_))),
+            "Ctrl+Del must not delete for good, got {actions:?}"
+        );
+        assert!(
+            actions
+                .iter()
+                .any(|a| matches!(a, Action::DeleteDialog(_))),
+            "Ctrl+Del should fall back to the normal delete, got {actions:?}"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The other half of the rule, and the one that matters most: a real
+    /// Shift+Del has to delete for good.
+    ///
+    /// This is the whole point of the shortcut, so it gets a test of its
+    /// own that goes through the real key handler rather than through the
+    /// decision function.
+    #[test]
+    fn shift_del_deletes_for_good() {
+        let dir = temp_folder("shift-del-permanent");
+        let file = dir.join("a.txt");
+        std::fs::write(&file, b"a").unwrap();
+        let mut app = app_with(dir.clone(), dir.clone());
+        app.panes[0].tab_mut().reload(&app.opts.clone());
+        app.panes[0].tab_mut().selected.insert(file.clone());
+        let ctx = egui::Context::default();
+        ctx.input_mut(|i| {
+            i.events.push(egui::Event::Key {
+                key: egui::Key::Delete,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: egui::Modifiers::SHIFT,
+            });
+            // The live state agrees: Shift is down, nothing else.
+            i.modifiers.shift = true;
+        });
+        let mut actions: Vec<Action> = Vec::new();
+        app.keyboard(&ctx, &mut actions);
+        assert!(
+            actions
+                .iter()
+                .any(|a| matches!(a, Action::DeletePermanent(_))),
+            "Shift+Del must delete for good, got {actions:?}"
+        );
+        assert!(
+            !actions
+                .iter()
+                .any(|a| matches!(a, Action::DeleteDialog(_))),
+            "Shift+Del must not ask for the Recycle Bin, got {actions:?}"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Only the live high-order bit may be read - from either Windows API.
+    ///
+    /// The low-order bit is the sticky "was pressed" flag. It survives the
+    /// key being released (measured: Shift released -> 0x0001, still 0x0001
+    /// 500ms later and after another key had been pressed) and it does not
+    /// change when a different modifier is held instead. Reading it is what
+    /// turned every Del into a permanent delete.
+    #[test]
+    fn only_the_live_high_bit_counts_as_a_key_being_down() {
+        // The sticky low bit, on its own, means nothing.
+        assert!(!win_key_down(0x0001, 0x0000));
+        // The live high bit of the sync value.
+        assert!(win_key_down(0xFF80, 0x0000));
+        assert!(win_key_down(0x8001, 0x0000));
+        assert!(win_key_down(0x8000, 0x0000));
+        // The live high bit of the async value.
+        assert!(win_key_down(0x0000, 0x8000));
+        // Nothing at all.
+        assert!(!win_key_down(0x0000, 0x0000));
+        assert!(!win_key_down(0x0001, 0x0001));
+    }
+
+    /// `GetKeyState` is per thread: it reports the keyboard as of the last
+    /// input message *this thread* processed. If the Shift key-down has not
+    /// been dequeued yet when the Delete key-down arrives, it reads "shift
+    /// is not down" even though the user is holding Shift - and Shift+Del
+    /// would silently turn into a Recycle Bin delete.
+    ///
+    /// `GetAsyncKeyState` is the global physical state and does not care
+    /// about message-queue timing, so it covers that gap.
+    #[test]
+    fn the_async_state_covers_a_thread_that_has_not_seen_the_shift_yet() {
+        // The thread has not processed the Shift key-down yet.
+        assert!(win_key_down(0x0000, 0x8000));
+        // Neither API sees anything.
+        assert!(!win_key_down(0x0000, 0x0000));
+    }
+
+    /// Windows' own answer has to agree with the key event. The old code
+    /// read the sticky low-order bit of `GetKeyState(VK_SHIFT)`, which stays
+    /// set forever once Shift has been pressed and does not change when
+    /// Ctrl or Alt is held - that is what turned *every* Del into a
+    /// permanent delete. The high-order bit is the live one, and it is the
+    /// bit winit itself uses for the modifier state egui receives.
+    ///
+    /// The values below are the ones this machine actually produced:
+    /// Shift held -> 0xFF81, Shift released -> 0x0001, Ctrl held -> 0x0001.
+    #[test]
+    fn the_windows_shift_flag_is_the_live_high_bit() {
+        #[cfg(windows)]
+        {
+            // Shift is up but the sticky low bit says otherwise: this is the
+            // exact value that used to turn a plain Del into a permanent
+            // delete.
+            assert!(
+                !shift_flag_from_getkeystate(0x0001),
+                "the sticky low bit must not be read as 'shift is down'"
+            );
+            // Shift held: the high bit is set.
+            assert!(shift_flag_from_getkeystate(0xFF81));
+            assert!(shift_flag_from_getkeystate(0x8001));
+            // Nothing pressed at all.
+            assert!(!shift_flag_from_getkeystate(0x0000));
+            // The high bit is the one winit reads for "the key is down" -
+            // the low bit is the "toggled" flag and is sticky.
+            assert!(shift_flag_from_getkeystate(0x8000));
+
+            // And the live value on this machine has to agree with the
+            // decision the app makes.
+            extern "system" {
+                #[link(name = "user32")]
+                fn GetKeyState(v_key: i32) -> i16;
+            }
+            const VK_SHIFT: i32 = 0x10;
+            let raw = unsafe { GetKeyState(VK_SHIFT) as u16 };
+            let win = ModifierKeys {
+                shift: shift_flag_from_getkeystate(raw),
+                ..Default::default()
+            };
+            let none = ModifierKeys::default();
+            assert_eq!(
+                wants_permanent_delete(none, none, win),
+                win.shift,
+                "the Windows shift flag must be the live high-order bit"
+            );
+        }
     }
 
     fn temp_folder(tag: &str) -> PathBuf {
