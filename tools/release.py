@@ -248,29 +248,30 @@ def gitee():
 def release_body(tag, exe):
     return f"""{tag}
 
-找到并修好 Shift+Delete 的真正根因：按键被 egui-winit 整个吞掉
+去掉「设置为默认资源管理器」；右键菜单新增「以管理员身份运行」与 cmd / PowerShell 终端
 
-- **根因**：egui-winit 0.31.1 在 Windows 上把 Shift+Delete 当作「剪切」。
-  它的 `is_cut_command()` 里有一条
-  `(cfg!(target_os = "windows") && modifiers.shift && keycode == Key::Delete)`，
-  而 `on_keyboard_input()` 命中后会 push 一个 `egui::Event::Cut` 然后直接
-  `return`，**根本不再产生 `Event::Key {{ key: Delete, pressed: true }}`**。
-  keyboard() 只收集 `Event::Key`，于是 pressed 为空、整个函数提前返回，
-  Shift+Del 完全没反应。之前针对 GetKeyState 位语义做的修复都作用在
-  一个不存在的 Delete 事件上，所以一直没修好。
-- **修复**：收集事件时同时记录 `Event::Cut`；用 egui 的持久 `i.modifiers`
-  区分它究竟是 Shift+Delete 还是 Ctrl+X（两者都会产生 Cut），
-  只有「Shift 且无 Ctrl/Alt」才转成 `Action::DeletePermanent`。
-  编辑态下 Cut 仍交给文本框（Windows 文本框里 Shift+Del 就是剪切）。
-  内联改名分支也同步处理；诊断日志新增 `cut=` 字段。
-- 早前 v0.1.17 的修复继续保留：只读 GetKeyState / GetAsyncKeyState 的
-  高位 0x8000（低位 0x0001 是粘滞位，按过一次永不清除、换成 Ctrl/Alt 也不变，
-  这曾让任何键 + Del 都变成永久删除），三路合并判定且 Ctrl/Alt 一票否决。
-- 顺带查清注入探针为何始终失效：keybd_event / SendInput 注入下一个键时
-  Windows 会释放合成的 Shift（实测 Shift 按下 0xFF80/0x8001，
-  Delete 按下瞬间变成 0x0000/0x0000），所以自动注入无法复现真人 Shift+Del。
-  早期日志里「只有 Delete 抬起、伴随一个伪 Cut 事件」的那个 Cut，
-  正是 Shift+Delete 本身。
+## 移除：设置为默认资源管理器
+- 旧功能在 HKCU\\Software\\Classes 下写入 Directory / Directory\\Background /
+  Drive 的 open 动词。这些按用户的覆盖项遮蔽了系统资源管理器自己的 open
+  处理，导致打开每个文件夹都新开窗口；点「恢复 Windows 资源管理器」也仍会
+  这样，因为它只是把 Explorer 命令写回了同一批 HKCU 键，覆盖依旧存在。
+- 已彻底删除该功能：工具菜单入口、两个 Action、--set-default /
+  --restore-default 命令行参数（再传入会提示已移除）、src/defaults.rs
+  模块，以及帮助和 README 里的相关章节。
+- 新增 src/explorer_cleanup.rs：每次启动时清理旧版留下的残留——三个 open
+  动词键、This PC 的 open 命令、以及 shell 键上值为 "open" 的默认值。
+  只删除仍然带着旧版写入内容的键（Explorer 自身的命令，或指向
+  DirectoryFile.exe 的命令），绝不写入任何注册表值；同一键下其他软件的
+  动词（如 Trae CN、ZCode）原样保留。清理后会通知 Shell 刷新。
+
+## 右键菜单
+- 新增「打开终端」子菜单：命令提示符 (cmd) 与 PowerShell，各含普通和
+  「以管理员身份」两个入口。普通方式用 open 动词启动，管理员方式走 runas
+  动词并弹出 UAC 提示。PowerShell 使用 -NoExit 与 Set-Location -LiteralPath
+  （单引号转义、方括号不当作通配符）；路径先去掉 \\\\?\\ 前缀。
+- 可执行文件（exe / com / bat / cmd / msi）单选时，右键菜单新增
+  「以管理员身份运行」（ShellExecuteW 的 runas 动词）。
+- 命令面板同步加入这四条终端命令与「以管理员身份运行」。
 
 测试 256 项全部通过。
 

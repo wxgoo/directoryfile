@@ -10,6 +10,7 @@ use egui::{Align2, Color32, FontId, Rect, Sense, Stroke, Vec2};
 use crate::icons::{self, Icon};
 use crate::lang;
 use crate::model::{self, format_size_auto, format_time, pretty_path, SortKey, ViewMode};
+use crate::ops::TerminalShell;
 use crate::panel::{Pane, Tab};
 
 // Colours come from the active palette, so one menu switch restyles the whole
@@ -191,8 +192,11 @@ pub enum Action {
     Compress(Vec<PathBuf>),
     /// Paste the clipboard into the other pane.
     PasteToOther,
-    /// Open a command line in this folder.
-    CommandLineHere(PathBuf),
+    /// Open a terminal (cmd or PowerShell, normal or elevated) in this folder.
+    /// An empty path means the folder the pane is showing.
+    OpenTerminal(PathBuf, TerminalShell, bool),
+    /// Run an executable file as administrator (UAC prompt via the shell).
+    RunAsAdmin(PathBuf),
     /// Open the Recycle Bin.
     OpenRecycle,
     /// Let a double-click on the desktop open this program.
@@ -203,10 +207,6 @@ pub enum Action {
     ExtractArchives(Vec<PathBuf>, crate::ops::ExtractMode),
     /// Unpack archives with an outside program (7-Zip / WinRAR / tar).
     ExtractArchivesExternal(Vec<PathBuf>),
-    /// Register this program as the program Windows opens folders with.
-    SetAsDefaultFileManager,
-    /// Give the folders back to Windows Explorer.
-    RestoreExplorerDefaults,
     SearchFiles,
     ViewFile(Vec<PathBuf>),
     Properties(Vec<PathBuf>),
@@ -1129,6 +1129,76 @@ fn native_menu_action(command: u32, pane: usize, clicked: &Path) -> Option<Actio
     })
 }
 
+/// File types Windows offers "Run as administrator" for: executables, the
+/// command scripts cmd.exe handles, and Windows Installer packages.
+pub(crate) fn can_run_as_admin(path: &Path) -> bool {
+    matches!(
+        path.extension()
+            .and_then(|e| e.to_str())
+            .map(|e| e.to_ascii_lowercase())
+            .as_deref(),
+        Some("exe" | "com" | "bat" | "cmd" | "msi")
+    )
+}
+
+/// The "Open terminal" submenu: cmd and PowerShell, each as the current user
+/// and as administrator. An empty `dir` means the folder the pane is showing.
+fn terminal_menu(ui: &mut egui::Ui, actions: &mut Vec<Action>, dir: &Path) {
+    ui.menu_button(
+        format!("{}  >", lang::bi("打开终端", "Open terminal")),
+        |ui| {
+            if ui
+                .button(lang::bi("命令提示符 (cmd)", "Command Prompt (cmd)"))
+                .clicked()
+            {
+                actions.push(Action::OpenTerminal(
+                    dir.to_path_buf(),
+                    TerminalShell::Cmd,
+                    false,
+                ));
+                menu_close(ui);
+            }
+            if ui.button("PowerShell").clicked() {
+                actions.push(Action::OpenTerminal(
+                    dir.to_path_buf(),
+                    TerminalShell::PowerShell,
+                    false,
+                ));
+                menu_close(ui);
+            }
+            ui.separator();
+            if ui
+                .button(lang::bi(
+                    "以管理员身份打开命令提示符 (cmd)",
+                    "Command Prompt (cmd) as administrator",
+                ))
+                .clicked()
+            {
+                actions.push(Action::OpenTerminal(
+                    dir.to_path_buf(),
+                    TerminalShell::Cmd,
+                    true,
+                ));
+                menu_close(ui);
+            }
+            if ui
+                .button(lang::bi(
+                    "以管理员身份打开 PowerShell",
+                    "PowerShell as administrator",
+                ))
+                .clicked()
+            {
+                actions.push(Action::OpenTerminal(
+                    dir.to_path_buf(),
+                    TerminalShell::PowerShell,
+                    true,
+                ));
+                menu_close(ui);
+            }
+        },
+    );
+}
+
 #[allow(dead_code)] // kept as a fallback for non-Windows builds
 fn row_menu(
     ui: &mut egui::Ui,
@@ -1152,6 +1222,17 @@ fn row_menu(
     }
     if is_dir && ui.button(lang::t(lang::Key::OpenInNewTab)).clicked() {
         actions.push(Action::OpenNewTab(index, path.to_path_buf()));
+        menu_close(ui);
+    }
+    // Explorer offers "Run as administrator" for a single executable file.
+    if !multi
+        && !is_dir
+        && can_run_as_admin(path)
+        && ui
+            .button(lang::bi("以管理员身份运行", "Run as administrator"))
+            .clicked()
+    {
+        actions.push(Action::RunAsAdmin(path.to_path_buf()));
         menu_close(ui);
     }
     // "Open with": the registered programs for this file type, with the
@@ -1346,16 +1427,13 @@ fn row_menu(
         actions.push(Action::Compress(Vec::new()));
         menu_close(ui);
     }
-    if ui
-        .button(lang::bi(
-            "在此处打开命令行",
-            "Open a command line here",
-        ))
-        .clicked()
-    {
-        actions.push(Action::CommandLineHere(path.to_path_buf()));
-        menu_close(ui);
-    }
+    // A file row has no folder of its own: the terminal opens beside it.
+    let terminal_dir = if is_dir {
+        path.to_path_buf()
+    } else {
+        path.parent().map(|p| p.to_path_buf()).unwrap_or_default()
+    };
+    terminal_menu(ui, actions, &terminal_dir);
     ui.separator();
     if ui.button(lang::t(lang::Key::ShowInFileManager)).clicked() {
         actions.push(Action::ShellOpen(path.to_path_buf()));
@@ -2274,16 +2352,7 @@ pub fn background_menu(ui: &mut egui::Ui, actions: &mut Vec<Action>, index: usiz
         actions.push(Action::Compress(Vec::new()));
         menu_close(ui);
     }
-    if ui
-        .button(lang::bi(
-            "在此处打开命令行",
-            "Open a command line here",
-        ))
-        .clicked()
-    {
-        actions.push(Action::CommandLineHere(PathBuf::new()));
-        menu_close(ui);
-    }
+    terminal_menu(ui, actions, Path::new(""));
     ui.separator();
     if ui
         .button(format!("{}    Ctrl+A", lang::t(lang::Key::SelectAll)))
@@ -3735,6 +3804,118 @@ mod tests {
         assert!(
             items.is_empty(),
             "永久删除必须作用于整个选中集，而不是只有右键的那一行: {items:?}"
+        );
+    }
+
+    /// Render the real row menu and click at every y, each time in a fresh
+    /// context, returning every Action that fires. Stops early once `stop`
+    /// accepts an action (the exe menu also has to ask the registry for
+    /// "Open with", so scanning all the way down would be slow).
+    fn fire_row_menu_actions(
+        path: &str,
+        is_dir: bool,
+        multi: bool,
+        stop: &dyn Fn(&Action) -> bool,
+    ) -> Vec<Action> {
+        use crate::model::SortKey;
+        let path = PathBuf::from(path);
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(520.0, 1500.0));
+        let mut fired = Vec::new();
+        for y in (4..1400).step_by(4) {
+            let ctx = egui::Context::default();
+            let pos = egui::pos2(40.0, y as f32);
+            let mut actions: Vec<Action> = Vec::new();
+            let mut frame = |events: Vec<egui::Event>, time: f64| {
+                let input = egui::RawInput {
+                    screen_rect: Some(screen),
+                    time: Some(time),
+                    events,
+                    ..Default::default()
+                };
+                let _ = ctx.run(input, |c| {
+                    egui::CentralPanel::default().show(c, |ui| {
+                        super::row_menu(ui, &mut actions, 0, &path, is_dir, multi, SortKey::Name);
+                    });
+                });
+            };
+            frame(vec![egui::Event::PointerMoved(pos)], 0.0);
+            frame(
+                vec![
+                    egui::Event::PointerMoved(pos),
+                    egui::Event::PointerButton {
+                        pos,
+                        button: egui::PointerButton::Primary,
+                        pressed: true,
+                        modifiers: Default::default(),
+                    },
+                ],
+                0.01,
+            );
+            frame(
+                vec![
+                    egui::Event::PointerMoved(pos),
+                    egui::Event::PointerButton {
+                        pos,
+                        button: egui::PointerButton::Primary,
+                        pressed: false,
+                        modifiers: Default::default(),
+                    },
+                ],
+                0.02,
+            );
+            for a in actions {
+                let hit = stop(&a);
+                fired.push(a);
+                if hit {
+                    return fired;
+                }
+            }
+        }
+        fired
+    }
+
+    #[test]
+    fn run_as_administrator_is_offered_for_executables_only() {
+        for name in [
+            "setup.exe",
+            "SETUP.EXE",
+            "old.com",
+            "build.bat",
+            "run.cmd",
+            "app.msi",
+        ] {
+            assert!(super::can_run_as_admin(Path::new(name)), "{name}");
+        }
+        for name in [
+            "note.txt",
+            "archive.zip",
+            "Makefile",
+            "script.ps1",
+            "photo.exe.jpg",
+        ] {
+            assert!(!super::can_run_as_admin(Path::new(name)), "{name}");
+        }
+    }
+
+    #[test]
+    fn the_row_menu_runs_an_executable_as_administrator() {
+        // The real rendered menu must offer the entry for an exe...
+        let fired = fire_row_menu_actions(r"C:\tmp\setup.exe", false, false, &|a| {
+            matches!(a, Action::RunAsAdmin(_))
+        });
+        let hit = fired
+            .iter()
+            .find(|a| matches!(a, Action::RunAsAdmin(_)))
+            .expect("exe 行的右键菜单没有可点击的「以管理员身份运行」");
+        assert!(
+            matches!(hit, Action::RunAsAdmin(p) if p == Path::new(r"C:\tmp\setup.exe")),
+            "unexpected target: {hit:?}"
+        );
+        // ...and must not offer it for a plain text file.
+        let txt = fire_row_menu_actions(r"C:\tmp\note.txt", false, false, &|_| false);
+        assert!(
+            !txt.iter().any(|a| matches!(a, Action::RunAsAdmin(_))),
+            "txt 文件不该出现「以管理员身份运行」"
         );
     }
 

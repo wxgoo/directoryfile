@@ -1502,35 +1502,6 @@ impl App {
             Action::ExtractArchivesExternal(paths) => {
                 self.start_extraction(ctx, paths, crate::ops::ExtractMode::Here, true);
             }
-            Action::SetAsDefaultFileManager => {
-                match crate::defaults::register() {
-                    Ok(()) => self.toast(
-                        ctx,
-                        format!(
-                            "{} {}",
-                            lang::bi(
-                                "已设置为默认资源管理器（双击文件夹即由本程序打开）：",
-                                "Registered as the default file manager (double-clicking a folder opens this program):",
-                            ),
-                            crate::defaults::handler_command()
-                        ),
-                    ),
-                    Err(e) => self.toast(ctx, format!("设置失败：{e}")),
-                }
-            }
-            Action::RestoreExplorerDefaults => {
-                match crate::defaults::restore_explorer() {
-                    Ok(()) => self.toast(
-                        ctx,
-                        lang::bi(
-                            "已恢复 Windows 资源管理器。",
-                            "Windows Explorer has been restored.",
-                        )
-                        .into(),
-                    ),
-                    Err(e) => self.toast(ctx, format!("恢复失败：{e}")),
-                }
-            }
             Action::SearchFiles => {
                 let root = self.panes[self.active].tab().path.clone();
                 self.tool = Some(crate::tools::ToolWindow::Search(
@@ -1789,7 +1760,7 @@ impl App {
                     self.toast(ctx, lang::could_not_create(&name));
                 }
             }
-            Action::CommandLineHere(path) => {
+            Action::OpenTerminal(path, shell, admin) => {
                 // An empty path means the folder the pane is showing.
                 let dir = if path.as_os_str().is_empty() {
                     self.panes[self.active].tab().path.clone()
@@ -1800,7 +1771,26 @@ impl App {
                     self.toast(ctx, lang::t(lang::Key::NotAFolder).to_string());
                     return;
                 }
-                crate::ops::open_command_line(&dir);
+                if let Err(e) = crate::ops::open_terminal(&dir, shell, admin) {
+                    self.toast(
+                        ctx,
+                        format!(
+                            "{}：{e}",
+                            lang::bi("无法打开终端", "Could not open the terminal")
+                        ),
+                    );
+                }
+            }
+            Action::RunAsAdmin(path) => {
+                if let Err(e) = crate::ops::run_as_admin(&path) {
+                    self.toast(
+                        ctx,
+                        format!(
+                            "{}：{e}",
+                            lang::bi("无法以管理员身份运行", "Could not run as administrator")
+                        ),
+                    );
+                }
             }
             Action::CopyToOther(moving) => {
                 let items = self.tool_items(Vec::new());
@@ -2057,7 +2047,29 @@ impl App {
             "view_file" if has_sel => Action::ViewFile(selected),
             "batch_rename" if has_sel => Action::BatchRename(selected),
             "audio_tags" if has_sel => Action::AudioTags(selected),
-            "command_line" => Action::CommandLineHere(self.panes[pane].tab().path.clone()),
+            "command_line" => Action::OpenTerminal(
+                self.panes[pane].tab().path.clone(),
+                crate::ops::TerminalShell::Cmd,
+                false,
+            ),
+            "powershell" => Action::OpenTerminal(
+                self.panes[pane].tab().path.clone(),
+                crate::ops::TerminalShell::PowerShell,
+                false,
+            ),
+            "command_line_admin" => Action::OpenTerminal(
+                self.panes[pane].tab().path.clone(),
+                crate::ops::TerminalShell::Cmd,
+                true,
+            ),
+            "powershell_admin" => Action::OpenTerminal(
+                self.panes[pane].tab().path.clone(),
+                crate::ops::TerminalShell::PowerShell,
+                true,
+            ),
+            "run_as_admin" if selected.len() == 1 && crate::ui::can_run_as_admin(&selected[0]) => {
+                Action::RunAsAdmin(selected[0].clone())
+            }
             "compare" => Action::CompareFolders,
             "customize_toolbar" => Action::CustomizeToolbar,
             "set_lang" => Action::SetLang(if self.lang == lang::Lang::Zh {
@@ -2917,43 +2929,6 @@ impl App {
                                 ui.close_menu();
                             }
                         }
-                        ui.separator();
-                        // Windows has no file-manager picker, so the program
-                        // registers itself in the shell keys for folders and
-                        // drives. Both entries live under HKEY_CURRENT_USER,
-                        // so no administrator rights are needed.
-                        let registered = crate::defaults::is_registered();
-                        let default_label = if registered {
-                            lang::bi(
-                                "✓ 已是默认资源管理器",
-                                "✓  Registered as the default file manager",
-                            )
-                            .to_string()
-                        } else {
-                            lang::bi(
-                                "设置为默认资源管理器",
-                                "Set as the default file manager",
-                            )
-                            .to_string()
-                        };
-                        if ui.button(default_label).clicked() {
-                            actions.push(Action::SetAsDefaultFileManager);
-                            ui.close_menu();
-                        }
-                        if registered
-                            && ui
-                                .button(lang::bi(
-                                    "恢复 Windows 资源管理器",
-                                    "Restore Windows Explorer",
-                                ))
-                                .clicked()
-                        {
-                            actions.push(Action::RestoreExplorerDefaults);
-                            ui.close_menu();
-                        }
-                        ui.separator();
-                        // The desktop: a double-click on the empty background
-                        // opens this program, the way Directory Opus does it.
                     });
                     ui.menu_button(lang::t(lang::Key::MenuLanguage), |ui| {
                         let now = lang::cur();
