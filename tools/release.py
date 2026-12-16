@@ -248,32 +248,21 @@ def gitee():
 def release_body(tag, exe):
     return f"""{tag}
 
-去掉「设置为默认资源管理器」；右键菜单新增「以管理员身份运行」与 cmd / PowerShell 终端
+修好「在系统文件管理器中显示」打开后不定位目标文件
 
-## 移除：设置为默认资源管理器
-- 旧功能在 HKCU\\Software\\Classes 下写入 Directory / Directory\\Background /
-  Drive 的 open 动词。这些按用户的覆盖项遮蔽了系统资源管理器自己的 open
-  处理，导致打开每个文件夹都新开窗口；点「恢复 Windows 资源管理器」也仍会
-  这样，因为它只是把 Explorer 命令写回了同一批 HKCU 键，覆盖依旧存在。
-- 已彻底删除该功能：工具菜单入口、两个 Action、--set-default /
-  --restore-default 命令行参数（再传入会提示已移除）、src/defaults.rs
-  模块，以及帮助和 README 里的相关章节。
-- 新增 src/explorer_cleanup.rs：每次启动时清理旧版留下的残留——三个 open
-  动词键、This PC 的 open 命令、以及 shell 键上值为 "open" 的默认值。
-  只删除仍然带着旧版写入内容的键（Explorer 自身的命令，或指向
-  DirectoryFile.exe 的命令），绝不写入任何注册表值；同一键下其他软件的
-  动词（如 Trae CN、ZCode）原样保留。清理后会通知 Shell 刷新。
-
-## 右键菜单
-- 新增「打开终端」子菜单：命令提示符 (cmd) 与 PowerShell，各含普通和
-  「以管理员身份」两个入口。普通方式用 open 动词启动，管理员方式走 runas
-  动词并弹出 UAC 提示。PowerShell 使用 -NoExit 与 Set-Location -LiteralPath
-  （单引号转义、方括号不当作通配符）；路径先去掉 \\\\?\\ 前缀。
-- 可执行文件（exe / com / bat / cmd / msi）单选时，右键菜单新增
-  「以管理员身份运行」（ShellExecuteW 的 runas 动词）。
-- 命令面板同步加入这四条终端命令与「以管理员身份运行」。
-
-测试 256 项全部通过。
+- 根因：旧实现用 Command::new("explorer").arg("/select,\\"路径\\"")。
+  Rust 的 Command::arg 看到参数里有引号，会把它转义成反斜杠加引号，于是
+  Explorer 实际收到的是 /select,\\"C:\\a.txt\\"（已用最小程序实测确认）。
+  Explorer 解析不了这个坏掉的开关，就静默忽略，只打开自己的默认页面
+  （快速访问/文档），既不定位也不选中目标。与路径是否有空格无关。
+- 修复：主路径改用 SHOpenFolderAndSelectItems —— 资源管理器自己的
+  「打开文件所在位置」用的就是这个 Shell API，路径按 Shell 项目解析而不是
+  命令行文本，空格、逗号、方括号、中文与 Unicode、UNC 路径都能原样到达。
+  失败时（例如虚拟 Shell 文件夹或路径刚被删掉）回落到 explorer.exe 的
+  /select，并改用 raw_arg 原样传参，不再经过命令行的引号转义。
+- 新增 2 个回归测试（共 258 项，全部通过）：验证备用命令的引号未被转义，
+  以及 shell_reveal 对不存在的路径如实返回失败；现有 /select 参数测试补充
+  UNC 路径用例。
 
 EXE SHA256: {sha256(exe)}
 """

@@ -486,12 +486,98 @@ fn explorer_select_arg(path: &Path) -> String {
     format!("/select,\"{shown}\"")
 }
 
+/// The `explorer.exe` command used as the fallback reveal.
+///
+/// `raw_arg` is essential: `arg()` sees the quotes Explorer needs and
+/// rewrites them as `\"`, so Explorer receives `/select,\"C:\a.txt\"`,
+/// cannot parse the switch and quietly opens its default folder instead of
+/// the file. `raw_arg` hands the argument over verbatim.
+#[cfg(target_os = "windows")]
+fn explorer_select_command(path: &Path) -> std::process::Command {
+    use std::os::windows::process::CommandExt;
+    let mut cmd = std::process::Command::new("explorer");
+    cmd.raw_arg(explorer_select_arg(path));
+    cmd
+}
+
+/// Ask the shell itself to open the folder holding `path` and select it.
+///
+/// This is what Explorer's own "Open file location" calls
+/// (`SHOpenFolderAndSelectItems`): the path is parsed as a shell item
+/// rather than as text on a command line, so spaces, commas, brackets,
+/// non-ASCII names and UNC paths all arrive intact.
+#[cfg(target_os = "windows")]
+fn shell_reveal(path: &Path) -> bool {
+    use std::os::windows::ffi::OsStrExt;
+    #[link(name = "shell32")]
+    extern "system" {
+        fn SHParseDisplayName(
+            name: *const u16,
+            binding: *mut std::ffi::c_void,
+            pidl: *mut *mut std::ffi::c_void,
+            sfgao_in: u32,
+            sfgao_out: *mut u32,
+        ) -> i32;
+        fn SHOpenFolderAndSelectItems(
+            pidl_folder: *const std::ffi::c_void,
+            cidl: u32,
+            pidls: *const *const std::ffi::c_void,
+            flags: u32,
+        ) -> i32;
+        fn ILFree(pidl: *const std::ffi::c_void);
+    }
+    #[link(name = "ole32")]
+    extern "system" {
+        fn CoInitializeEx(reserved: *mut std::ffi::c_void, coinit: u32) -> i32;
+        fn CoUninitialize();
+    }
+    let shown = crate::model::plain_path(path);
+    let wide: Vec<u16> = shown
+        .as_os_str()
+        .encode_wide()
+        .chain(std::iter::once(0))
+        .collect();
+    // SAFETY: `wide` is NUL-terminated and lives for the whole block; every
+    // out pointer is a valid local; the PIDL is freed exactly once.
+    unsafe {
+        // The shell APIs want COM on this thread. S_OK / S_FALSE mean we
+        // hold a reference and must balance it; RPC_E_CHANGED_MODE (< 0)
+        // means another apartment model is already active, which is fine
+        // because then we must not call CoUninitialize.
+        let hr = CoInitializeEx(std::ptr::null_mut(), 0x2); // COINIT_APARTMENTTHREADED
+        let balance = hr >= 0;
+        let mut pidl: *mut std::ffi::c_void = std::ptr::null_mut();
+        let parsed = SHParseDisplayName(
+            wide.as_ptr(),
+            std::ptr::null_mut(),
+            &mut pidl,
+            0,
+            std::ptr::null_mut(),
+        );
+        // cidl == 0: `pidl` is a single item, so the shell opens the folder
+        // that holds it and selects it.
+        let opened = parsed == 0
+            && !pidl.is_null()
+            && SHOpenFolderAndSelectItems(pidl, 0, std::ptr::null(), 0) == 0;
+        if !pidl.is_null() {
+            ILFree(pidl);
+        }
+        if balance {
+            CoUninitialize();
+        }
+        opened
+    }
+}
+
 fn reveal_in_system(path: &Path) {
     #[cfg(target_os = "windows")]
     {
-        let _ = std::process::Command::new("explorer")
-            .arg(explorer_select_arg(path))
-            .spawn();
+        if shell_reveal(path) {
+            return;
+        }
+        // Fallback for when the shell refuses the item (a virtual shell
+        // folder, or a path that vanished while the menu was open).
+        let _ = explorer_select_command(path).spawn();
     }
     #[cfg(not(target_os = "windows"))]
     {
@@ -5604,6 +5690,39 @@ mod pane_tests {
             explorer_select_arg(Path::new(r"C:\My Files\a.txt")),
             r#"/select,"C:\My Files\a.txt""#
         );
+        assert_eq!(
+            explorer_select_arg(Path::new(r"\\?\UNC\server\share\a.txt")),
+            r#"/select,"\\server\share\a.txt""#
+        );
+    }
+
+    /// Regression for "Show in file manager opens without selecting the
+    /// file": `Command::arg` escaped the quotes Explorer needs, so Explorer
+    /// received `/select,\"C:\a.txt\"`, ignored the broken switch and opened
+    /// its default folder. The fallback has to pass the argument untouched.
+    #[cfg(target_os = "windows")]
+    #[test]
+    fn explorer_fallback_passes_the_select_quotes_through_verbatim() {
+        let cmd = explorer_select_command(Path::new("a.txt"));
+        let shown = format!("{cmd:?}");
+        assert!(
+            shown.contains(r#"/select,"a.txt""#),
+            "the /select argument must stay unescaped: {shown}"
+        );
+        assert!(
+            !shown.contains("\\\""),
+            "Rust must not escape the quotes Explorer needs: {shown}"
+        );
+    }
+
+    /// The shell API rejects a path that no longer exists, which is what
+    /// sends the reveal down the explorer fallback instead of opening an
+    /// unrelated place.
+    #[cfg(target_os = "windows")]
+    #[test]
+    fn shell_reveal_reports_failure_for_a_missing_path() {
+        let dir = temp_folder("reveal-missing");
+        assert!(!shell_reveal(&dir.join("not-there.txt")));
     }
 
     /// Regression for "Shift+Del does nothing": an open right-click menu
