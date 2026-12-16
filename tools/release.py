@@ -248,8 +248,9 @@ def gitee():
 def release_body(tag, exe):
     return f"""{tag}
 
-修好「在系统文件管理器中显示」打开后不定位目标文件
+修掉两处 Windows 参数转义问题
 
+## 1. 「在系统文件管理器中显示」不定位目标
 - 根因：旧实现用 Command::new("explorer").arg("/select,\\"路径\\"")。
   Rust 的 Command::arg 看到参数里有引号，会把它转义成反斜杠加引号，于是
   Explorer 实际收到的是 /select,\\"C:\\a.txt\\"（已用最小程序实测确认）。
@@ -258,11 +259,22 @@ def release_body(tag, exe):
 - 修复：主路径改用 SHOpenFolderAndSelectItems —— 资源管理器自己的
   「打开文件所在位置」用的就是这个 Shell API，路径按 Shell 项目解析而不是
   命令行文本，空格、逗号、方括号、中文与 Unicode、UNC 路径都能原样到达。
-  失败时（例如虚拟 Shell 文件夹或路径刚被删掉）回落到 explorer.exe 的
-  /select，并改用 raw_arg 原样传参，不再经过命令行的引号转义。
-- 新增 2 个回归测试（共 258 项，全部通过）：验证备用命令的引号未被转义，
-  以及 shell_reveal 对不存在的路径如实返回失败；现有 /select 参数测试补充
-  UNC 路径用例。
+  失败时回落到 explorer.exe 的 /select，并改用 raw_arg 原样传参，不再经过
+  命令行的引号转义。
+
+## 2. cmd 终端在含百分号的目录中打开错位置（全面排查转义时新发现）
+- cmd 即使在双引号内也会展开 %VAR%：目录 C:\\100%PATH%x 中的 %PATH%
+  被替换成环境变量值，cd 失败，终端停在父目录（已用原生探针实测）。
+- cmd 参数改为不用引号，按 cmd 规则用脱字符 ^ 逐个转义空格与特殊字符：
+  cd /d C:\\100^%PATH^%x^ ^&^ y。探针验证 %、&、^、!、括号、方括号、
+  分号、逗号、空格、$ 等均能进入正确目录，盘符根目录也正常。
+- PowerShell 侧经同一探针验证无问题：单引号内的 ' 双写，$、[]、&、%、^
+  都按字面进入；-LiteralPath 避免方括号被当成通配符。
+- 顺带核对了其余启动点（7-Zip/WinRAR/tar 解压、Ruffle、Open With、
+  ShellExecuteW 的 lpFile/lpDirectory），都走结构化参数或已正确引用，
+  没有同类问题。
+
+测试 259 项全部通过。
 
 EXE SHA256: {sha256(exe)}
 """

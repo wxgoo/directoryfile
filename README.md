@@ -77,7 +77,7 @@ XP 复古主题（Windows Luna 蓝）：
 git clone https://github.com/wxgoo/directoryfile.git
 cd directoryfile
 cargo build --release          # 产物在 target/release/DirectoryFile.exe
-cargo test                     # 258 个单元测试
+cargo test                     # 259 个单元测试
 ```
 
 命令行参数：

@@ -322,7 +322,25 @@ pub fn terminal_parameters(dir: &Path, shell: TerminalShell) -> String {
     let shown = crate::model::plain_path(dir);
     let text = shown.to_string_lossy();
     match shell {
-        TerminalShell::Cmd => format!("/k cd /d \"{text}\""),
+        TerminalShell::Cmd => {
+            // cmd expands `%VAR%` even inside double quotes, so a folder
+            // named like `100%PATH%x` would make `cd` land elsewhere (or
+            // fail and leave the prompt in the parent). Caret-escaping
+            // outside quotes neutralises `%` and every metacharacter
+            // (`& | < > ^ ( ) , ; = !`) plus spaces in one go.
+            let mut escaped = String::with_capacity(text.len() + 8);
+            for ch in text.chars() {
+                if matches!(
+                    ch,
+                    '&' | '|' | '<' | '>' | '^' | '(' | ')' | '%' | ',' | ';' | '=' | '!' | ' '
+                        | '\t'
+                ) {
+                    escaped.push('^');
+                }
+                escaped.push(ch);
+            }
+            format!("/k cd /d {escaped}")
+        }
         TerminalShell::PowerShell => {
             // -LiteralPath so `[` `]` and wildcard characters in the folder
             // name are taken literally; inside '...' a quote is doubled.
@@ -1151,7 +1169,19 @@ mod tests {
         let dir = PathBuf::from(r"\\?\C:\Work\a b&c");
         assert_eq!(
             terminal_parameters(&dir, TerminalShell::Cmd),
-            r#"/k cd /d "C:\Work\a b&c""#
+            r#"/k cd /d C:\Work\a^ b^&c"#
+        );
+    }
+
+    /// cmd expands `%VAR%` even inside double quotes: a folder named
+    /// `100%PATH%x` silently resolved to a different path and the terminal
+    /// opened in the parent. Caret-escaping has to survive that name.
+    #[test]
+    fn cmd_parameter_escapes_percent_expansion() {
+        let dir = PathBuf::from(r"C:\100%PATH%x & y");
+        assert_eq!(
+            terminal_parameters(&dir, TerminalShell::Cmd),
+            r#"/k cd /d C:\100^%PATH^%x^ ^&^ y"#
         );
     }
 
