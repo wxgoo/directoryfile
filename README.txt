@@ -104,8 +104,9 @@ What is in here
                    the in-place rename field, the folder tree
   src/preview.rs   F3 built-in preview: text/book/image/media loaders, the
                    SWF header reader and the audio/video players
-  src/defaults.rs  registering this program as the program Windows opens
-                   folders with, and giving them back to Explorer
+  src/explorer_cleanup.rs
+                   removing the per-user shell keys left behind by the
+                   retired "default file manager" feature
   src/readme.rs    the manual shown by F1 / Help > About, in Chinese and
                    in English
   src/columns.rs   the four details columns and their dragged widths
@@ -222,8 +223,11 @@ of the bare user profile.
 
 "压缩为 ZIP…" in the context menu packs the selection into a zip archive
 (folders keep their names inside it). A single recognised archive no longer
-shows this command; multi-selections still do. "在此处打开命令行" opens a
-command line in that folder.
+shows this command; multi-selections still do. The "打开终端 / Open terminal"
+submenu starts Command Prompt (cmd) or PowerShell in that folder, each both
+normally and as administrator (the latter via the shell's `runas` verb, so
+Windows shows the UAC prompt). Executable files (exe / com / bat / cmd / msi)
+also get "以管理员身份运行 / Run as administrator".
 
 Every dialog (new folder, rename, delete, conflict, properties, path) has a
 close button in the top right of its title bar, so it can be dismissed
@@ -290,11 +294,10 @@ unpacked one after the other.
 
 Single instance
 ---------------
-Opening the program again - from a shortcut or by double-clicking a folder in
-Explorer while it is the default handler - does not create a second window.
-The folder is sent to the running window, which comes to the front and follows
-that folder, just like Windows Explorer. If the small loopback port is already
-taken by unrelated software, the program still launches normally.
+Opening the program again does not create a second window. The folder is sent
+to the running window, which comes to the front and follows that folder, just
+like Windows Explorer. If the small loopback port is already taken by
+unrelated software, the program still launches normally.
 
 Tree path tracing and colour by type
 ------------------------------------
@@ -306,27 +309,23 @@ amber, documents blue, code green, executables red, data indigo - while folders
 stay neutral. On a dark theme the tints are dimmed toward the background so
 they stay legible without glaring. Both have independent toggles in the toolbar.
 
-Default file manager
---------------------
-Windows has no file-manager picker of its own, so "工具 / Tools > 设置为默认
-资源管理器 / Set as the default file manager" writes the shell keys for
-folders, drives and "This PC" under HKEY_CURRENT_USER. Double-clicking a
-folder in Explorer then opens this program with that folder, and the entry in
-the Explorer context menu is named "Directory File" with the program's icon
-instead of the raw command line. The same menu offers "恢复 Windows 资源管理器
-/ Restore Windows Explorer" to put Explorer back. Restore writes the proper
-Windows command with the folder argument ("C:\Windows\Explorer.exe" "%1") and
-broadcasts a Shell association change, so double-clicking a directory opens
-it immediately instead of landing back in the old window. No administrator
-rights are needed and only your own account is changed - but the registration
-points at the program's current path, so run it from a fixed place before you register
-it.
+Default file manager (removed)
+------------------------------
+The old "设置为默认资源管理器 / Set as the default file manager" feature is
+gone. It wrote per-user shell keys for folders, drives and "This PC" under
+HKEY_CURRENT_USER\Software\Classes, and those overrides shadowed Explorer's
+own open verb: every folder then opened in a fresh window, even after the
+old "Restore Windows Explorer" entry wrote Explorer's command back into the
+same keys. The --set-default / --restore-default options are gone too and
+now just print a notice.
 
-The same two commands work from the command line, which is handy for a
-shortcut:
-
-  DirectoryFile.exe --set-default      register this program, then exit
-  DirectoryFile.exe --restore-default   give the folders back to Explorer
+On start the program now removes that leftover: the three per-user `open`
+verbs (Directory, Directory\Background, Drive), the "This PC" open command,
+and the "open" default verb value - but only while each still holds what the
+old feature wrote (Explorer's own command or a command pointing at
+DirectoryFile.exe). Registry values are never written, and other programs'
+verbs under the same keys are left alone. Nothing else in the program
+changes the shell registry.
 
 The manual
 ----------

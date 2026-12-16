@@ -66,8 +66,8 @@ EPUB / DOCX / CBZ / PDF、音频、MP4 等视频、SWF 都在里面。
 
 单实例
 ------
-再次双击 exe，或在资源管理器里双击文件夹（已设为默认时），不会开出第二个
-窗口：已有窗口会被激活，并跳转到那个文件夹，和 Windows 资源管理器一致。
+再次双击 exe 时不会开出第二个窗口：已有窗口会被激活，并跳转到那个文件夹，
+和 Windows 资源管理器一致。
 
 路径追踪与类型着色
 ------------------
@@ -77,11 +77,12 @@ EPUB / DOCX / CBZ / PDF、音频、MP4 等视频、SWF 都在里面。
 中性色。深色主题下着色会自动压暗，清晰但不刺眼。工具栏「路径追踪」「类型着色」
 两个按钮可分别开关。
 
-默认资源管理器
---------------
-“工具 > 设置为默认资源管理器”会让 Windows 双击文件夹时用本程序打开，
-右键菜单里的条目叫 “Directory File”。“恢复 Windows 资源管理器”可以还原。
-也可以在命令行用 --set-default 和 --restore-default。
+右键菜单
+--------
+文件行和空白处的右键菜单都是自绘的。可执行文件（exe / com / bat / cmd /
+msi）有「以管理员身份运行」；「打开终端」子菜单可以在当前文件夹打开
+命令提示符 (cmd) 或 PowerShell，两种都分别有普通和「以管理员身份」两个
+入口（后者会弹 UAC 提示）。
 
 主题
 ----
@@ -159,9 +160,8 @@ Windows.
 
 Single instance
 ---------------
-Opening the program again, or double-clicking a folder in Explorer while this
-is the default handler, does not create a second window: the running window is
-brought forward and follows that folder, just like Windows Explorer.
+Opening the program again does not create a second window: the running window
+is brought forward and follows that folder, just like Windows Explorer.
 
 Tree path tracing and colour by type
 ------------------------------------
@@ -172,15 +172,12 @@ orchid, video crimson, audio teal, archives amber, documents blue, code green,
 executables red, data indigo; folders stay neutral. Dark themes dim the tints
 so they stay legible without glaring. Two toolbar toggles control them.
 
-Default file manager
---------------------
-"Tools > Set as the default file manager" makes Windows open folders with
-this program; the entry in the Explorer context menu is called "Directory
-File". "Restore Windows Explorer" puts it back: it writes the proper folder
-command with the %1 path argument and refreshes the Shell, so a double-click
-opens the folder you clicked instead of the previous window. The same two
-commands are available on the command line as --set-default and
---restore-default.
+Context menu
+------------
+File rows and empty space share one self-drawn context menu. Executable files
+(exe / com / bat / cmd / msi) get "Run as administrator". The "Open terminal"
+submenu can start Command Prompt (cmd) or PowerShell in the current folder,
+each both normally and as administrator (the latter shows the UAC prompt).
 
 Themes
 ------

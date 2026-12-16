@@ -280,25 +280,169 @@ pub fn start_copy(items: Vec<PathBuf>, dest: PathBuf, moving: bool, policy: Conf
     })
 }
 
-/// Open a command line in this folder.
+/// Which command shell a terminal window runs.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum TerminalShell {
+    Cmd,
+    PowerShell,
+}
+
+impl TerminalShell {
+    /// The program to start for this shell. The absolute path under
+    /// `%SystemRoot%` is preferred; a bare name is the fallback when the
+    /// file is not where a normal Windows install keeps it.
+    #[cfg(windows)]
+    fn program(self) -> PathBuf {
+        let root = std::env::var_os("SystemRoot")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| PathBuf::from(r"C:\Windows"));
+        let candidate = match self {
+            TerminalShell::Cmd => root.join(r"System32\cmd.exe"),
+            TerminalShell::PowerShell => {
+                root.join(r"System32\WindowsPowerShell\v1.0\powershell.exe")
+            }
+        };
+        if candidate.exists() {
+            candidate
+        } else {
+            PathBuf::from(match self {
+                TerminalShell::Cmd => "cmd.exe",
+                TerminalShell::PowerShell => "powershell.exe",
+            })
+        }
+    }
+}
+
+/// The arguments handed to the shell so it stays open and starts in `dir`.
 ///
-/// Unlike the helper programs the preview starts, this one is meant to be
-/// seen: it gets a console window of its own.
-pub fn open_command_line(dir: &Path) {
-    // `cmd` does not understand the `\\?\` prefix, so the folder must be
-    // plain or the console opens in the wrong place.
+/// Kept free of any process launch so the quoting can be unit-tested.
+/// `\\?\` paths are stripped first: neither cmd.exe nor PowerShell can enter
+/// that form, and both would silently start somewhere else.
+pub fn terminal_parameters(dir: &Path, shell: TerminalShell) -> String {
     let shown = crate::model::plain_path(dir);
-    let mut cmd = std::process::Command::new("cmd.exe");
-    cmd.arg("/k");
-    cmd.arg(format!("cd /d \"{}\"", shown.display()));
-    cmd.current_dir(&shown);
+    let text = shown.to_string_lossy();
+    match shell {
+        TerminalShell::Cmd => format!("/k cd /d \"{text}\""),
+        TerminalShell::PowerShell => {
+            // -LiteralPath so `[` `]` and wildcard characters in the folder
+            // name are taken literally; inside '...' a quote is doubled.
+            let escaped = text.replace('\'', "''");
+            format!("-NoExit -Command \"Set-Location -LiteralPath '{escaped}'\"")
+        }
+    }
+}
+
+/// Open cmd.exe or PowerShell in `dir`. With `admin`, Windows is asked for
+/// elevation through the shell's `runas` verb, which shows the usual UAC
+/// prompt; otherwise the terminal starts with the current user's rights.
+pub fn open_terminal(dir: &Path, shell: TerminalShell, admin: bool) -> Result<(), String> {
     #[cfg(windows)]
     {
-        use std::os::windows::process::CommandExt;
-        const CREATE_NEW_CONSOLE: u32 = 0x0000_0010;
-        cmd.creation_flags(CREATE_NEW_CONSOLE);
+        let params = terminal_parameters(dir, shell);
+        let verb = if admin { "runas" } else { "open" };
+        let plain = crate::model::plain_path(dir);
+        shell_execute_verb(verb, &shell.program(), Some(&params), Some(&plain))
     }
-    let _ = cmd.spawn();
+    #[cfg(not(windows))]
+    {
+        let _ = (dir, shell, admin);
+        Err("只有 Windows 才能打开命令提示符或 PowerShell。".into())
+    }
+}
+
+/// Run an executable (or script / installer) as administrator through the
+/// shell's `runas` verb - the same thing Explorer's "Run as administrator"
+/// does, including the UAC prompt.
+pub fn run_as_admin(path: &Path) -> Result<(), String> {
+    #[cfg(windows)]
+    {
+        let plain = crate::model::plain_path(path);
+        shell_execute_verb("runas", &plain, None, plain.parent())
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = path;
+        Err("只有 Windows 才能以管理员身份运行。".into())
+    }
+}
+
+/// Ask the shell to run `verb` on `program`. `ShellExecuteW` returns a value
+/// above 32 on success; at or below 32 it is one of the old error codes.
+#[cfg(windows)]
+fn shell_execute_verb(
+    verb: &str,
+    program: &Path,
+    parameters: Option<&str>,
+    directory: Option<&Path>,
+) -> Result<(), String> {
+    use std::os::windows::ffi::OsStrExt;
+    let wide = |s: &str| -> Vec<u16> { s.encode_utf16().chain(std::iter::once(0)).collect() };
+    let verb_w = wide(verb);
+    let program_w: Vec<u16> = program
+        .as_os_str()
+        .encode_wide()
+        .chain(std::iter::once(0))
+        .collect();
+    let params_w = parameters.map(wide);
+    let dir_w: Option<Vec<u16>> = directory.map(|d| {
+        crate::model::plain_path(d)
+            .as_os_str()
+            .encode_wide()
+            .chain(std::iter::once(0))
+            .collect()
+    });
+    const SW_SHOWNORMAL: i32 = 1;
+    // SAFETY: every string is NUL-terminated UTF-16 and stays alive until the
+    // call returns; absent optional arguments are passed as null.
+    let code = unsafe {
+        ShellExecuteW(
+            std::ptr::null_mut(),
+            verb_w.as_ptr(),
+            program_w.as_ptr(),
+            params_w.as_ref().map_or(std::ptr::null(), |v| v.as_ptr()),
+            dir_w.as_ref().map_or(std::ptr::null(), |v| v.as_ptr()),
+            SW_SHOWNORMAL,
+        )
+    };
+    if code > 32 {
+        Ok(())
+    } else {
+        Err(shell_error_message(code as isize))
+    }
+}
+
+/// Turn a `ShellExecuteW` error code (anything at or below 32) into a line
+/// the toast can show.
+#[cfg(windows)]
+fn shell_error_message(code: isize) -> String {
+    let reason = match code {
+        0 => "系统资源不足",
+        2 => "找不到指定的文件",
+        3 => "找不到指定的路径",
+        5 => "拒绝访问（若弹出 UAC 提示，可能是被取消了）",
+        26 => "共享冲突",
+        27 => "文件名不完整",
+        28 => "文件名超长",
+        29 => "不支持该操作",
+        30 => "访问被拒绝",
+        31 => "没有关联的应用程序",
+        32 => "找不到所需的 DLL",
+        _ => "未知错误",
+    };
+    format!("{reason}（错误码 {code}）")
+}
+
+#[cfg(windows)]
+#[link(name = "shell32")]
+extern "system" {
+    fn ShellExecuteW(
+        hwnd: *mut std::ffi::c_void,
+        operation: *const u16,
+        file: *const u16,
+        parameters: *const u16,
+        directory: *const u16,
+        show_cmd: i32,
+    ) -> isize;
 }
 
 /// Delete items.
@@ -999,6 +1143,35 @@ fn start_extract_inner(items: Vec<(PathBuf, PathBuf)>, force_external: bool) -> 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// cmd starts in the clicked folder, stays open, and gets a plain path
+    /// (the `\\?\` form would make it start somewhere else).
+    #[test]
+    fn the_cmd_terminal_stays_open_in_a_plain_folder() {
+        let dir = PathBuf::from(r"\\?\C:\Work\a b&c");
+        assert_eq!(
+            terminal_parameters(&dir, TerminalShell::Cmd),
+            r#"/k cd /d "C:\Work\a b&c""#
+        );
+    }
+
+    /// PowerShell gets -NoExit and a literal, single-quoted path: brackets
+    /// are not wildcards and a quote in the name is doubled.
+    #[test]
+    fn the_powershell_terminal_stays_open_in_a_literal_folder() {
+        let dir = PathBuf::from(r"C:\Work\it's [test]");
+        assert_eq!(
+            terminal_parameters(&dir, TerminalShell::PowerShell),
+            r#"-NoExit -Command "Set-Location -LiteralPath 'C:\Work\it''s [test]'""#
+        );
+    }
+
+    #[test]
+    fn shell_error_codes_become_readable_messages() {
+        assert!(shell_error_message(5).contains("拒绝访问"));
+        assert!(shell_error_message(5).contains("5"));
+        assert!(shell_error_message(2).contains("找不到"));
+    }
 
     fn temp_dir(tag: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!(

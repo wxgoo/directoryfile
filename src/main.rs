@@ -13,8 +13,8 @@ mod clipboard;
 mod colorize;
 mod commands;
 mod compare;
-mod defaults;
 mod drives;
+mod explorer_cleanup;
 mod icons;
 mod lang;
 mod model;
@@ -47,13 +47,14 @@ fn print_help() {
     println!("  --lang zh|en           start in Chinese (default) or English");
     println!("  --theme bright|dark|warm|xp|sage  start with a colour theme");
     println!("                        system = follow Windows, time = follow the clock");
-    println!("  --set-default          register this program as the program Windows");
-    println!("                        opens folders with, then exit");
-    println!("  --restore-default      give the folders back to Windows Explorer");
     println!("  -h, --help             show this text");
 }
 
 fn main() -> eframe::Result<()> {
+    // The retired "set as default file manager" feature left per-user shell
+    // overrides behind that make Explorer open a new window for every folder.
+    // Remove them before anything else; once gone this does nothing.
+    explorer_cleanup::cleanup_legacy();
     let mut screenshot: Option<PathBuf> = None;
     let mut lang: Option<lang::Lang> = None;
     let mut theme: Option<theme::Theme> = None;
@@ -98,33 +99,11 @@ fn main() -> eframe::Result<()> {
                 i += 2;
                 continue;
             }
-            "--set-default" => {
-                match defaults::register() {
-                    Ok(()) => {
-                        println!(
-                            "registered: {}",
-                            defaults::handler_command()
-                        );
-                        println!("double-clicking a folder now opens this program.");
-                        return Ok(());
-                    }
-                    Err(e) => {
-                        eprintln!("could not register: {e}");
-                        return Ok(());
-                    }
-                }
-            }
-            "--restore-default" => {
-                match defaults::restore_explorer() {
-                    Ok(()) => {
-                        println!("Windows Explorer handles folders again.");
-                        return Ok(());
-                    }
-                    Err(e) => {
-                        eprintln!("could not restore Explorer: {e}");
-                        return Ok(());
-                    }
-                }
+            "--set-default" | "--restore-default" => {
+                eprintln!(
+                    "{arg} was removed: DirectoryFile no longer changes the Windows shell registry."
+                );
+                return Ok(());
             }
             "-h" | "--help" => {
                 print_help();
