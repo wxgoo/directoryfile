@@ -24,7 +24,8 @@ Directory File（内部代号 **FilePilot**）是一个**双栏**文件管理器
 * **不装第三方东西也能干活**：解压 zip/tar/tar.gz、读 EPUB/DOCX/PDF/CBZ、算 MD5、
   改音频标签、批量改名、写 CSV 导出清单，全部内置。
 * **和 Windows 好好相处**：剪贴板互通（可以在资源管理器里复制、在这里粘贴）、
-  删除进回收站可还原。
+  删除进回收站可还原；复制/移动/覆盖遇到需要管理员权限的位置（如
+  Program Files）会提示并以管理员身份重试（UAC），在隐藏的管理员进程中完成。
 
 ## 功能 Features
 
@@ -77,7 +78,7 @@ XP 复古主题（Windows Luna 蓝）：
 git clone https://github.com/wxgoo/directoryfile.git
 cd directoryfile
 cargo build --release          # 产物在 target/release/DirectoryFile.exe
-cargo test                     # 259 个单元测试
+cargo test                     # 262 个单元测试
 ```
 
 命令行参数：

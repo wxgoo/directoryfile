@@ -525,6 +525,25 @@ pub fn job_failed(ok: usize, failed: usize, first: &str) -> String {
     }
 }
 
+/// The opening line of the "administrator rights required" dialog shown
+/// after a copy or move was refused with "access denied".
+pub fn needs_admin_message(moving: bool, dest: &str, items: usize) -> String {
+    match (cur(), moving, items > 1) {
+        (Lang::Zh, false, false) => format!("无法复制到「{dest}」：拒绝访问。"),
+        (Lang::Zh, false, true) => format!("这 {items} 个项目无法复制到「{dest}」：拒绝访问。"),
+        (Lang::Zh, true, false) => format!("无法移动到「{dest}」：拒绝访问。"),
+        (Lang::Zh, true, true) => format!("这 {items} 个项目无法移动到「{dest}」：拒绝访问。"),
+        (Lang::En, false, false) => format!("Cannot copy to “{dest}”: access is denied."),
+        (Lang::En, false, true) => {
+            format!("These {items} items cannot be copied to “{dest}”: access is denied.")
+        }
+        (Lang::En, true, false) => format!("Cannot move to “{dest}”: access is denied."),
+        (Lang::En, true, true) => {
+            format!("These {items} items cannot be moved to “{dest}”: access is denied.")
+        }
+    }
+}
+
 /// "Copying 3 item(s) 1/3" while a job runs.
 pub fn job_progress(label: &str, done: usize, total: usize) -> String {
     match cur() {

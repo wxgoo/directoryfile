@@ -134,6 +134,15 @@ enum Dialog {
         moving: bool,
         conflicts: Vec<PathBuf>,
     },
+    /// A copy or move was refused with "access denied": offer to repeat it
+    /// with administrator rights, the way Explorer asks for elevation.
+    NeedsAdmin {
+        items: Vec<PathBuf>,
+        dest: PathBuf,
+        moving: bool,
+        policy: ConflictPolicy,
+        error: String,
+    },
     Path {
         pane: usize,
         buf: String,
@@ -343,6 +352,17 @@ pub struct App {
     /// The folder a finished job produced; it is opened in the active pane
     /// so an extraction lands the person in the new files.
     reveal_after_job: Option<PathBuf>,
+    /// The copy / move behind the running job, kept so an "access denied"
+    /// failure can be repeated with administrator rights.
+    transfer: Option<ops::TransferRequest>,
+    /// An elevated retry running on a worker thread: its label and the
+    /// channel it reports on.
+    elevated: Option<(
+        String,
+        std::sync::mpsc::Receiver<
+            Result<crate::elevate::ElevatedOutcome, crate::elevate::ElevationError>,
+        >,
+    )>,
     /// Listener for folders sent by other Directory File processes that were
     /// started while this window was already running.
     instance: Option<crate::single_instance::Guard>,
@@ -1008,6 +1028,8 @@ impl App {
             lang: lang_choice.unwrap_or(lang::Lang::Zh),
             pending_rename: None,
             reveal_after_job: None,
+            transfer: None,
+            elevated: None,
             instance,
         };
         app.toolbar_buttons = crate::toolbar_config::load_buttons();
@@ -1023,6 +1045,14 @@ impl App {
                 app.dialog = Some(Dialog::Recycle {
                     entries: crate::recycle::entries(),
                     checked: HashSet::new(),
+                });
+            } else if which == "needsadmin" {
+                app.dialog = Some(Dialog::NeedsAdmin {
+                    items: vec![PathBuf::from(r"C:\Users\anan\pcmgr_console.exe")],
+                    dest: PathBuf::from(r"C:\Program Files\pcmgr-console"),
+                    moving: false,
+                    policy: ConflictPolicy::Replace,
+                    error: "pcmgr_console.exe: 拒绝访问。 (os error 5)".into(),
                 });
             } else {
                 let sample = start_path.join("示例文件.txt");
@@ -1247,14 +1277,21 @@ impl App {
             new_sizes.extend(job.sizes.iter().cloned());
             job.sizes.clear();
             if job.finished {
-                done = Some((job.ok, job.failed.clone(), job.cancelled, job.label.clone()));
+                done = Some((
+                    job.ok,
+                    job.failed.clone(),
+                    job.cancelled,
+                    job.label.clone(),
+                    job.needs_admin.clone(),
+                ));
             }
         }
         for (p, s) in new_sizes {
             self.sizes.insert(p, s);
         }
-        if let Some((ok, failed, cancelled, label)) = done {
+        if let Some((ok, failed, cancelled, label, denied)) = done {
             self.job = None;
+            let request = self.transfer.take();
             for i in 0..2 {
                 self.panes[i].tab_mut().reload(&self.opts);
             }
@@ -1263,6 +1300,23 @@ impl App {
             if let Some(dest) = self.reveal_after_job.take() {
                 if dest.is_dir() {
                     self.panes[self.active].tab_mut().navigate(dest, &self.opts);
+                }
+            }
+            // A copy or move Windows refused with "access denied" is what
+            // Explorer answers with a UAC prompt: offer to repeat just the
+            // refused items with administrator rights. When this process is
+            // already elevated another retry cannot help - report as usual.
+            if !denied.is_empty() && !crate::elevate::is_elevated() {
+                if let Some(request) = request {
+                    let error = failed.first().cloned().unwrap_or_default();
+                    self.dialog = Some(Dialog::NeedsAdmin {
+                        items: denied,
+                        dest: request.dest,
+                        moving: request.moving,
+                        policy: request.policy,
+                        error,
+                    });
+                    return;
                 }
             }
             let msg = if !failed.is_empty() {
@@ -1274,6 +1328,90 @@ impl App {
             };
             self.toast(ctx, msg);
         }
+    }
+
+    /// Collect the answer from an elevated retry, if it has arrived.
+    fn poll_elevated(&mut self, ctx: &egui::Context) {
+        let Some((_, rx)) = self.elevated.as_ref() else {
+            return;
+        };
+        let result = match rx.try_recv() {
+            Ok(r) => r,
+            Err(std::sync::mpsc::TryRecvError::Empty) => return,
+            Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                // The worker vanished without an answer; report it once.
+                Err(crate::elevate::ElevationError::Failed(
+                    "提权进程没有返回结果".into(),
+                ))
+            }
+        };
+        let (label, _) = self.elevated.take().expect("checked above");
+        for i in 0..2 {
+            self.panes[i].tab_mut().reload(&self.opts);
+        }
+        let msg = match result {
+            Ok(outcome) => {
+                if !outcome.failed.is_empty() {
+                    lang::job_failed(outcome.ok, outcome.failed.len(), &outcome.failed[0])
+                } else if outcome.cancelled {
+                    lang::job_stopped(outcome.ok)
+                } else {
+                    lang::job_done(&label, outcome.ok)
+                }
+            }
+            Err(crate::elevate::ElevationError::Cancelled) => lang::bi(
+                "已取消管理员授权，文件没有改动。",
+                "Elevation was cancelled; nothing was changed.",
+            )
+            .to_string(),
+            Err(crate::elevate::ElevationError::Failed(e)) => format!(
+                "{}：{e}",
+                lang::bi("以管理员身份重试失败", "Retrying as administrator failed")
+            ),
+        };
+        self.toast(ctx, msg);
+    }
+
+    /// Ask Windows for administrator rights and repeat `request` in an
+    /// elevated helper process. The UAC prompt is raised from the worker
+    /// thread, so the window keeps drawing while it waits.
+    fn start_elevated_transfer(&mut self, ctx: &egui::Context, request: ops::TransferRequest) {
+        if self.elevated.is_some() {
+            self.toast(
+                ctx,
+                lang::bi(
+                    "已有管理员操作在进行中，请先完成它",
+                    "An elevated operation is already running",
+                )
+                .into(),
+            );
+            return;
+        }
+        if self.job.is_some() {
+            self.toast(ctx, lang::t(lang::Key::WaitForJob).to_string());
+            return;
+        }
+        let label = if request.moving {
+            lang::moving(request.items.len())
+        } else {
+            lang::copying(request.items.len())
+        };
+        let (tx, rx) = std::sync::mpsc::channel();
+        let repaint = ctx.clone();
+        std::thread::spawn(move || {
+            let result = crate::elevate::run_elevated_transfer(&request);
+            let _ = tx.send(result);
+            repaint.request_repaint();
+        });
+        self.elevated = Some((label, rx));
+        self.toast(
+            ctx,
+            lang::bi(
+                "正在请求管理员权限…",
+                "Asking Windows for administrator rights…",
+            )
+            .into(),
+        );
     }
 
     fn toast(&mut self, ctx: &egui::Context, msg: String) {
@@ -2323,6 +2461,12 @@ impl App {
         if self.job.is_some() {
             return;
         }
+        self.transfer = Some(ops::TransferRequest {
+            items: items.clone(),
+            dest: dest.clone(),
+            moving,
+            policy: self.policy,
+        });
         self.job = Some(ops::start_copy(items, dest, moving, self.policy));
     }
 
@@ -4253,6 +4397,95 @@ if std::env::var_os("FILEPILOT_EXTRACT_MENU_DEMO").is_some() {
                         close = true;
                     }
                 }
+                Dialog::NeedsAdmin {
+                    items,
+                    dest,
+                    moving,
+                    policy,
+                    error,
+                } => {
+                    let items = items.clone();
+                    let dest = dest.clone();
+                    let moving = *moving;
+                    let policy = *policy;
+                    let error = error.clone();
+                    let mut go = false;
+                    let mut win_open = true;
+                    let names: Vec<String> = items
+                        .iter()
+                        .take(6)
+                        .map(|p| {
+                            p.file_name()
+                                .map(|n| n.to_string_lossy().to_string())
+                                .unwrap_or_else(|| pretty_path(p))
+                        })
+                        .collect();
+                    Self::dialog_window(
+                        lang::bi("需要管理员权限", "Administrator permission required"),
+                        &mut win_open,
+                        ctx,
+                        [520.0, 290.0],
+                        [340.0, 200.0],
+                    )
+                    .show(ctx, |ui| {
+                        ui.label(lang::needs_admin_message(
+                            moving,
+                            &pretty_path(&dest),
+                            items.len(),
+                        ));
+                        ui.add_space(4.0);
+                        ui.label(
+                            egui::RichText::new(lang::bi(
+                                "以管理员身份重试时，Windows 会弹出 UAC 提示，请选择“是”继续。",
+                                "Retrying as administrator shows the UAC prompt; choose “Yes” to continue.",
+                            ))
+                            .color(ui::TEXT_DIM()),
+                        );
+                        ui.add_space(6.0);
+                        for n in &names {
+                            ui.label(format!("  •  {n}"));
+                        }
+                        if items.len() > names.len() {
+                            ui.label(lang::and_more(items.len() - names.len()));
+                        }
+                        ui.add_space(4.0);
+                        ui.label(egui::RichText::new(&error).color(ui::TEXT_DIM()));
+                        ui.add_space(10.0);
+                        ui.horizontal(|ui| {
+                            if ui
+                                .button(lang::bi(
+                                    "以管理员身份重试",
+                                    "Retry as administrator",
+                                ))
+                                .clicked()
+                            {
+                                go = true;
+                            }
+                            if ui.button(lang::t(lang::Key::Cancel)).clicked() {
+                                close = true;
+                            }
+                        });
+                    });
+                    if !win_open {
+                        close = true;
+                    }
+                    if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+                        close = true;
+                    }
+                    if ctx.input(|i| i.key_pressed(egui::Key::Enter)) {
+                        go = true;
+                    }
+                    if go {
+                        let request = ops::TransferRequest {
+                            items,
+                            dest,
+                            moving,
+                            policy,
+                        };
+                        self.start_elevated_transfer(ctx, request);
+                        close = true;
+                    }
+                }
                 Dialog::Conflict {
                     items,
                     dest,
@@ -5190,6 +5423,7 @@ impl eframe::App for App {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.setup(ctx);
         self.poll_job(ctx);
+        self.poll_elevated(ctx);
         let mut actions: Vec<Action> = Vec::new();
         // A second launch sends its folder here instead of opening a new
         // window. Bring this one to the front and follow the folder.
@@ -6192,6 +6426,8 @@ mod pane_tests {
             lang: lang::Lang::Zh,
             pending_rename: None,
             reveal_after_job: None,
+            transfer: None,
+            elevated: None,
             instance: None,
         }
     }

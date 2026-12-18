@@ -7,11 +7,32 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::Arc;
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, serde::Serialize, serde::Deserialize)]
 pub enum ConflictPolicy {
     Skip,
     Replace,
     Rename,
+}
+
+/// One copy or move request. It is passed to the elevated helper when the
+/// destination refuses the write with "access denied", so the transfer can
+/// be repeated with administrator rights.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct TransferRequest {
+    pub items: Vec<PathBuf>,
+    pub dest: PathBuf,
+    pub moving: bool,
+    pub policy: ConflictPolicy,
+}
+
+/// What running one transfer produced. `denied` lists the items Windows
+/// refused with "access denied" (os error 5) - the ones an elevated retry
+/// can get past.
+pub struct TransferOutcome {
+    pub ok: usize,
+    pub failed: Vec<String>,
+    pub denied: Vec<PathBuf>,
+    pub cancelled: bool,
 }
 
 // The words for these three choices live in lang.rs (see lang::policy).
@@ -30,6 +51,9 @@ pub enum JobEvent {
     },
     /// One folder's total size, for "calculate folder sizes".
     FolderSize(PathBuf, u64),
+    /// Copy / move items that failed because Windows said "access denied".
+    /// Emitted before `Done`; an elevated retry can repeat just these.
+    NeedsAdmin(Vec<PathBuf>),
 }
 
 pub struct Job {
@@ -44,6 +68,8 @@ pub struct Job {
     pub failed: Vec<String>,
     pub cancelled: bool,
     pub sizes: Vec<(PathBuf, u64)>,
+    /// Items the last copy / move failed on with "access denied".
+    pub needs_admin: Vec<PathBuf>,
 }
 
 impl Job {
@@ -74,6 +100,9 @@ impl Job {
                     self.sizes.push((path, size));
                     self.done = self.done.saturating_add(1);
                 }
+                JobEvent::NeedsAdmin(items) => {
+                    self.needs_admin = items;
+                }
             }
         }
     }
@@ -99,40 +128,55 @@ fn unique_name(dir: &Path, name: &str) -> PathBuf {
     dir.join(format!("{stem} (copy)"))
 }
 
-fn target_for(src: &Path, dest_dir: &Path, policy: ConflictPolicy) -> Option<PathBuf> {
-    let name = src.file_name()?.to_string_lossy().to_string();
+fn target_for(
+    src: &Path,
+    dest_dir: &Path,
+    policy: ConflictPolicy,
+) -> std::io::Result<Option<PathBuf>> {
+    let Some(name) = src.file_name() else {
+        return Ok(None);
+    };
+    let name = name.to_string_lossy().to_string();
     let direct = dest_dir.join(&name);
     if !direct.exists() {
-        return Some(direct);
+        return Ok(Some(direct));
     }
     // Copying a folder into itself or into its own child would recurse forever.
     if src.is_dir() && dest_dir.starts_with(src) {
-        return None;
+        return Ok(None);
     }
     match policy {
-        ConflictPolicy::Skip => None,
+        ConflictPolicy::Skip => Ok(None),
         ConflictPolicy::Replace => {
+            // Keep the removal error: an overwrite in a protected folder is
+            // refused here with "access denied", and that must be reported
+            // (and offered an elevated retry) rather than hidden.
             if direct.is_dir() {
-                let _ = fs::remove_dir_all(&direct);
+                fs::remove_dir_all(&direct)?;
             } else {
-                let _ = fs::remove_file(&direct);
+                fs::remove_file(&direct)?;
             }
-            Some(direct)
+            Ok(Some(direct))
         }
-        ConflictPolicy::Rename => Some(unique_name(dest_dir, &name)),
+        ConflictPolicy::Rename => Ok(Some(unique_name(dest_dir, &name))),
     }
 }
 
-fn copy_tree(src: &Path, target: &Path, cancel: &AtomicBool, bytes: &AtomicU64) -> Result<(), String> {
+fn copy_tree(
+    src: &Path,
+    target: &Path,
+    cancel: &AtomicBool,
+    bytes: &AtomicU64,
+) -> std::io::Result<()> {
     if cancel.load(Ordering::Relaxed) {
         return Ok(());
     }
-    let meta = fs::symlink_metadata(src).map_err(|e| e.to_string())?;
+    let meta = fs::symlink_metadata(src)?;
     if meta.is_dir() {
-        fs::create_dir_all(target).map_err(|e| e.to_string())?;
-        let rd = fs::read_dir(src).map_err(|e| e.to_string())?;
+        fs::create_dir_all(target)?;
+        let rd = fs::read_dir(src)?;
         for item in rd {
-            let item = item.map_err(|e| e.to_string())?;
+            let item = item?;
             let child_target = target.join(item.file_name());
             copy_tree(&item.path(), &child_target, cancel, bytes)?;
             if cancel.load(Ordering::Relaxed) {
@@ -141,13 +185,18 @@ fn copy_tree(src: &Path, target: &Path, cancel: &AtomicBool, bytes: &AtomicU64) 
         }
         Ok(())
     } else {
-        fs::copy(src, target).map_err(|e| e.to_string())?;
+        fs::copy(src, target)?;
         bytes.fetch_add(meta.len(), Ordering::Relaxed);
         Ok(())
     }
 }
 
-fn move_one(src: &Path, target: &Path, cancel: &AtomicBool, bytes: &AtomicU64) -> Result<(), String> {
+fn move_one(
+    src: &Path,
+    target: &Path,
+    cancel: &AtomicBool,
+    bytes: &AtomicU64,
+) -> std::io::Result<()> {
     if fs::rename(src, target).is_ok() {
         return Ok(());
     }
@@ -157,10 +206,19 @@ fn move_one(src: &Path, target: &Path, cancel: &AtomicBool, bytes: &AtomicU64) -
         return Ok(());
     }
     if src.is_dir() {
-        fs::remove_dir_all(src).map_err(|e| e.to_string())
+        fs::remove_dir_all(src)
     } else {
-        fs::remove_file(src).map_err(|e| e.to_string())
+        fs::remove_file(src)
     }
+}
+
+/// Does this error mean "Windows refused because of missing rights"?
+///
+/// Writing into `C:\Program Files`, replacing a protected file, or moving a
+/// protected one out all come back as os error 5, which is exactly what an
+/// elevated retry can get past.
+pub fn is_permission_denied(error: &std::io::Error) -> bool {
+    error.kind() == std::io::ErrorKind::PermissionDenied || error.raw_os_error() == Some(5)
 }
 
 fn spawn(label: String, work: impl FnOnce(&Sender<JobEvent>, &AtomicBool) + Send + 'static) -> Job {
@@ -182,6 +240,7 @@ fn spawn(label: String, work: impl FnOnce(&Sender<JobEvent>, &AtomicBool) + Send
         failed: Vec::new(),
         cancelled: false,
         sizes: Vec::new(),
+        needs_admin: Vec::new(),
     }
 }
 
@@ -233,6 +292,69 @@ fn model_folder_size(dir: &Path, cancel: &AtomicBool, bytes: &mut u64) {
     }
 }
 
+/// Run one copy or move on the calling thread.
+///
+/// Shared by the worker thread behind `start_copy` and by the elevated helper
+/// (`elevate.rs`) that repeats the transfer with administrator rights, so the
+/// two paths cannot drift apart. `progress` receives (done, total, name).
+pub fn run_transfer(
+    items: &[PathBuf],
+    dest: &Path,
+    moving: bool,
+    policy: ConflictPolicy,
+    cancel: &AtomicBool,
+    progress: &mut dyn FnMut(usize, usize, &str),
+) -> TransferOutcome {
+    let total = items.len();
+    let mut ok = 0usize;
+    let mut failed = Vec::new();
+    let mut denied = Vec::new();
+    let bytes = AtomicU64::new(0);
+    for (n, src) in items.iter().enumerate() {
+        if cancel.load(Ordering::Relaxed) {
+            break;
+        }
+        let name = src
+            .file_name()
+            .map(|s| s.to_string_lossy().to_string())
+            .unwrap_or_default();
+        progress(n, total, &name);
+        let target = match target_for(src, dest, policy) {
+            Ok(Some(target)) => target,
+            // Skipped (the destination already has it and the policy says
+            // to keep the existing one): neither a success nor a failure.
+            Ok(None) => continue,
+            Err(e) => {
+                if is_permission_denied(&e) {
+                    denied.push(src.clone());
+                }
+                failed.push(format!("{name}: {e}"));
+                continue;
+            }
+        };
+        let r = if moving {
+            move_one(src, &target, cancel, &bytes)
+        } else {
+            copy_tree(src, &target, cancel, &bytes)
+        };
+        match r {
+            Ok(()) => ok += 1,
+            Err(e) => {
+                if is_permission_denied(&e) {
+                    denied.push(src.clone());
+                }
+                failed.push(format!("{name}: {e}"));
+            }
+        }
+    }
+    TransferOutcome {
+        ok,
+        failed,
+        denied,
+        cancelled: cancel.load(Ordering::Relaxed),
+    }
+}
+
 pub fn start_copy(items: Vec<PathBuf>, dest: PathBuf, moving: bool, policy: ConflictPolicy) -> Job {
     let label = if moving {
         crate::lang::moving(items.len())
@@ -240,42 +362,20 @@ pub fn start_copy(items: Vec<PathBuf>, dest: PathBuf, moving: bool, policy: Conf
         crate::lang::copying(items.len())
     };
     spawn(label, move |tx, cancel| {
-        let total = items.len();
-        let mut ok = 0usize;
-        let mut failed = Vec::new();
-        let bytes = AtomicU64::new(0);
-        for (n, src) in items.iter().enumerate() {
-            if cancel.load(Ordering::Relaxed) {
-                break;
-            }
-            let name = src
-                .file_name()
-                .map(|s| s.to_string_lossy().to_string())
-                .unwrap_or_default();
+        let mut outcome = run_transfer(&items, &dest, moving, policy, cancel, &mut |done, total, current| {
             let _ = tx.send(JobEvent::Progress {
-                done: n,
+                done,
                 total,
-                current: name.clone(),
+                current: current.to_string(),
             });
-            match target_for(src, &dest, policy) {
-                None => continue,
-                Some(target) => {
-                    let r = if moving {
-                        move_one(src, &target, cancel, &bytes)
-                    } else {
-                        copy_tree(src, &target, cancel, &bytes)
-                    };
-                    match r {
-                        Ok(_) => ok += 1,
-                        Err(e) => failed.push(format!("{name}: {e}")),
-                    }
-                }
-            }
+        });
+        if !outcome.denied.is_empty() {
+            let _ = tx.send(JobEvent::NeedsAdmin(std::mem::take(&mut outcome.denied)));
         }
         let _ = tx.send(JobEvent::Done {
-            ok,
-            failed,
-            cancelled: cancel.load(Ordering::Relaxed),
+            ok: outcome.ok,
+            failed: outcome.failed,
+            cancelled: outcome.cancelled,
         });
     })
 }

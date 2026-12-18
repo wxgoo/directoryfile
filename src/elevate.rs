@@ -1,0 +1,422 @@
+//! Repeat a refused copy or move with administrator rights.
+//!
+//! Windows Explorer does the same thing when a copy is refused with "access
+//! denied": it asks for elevation through UAC and carries on with the
+//! administrator's token. Here the transfer is written to a small job file,
+//! this program is started again through the shell's `runas` verb as
+//!
+//!     DirectoryFile.exe --elevated-copy <job.json> <result.json>
+//!
+//! and that hidden helper runs the transfer and writes back what happened.
+//! The parent waits on the process and reads the result file.
+
+use crate::ops::{ConflictPolicy, TransferRequest};
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering};
+
+/// What the elevated helper reports back through the result file.
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub struct ElevatedOutcome {
+    pub ok: usize,
+    pub failed: Vec<String>,
+    pub cancelled: bool,
+}
+
+/// Why an elevated retry did not produce a result.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ElevationError {
+    /// The person said no at the UAC prompt.
+    Cancelled,
+    /// The helper could not be started, or left no usable answer.
+    Failed(String),
+}
+
+static COUNTER: AtomicU64 = AtomicU64::new(0);
+
+/// A fresh pair of job / result paths in the temp folder.
+fn temp_paths() -> (PathBuf, PathBuf) {
+    let n = COUNTER.fetch_add(1, Ordering::Relaxed);
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis())
+        .unwrap_or(0);
+    let base = std::env::temp_dir();
+    let stem = format!("directoryfile-elevated-{}-{stamp}-{n}", std::process::id());
+    (
+        base.join(format!("{stem}.job.json")),
+        base.join(format!("{stem}.result.json")),
+    )
+}
+
+/// Quote one argument for a Windows command line the way `CommandLineToArgvW`
+/// and the C runtime parse it: wrap in double quotes, double the backslashes
+/// that stand before a quote, and double any trailing backslashes so they do
+/// not escape the closing quote.
+fn quote_arg(arg: &str) -> String {
+    let mut out = String::with_capacity(arg.len() + 2);
+    out.push('"');
+    let mut backslashes = 0usize;
+    for ch in arg.chars() {
+        match ch {
+            '\\' => {
+                backslashes += 1;
+                out.push('\\');
+            }
+            '"' => {
+                for _ in 0..backslashes {
+                    out.push('\\');
+                }
+                out.push('\\');
+                out.push('"');
+                backslashes = 0;
+            }
+            _ => {
+                backslashes = 0;
+                out.push(ch);
+            }
+        }
+    }
+    for _ in 0..backslashes {
+        out.push('\\');
+    }
+    out.push('"');
+    out
+}
+
+/// Is this process already running with the administrator's full token?
+///
+/// Without elevation an "access denied" copy may succeed once Windows hands
+/// out an elevated token; if we already have one, retrying the same way
+/// cannot help.
+#[cfg(windows)]
+pub fn is_elevated() -> bool {
+    #[repr(C)]
+    struct TokenElevation {
+        token_is_elevated: u32,
+    }
+    const TOKEN_QUERY: u32 = 0x0008;
+    const TOKEN_ELEVATION_CLASS: u32 = 20;
+    extern "system" {
+        #[link(name = "advapi32")]
+        fn OpenProcessToken(process: *mut std::ffi::c_void, access: u32, token: *mut *mut std::ffi::c_void) -> i32;
+        #[link(name = "advapi32")]
+        fn GetTokenInformation(
+            token: *mut std::ffi::c_void,
+            class: u32,
+            info: *mut std::ffi::c_void,
+            len: u32,
+            ret_len: *mut u32,
+        ) -> i32;
+        #[link(name = "kernel32")]
+        fn GetCurrentProcess() -> *mut std::ffi::c_void;
+        #[link(name = "kernel32")]
+        fn CloseHandle(handle: *mut std::ffi::c_void) -> i32;
+    }
+    // SAFETY: the token handle comes from OpenProcessToken and is closed
+    // before returning; the out buffer is sized for TOKEN_ELEVATION.
+    unsafe {
+        let mut token = std::ptr::null_mut();
+        if OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token) == 0 {
+            return false;
+        }
+        let mut elevation = TokenElevation { token_is_elevated: 0 };
+        let mut ret_len = 0u32;
+        let ok = GetTokenInformation(
+            token,
+            TOKEN_ELEVATION_CLASS,
+            &mut elevation as *mut _ as *mut std::ffi::c_void,
+            std::mem::size_of::<TokenElevation>() as u32,
+            &mut ret_len,
+        );
+        CloseHandle(token);
+        ok != 0 && elevation.token_is_elevated != 0
+    }
+}
+
+#[cfg(not(windows))]
+pub fn is_elevated() -> bool {
+    false
+}
+
+#[cfg(windows)]
+#[repr(C)]
+struct ShellExecuteInfoW {
+    cb_size: u32,
+    f_mask: u32,
+    hwnd: *mut std::ffi::c_void,
+    lp_verb: *const u16,
+    lp_file: *const u16,
+    lp_parameters: *const u16,
+    lp_directory: *const u16,
+    n_show: i32,
+    h_inst_app: *mut std::ffi::c_void,
+    lp_id_list: *mut std::ffi::c_void,
+    lp_class: *const u16,
+    hkey_class: *mut std::ffi::c_void,
+    dw_hot_key: u32,
+    h_icon_or_monitor: *mut std::ffi::c_void,
+    h_process: *mut std::ffi::c_void,
+}
+
+/// Start `program` elevated with `runas`, wait for it to exit and return its
+/// exit code.
+#[cfg(windows)]
+fn shell_execute_runas_wait(
+    program: &std::path::Path,
+    parameters: &str,
+) -> Result<u32, ElevationError> {
+    use std::os::windows::ffi::OsStrExt;
+    const SEE_MASK_NOCLOSEPROCESS: u32 = 0x0000_0040;
+    const SEE_MASK_FLAG_NO_UI: u32 = 0x0000_0400;
+    const SW_HIDE: i32 = 0;
+    const INFINITE: u32 = 0xFFFF_FFFF;
+    const WAIT_OBJECT_0: u32 = 0;
+    const ERROR_CANCELLED: i32 = 1223;
+    const COINIT_APARTMENTTHREADED: u32 = 0x2;
+    const COINIT_DISABLE_OLE1DDE: u32 = 0x4;
+
+    extern "system" {
+        #[link(name = "shell32")]
+        fn ShellExecuteExW(info: *mut ShellExecuteInfoW) -> i32;
+        #[link(name = "kernel32")]
+        fn WaitForSingleObject(handle: *mut std::ffi::c_void, milliseconds: u32) -> u32;
+        #[link(name = "kernel32")]
+        fn GetExitCodeProcess(handle: *mut std::ffi::c_void, code: *mut u32) -> i32;
+        #[link(name = "kernel32")]
+        fn CloseHandle(handle: *mut std::ffi::c_void) -> i32;
+        #[link(name = "ole32")]
+        fn CoInitializeEx(reserved: *mut std::ffi::c_void, flags: u32) -> i32;
+        #[link(name = "ole32")]
+        fn CoUninitialize();
+    }
+
+    let wide = |s: &str| -> Vec<u16> { s.encode_utf16().chain(std::iter::once(0)).collect() };
+    let verb_w = wide("runas");
+    let file_w: Vec<u16> = program
+        .as_os_str()
+        .encode_wide()
+        .chain(std::iter::once(0))
+        .collect();
+    let params_w = wide(parameters);
+
+    // ShellExecuteEx may load shell extensions, which expect COM on this
+    // thread. The worker thread starts without it, so set it up and pair the
+    // release; S_FALSE (1) also means it has to be paired.
+    let hr = unsafe {
+        CoInitializeEx(
+            std::ptr::null_mut(),
+            COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE,
+        )
+    };
+    let com_owned = hr >= 0;
+
+    let mut info: ShellExecuteInfoW = unsafe { std::mem::zeroed() };
+    info.cb_size = std::mem::size_of::<ShellExecuteInfoW>() as u32;
+    info.f_mask = SEE_MASK_NOCLOSEPROCESS | SEE_MASK_FLAG_NO_UI;
+    info.lp_verb = verb_w.as_ptr();
+    info.lp_file = file_w.as_ptr();
+    info.lp_parameters = params_w.as_ptr();
+    info.n_show = SW_HIDE;
+
+    // SAFETY: every string is NUL-terminated UTF-16 and outlives the call;
+    // the returned process handle is closed below.
+    let started = unsafe { ShellExecuteExW(&mut info) };
+    let result = if started == 0 {
+        let code = std::io::Error::last_os_error().raw_os_error().unwrap_or(0);
+        if code == ERROR_CANCELLED {
+            Err(ElevationError::Cancelled)
+        } else {
+            Err(ElevationError::Failed(format!(
+                "无法以管理员身份启动本程序（错误码 {code}）"
+            )))
+        }
+    } else if info.h_process.is_null() {
+        Err(ElevationError::Failed("无法以管理员身份启动本程序".into()))
+    } else {
+        // SAFETY: h_process is a valid process handle from ShellExecuteExW.
+        unsafe {
+            let wait = WaitForSingleObject(info.h_process, INFINITE);
+            let mut exit_code = 0u32;
+            let got = GetExitCodeProcess(info.h_process, &mut exit_code);
+            CloseHandle(info.h_process);
+            if wait != WAIT_OBJECT_0 || got == 0 {
+                Err(ElevationError::Failed("等待管理员进程结束失败".into()))
+            } else {
+                Ok(exit_code)
+            }
+        }
+    };
+    if com_owned {
+        unsafe { CoUninitialize() };
+    }
+    result
+}
+
+/// Run the transfer described by `request` through an elevated copy of this
+/// program and wait for the answer. Blocking: call it on a worker thread.
+#[cfg(windows)]
+pub fn run_elevated_transfer(
+    request: &TransferRequest,
+) -> Result<ElevatedOutcome, ElevationError> {
+    let exe = std::env::current_exe()
+        .map_err(|e| ElevationError::Failed(format!("找不到本程序的位置：{e}")))?;
+    let (request_path, result_path) = temp_paths();
+    let json = serde_json::to_string(request)
+        .map_err(|e| ElevationError::Failed(format!("无法写入复制任务：{e}")))?;
+    std::fs::write(&request_path, json)
+        .map_err(|e| ElevationError::Failed(format!("无法写入复制任务文件：{e}")))?;
+    let _ = std::fs::remove_file(&result_path);
+
+    let params = format!(
+        "--elevated-copy {} {}",
+        quote_arg(&request_path.to_string_lossy()),
+        quote_arg(&result_path.to_string_lossy())
+    );
+    let launched = shell_execute_runas_wait(&exe, &params);
+
+    let outcome = match launched {
+        Ok(exit_code) => {
+            let text = std::fs::read_to_string(&result_path).ok();
+            match text.and_then(|t| serde_json::from_str::<ElevatedOutcome>(&t).ok()) {
+                Some(outcome) => Ok(outcome),
+                None => Err(ElevationError::Failed(format!(
+                    "管理员进程没有返回结果（退出码 {exit_code}）"
+                ))),
+            }
+        }
+        Err(e) => Err(e),
+    };
+
+    // The two temp files are ours alone.
+    let _ = std::fs::remove_file(&request_path);
+    let _ = std::fs::remove_file(&result_path);
+    outcome
+}
+
+#[cfg(not(windows))]
+pub fn run_elevated_transfer(
+    _request: &TransferRequest,
+) -> Result<ElevatedOutcome, ElevationError> {
+    Err(ElevationError::Failed(
+        "只有 Windows 才能以管理员身份重试。".into(),
+    ))
+}
+
+/// Entry point of `DirectoryFile.exe --elevated-copy <job> <result>`.
+///
+/// Runs the transfer described by the job file and writes the outcome to the
+/// result file. Returns the process exit code (0 when the result was written,
+/// non-zero when the helper itself could not do its job).
+pub fn run_elevated_child(request_path: &str, result_path: &str) -> i32 {
+    let Ok(text) = std::fs::read_to_string(request_path) else {
+        return 2;
+    };
+    let Ok(request) = serde_json::from_str::<TransferRequest>(&text) else {
+        return 2;
+    };
+    let cancel = std::sync::atomic::AtomicBool::new(false);
+    let outcome = crate::ops::run_transfer(
+        &request.items,
+        &request.dest,
+        request.moving,
+        request.policy,
+        &cancel,
+        &mut |_, _, _| {},
+    );
+    let report = ElevatedOutcome {
+        ok: outcome.ok,
+        failed: outcome.failed,
+        cancelled: outcome.cancelled,
+    };
+    let Ok(json) = serde_json::to_string(&report) else {
+        return 3;
+    };
+    // Write beside the target and rename into place so the parent never sees
+    // a half-written answer.
+    let partial = PathBuf::from(format!("{result_path}.part"));
+    if std::fs::write(&partial, json).is_err() {
+        return 3;
+    }
+    if std::fs::rename(&partial, result_path).is_err() {
+        let _ = std::fs::remove_file(&partial);
+        return 3;
+    }
+    0
+}
+
+/// Build the request the helper expects. Kept here so both sides agree.
+pub fn request(items: Vec<PathBuf>, dest: PathBuf, moving: bool, policy: ConflictPolicy) -> TransferRequest {
+    TransferRequest {
+        items,
+        dest,
+        moving,
+        policy,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn arguments_are_quoted_for_the_windows_runtime() {
+        assert_eq!(quote_arg(r"C:\Temp\job.json"), r#""C:\Temp\job.json""#);
+        assert_eq!(quote_arg(r"C:\My Files\job.json"), r#""C:\My Files\job.json""#);
+        assert_eq!(quote_arg(r#"a"b"#), r#""a\"b""#);
+        assert_eq!(quote_arg(r"C:\with space\"), r#""C:\with space\\""#);
+        assert_eq!(quote_arg(r"C:\with space\\"), r#""C:\with space\\\\""#);
+        assert_eq!(quote_arg(""), r#""""#);
+    }
+
+    #[test]
+    fn only_os_error_five_counts_as_permission_denied() {
+        assert!(crate::ops::is_permission_denied(&std::io::Error::from_raw_os_error(5)));
+        assert!(crate::ops::is_permission_denied(&std::io::Error::from(
+            std::io::ErrorKind::PermissionDenied
+        )));
+        assert!(!crate::ops::is_permission_denied(&std::io::Error::from_raw_os_error(2)));
+        assert!(!crate::ops::is_permission_denied(&std::io::Error::from_raw_os_error(32)));
+    }
+
+    /// The hidden `--elevated-copy` mode does the work the ordinary copy does
+    /// and reports it through the result file, including a failed item.
+    #[test]
+    fn the_elevated_helper_copies_and_reports_through_the_result_file() {
+        let dir = std::env::temp_dir().join(format!(
+            "filepilot-elevated-child-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let src_dir = dir.join("src");
+        std::fs::create_dir_all(&src_dir).unwrap();
+        let src = src_dir.join("pcmgr_console.exe");
+        std::fs::write(&src, b"binary").unwrap();
+        let missing = src_dir.join("gone.txt");
+        let dest = dir.join("dest");
+        std::fs::create_dir_all(&dest).unwrap();
+
+        let req = request(vec![src.clone(), missing], dest.clone(), false, ConflictPolicy::Replace);
+        let req_path = dir.join("job.json");
+        let res_path = dir.join("result.json");
+        std::fs::write(&req_path, serde_json::to_string(&req).unwrap()).unwrap();
+
+        let code = run_elevated_child(
+            req_path.to_str().unwrap(),
+            res_path.to_str().unwrap(),
+        );
+        assert_eq!(code, 0, "the helper should write its result");
+        assert_eq!(
+            std::fs::read(dest.join("pcmgr_console.exe")).unwrap(),
+            b"binary"
+        );
+        let outcome: ElevatedOutcome =
+            serde_json::from_str(&std::fs::read_to_string(&res_path).unwrap()).unwrap();
+        assert_eq!(outcome.ok, 1);
+        assert_eq!(outcome.failed.len(), 1, "{:?}", outcome.failed);
+        assert!(outcome.failed[0].contains("gone.txt"));
+        assert!(!outcome.cancelled);
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}

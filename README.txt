@@ -10,7 +10,7 @@ How to build and run
 Install Rust (https://rustup.rs), then in this folder:
 
     cargo build                 # compile
-    cargo test                  # 259 unit tests
+    cargo test                  # 262 unit tests
     cargo run -- --screenshot shots/now.png
                                 # draw the window once, save it as a PNG, exit
 
@@ -173,6 +173,11 @@ the files from the clipboard, wherever they were copied - in Explorer, in
 another program, or here. Ctrl+Shift+V pastes into the other pane. Windows 11
 keeps copied files in an OLE data object rather than in the plain file list
 format, so the program asks the clipboard for the list in both ways.
+
+When a copy, move or overwrite is refused with "access denied" (for example
+writing into Program Files), the program offers to retry as administrator,
+the way Explorer does: Windows shows the UAC prompt and a hidden elevated
+copy of the program repeats the refused items and reports the result.
 
 Dragging files works the same way as copying and pasting: drag the selected
 files onto the other pane's list, onto a folder row, or onto a folder in the

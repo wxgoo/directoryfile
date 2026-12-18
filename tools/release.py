@@ -248,33 +248,37 @@ def gitee():
 def release_body(tag, exe):
     return f"""{tag}
 
-修掉两处 Windows 参数转义问题
+复制/移动/覆盖被“拒绝访问”时，提示并以管理员身份重试（UAC）
 
-## 1. 「在系统文件管理器中显示」不定位目标
-- 根因：旧实现用 Command::new("explorer").arg("/select,\\"路径\\"")。
-  Rust 的 Command::arg 看到参数里有引号，会把它转义成反斜杠加引号，于是
-  Explorer 实际收到的是 /select,\\"C:\\a.txt\\"（已用最小程序实测确认）。
-  Explorer 解析不了这个坏掉的开关，就静默忽略，只打开自己的默认页面
-  （快速访问/文档），既不定位也不选中目标。与路径是否有空格无关。
-- 修复：主路径改用 SHOpenFolderAndSelectItems —— 资源管理器自己的
-  「打开文件所在位置」用的就是这个 Shell API，路径按 Shell 项目解析而不是
-  命令行文本，空格、逗号、方括号、中文与 Unicode、UNC 路径都能原样到达。
-  失败时回落到 explorer.exe 的 /select，并改用 raw_arg 原样传参，不再经过
-  命令行的引号转义。
+## 问题
+复制或移动文件到需要管理员权限的位置（例如 C:\\Program Files\\pcmgr-console）
+时失败，只提示“完成 0 个，1 个失败（pcmgr_console.exe: 拒绝访问。 (os error 5)）”，
+没有资源管理器那样的提权入口。
 
-## 2. cmd 终端在含百分号的目录中打开错位置（全面排查转义时新发现）
-- cmd 即使在双引号内也会展开 %VAR%：目录 C:\\100%PATH%x 中的 %PATH%
-  被替换成环境变量值，cd 失败，终端停在父目录（已用原生探针实测）。
-- cmd 参数改为不用引号，按 cmd 规则用脱字符 ^ 逐个转义空格与特殊字符：
-  cd /d C:\\100^%PATH^%x^ ^&^ y。探针验证 %、&、^、!、括号、方括号、
-  分号、逗号、空格、$ 等均能进入正确目录，盘符根目录也正常。
-- PowerShell 侧经同一探针验证无问题：单引号内的 ' 双写，$、[]、&、%、^
-  都按字面进入；-LiteralPath 避免方括号被当成通配符。
-- 顺带核对了其余启动点（7-Zip/WinRAR/tar 解压、Ruffle、Open With、
-  ShellExecuteW 的 lpFile/lpDirectory），都走结构化参数或已正确引用，
-  没有同类问题。
+## 实现
+- ops.rs：把一次复制 / 移动抽成 run_transfer，复制、移动、跨盘移动、覆盖替换、
+  冲突重命名都走它；错误保留 io::Error 类型，识别拒绝访问（PermissionDenied
+  或 os error 5）的条目，只把失败且需要提权的项通过 JobEvent::NeedsAdmin
+  汇报给界面；覆盖时删除旧目标的错误不再被忽略。
+- 新增 elevate.rs：主程序新增隐藏参数 --elevated-copy <job> <result>，以
+  runas 动词（UAC）启动自身的管理员进程；任务写成 JSON（items / dest /
+  moving / policy），管理员进程执行同一份 run_transfer，把 ok / failed /
+  cancelled 写回结果文件。父进程等待子进程结束，用户取消 UAC（错误 1223）
+  或失败都如实提示，临时文件用完即删；该模式不建窗口、不做单实例检查。
+- app.rs：复制 / 移动作业结束后，若有被拒绝访问的条目且当前进程不是管理员，
+  弹出“需要管理员权限”对话框，列出失败项与错误；点“以管理员身份重试”后由
+  后台线程发起提权，完成后刷新两个窗格并提示结果。已经在管理员权限下仍失败
+  时保持原提示，不反复弹 UAC。
+- 粘贴（含剪切）、复制到/移动到另一窗格、拖放、冲突覆盖全部走同一条链路。
 
-测试 259 项全部通过。
+## 验证
+- 262 项测试全部通过（新增 3 项：命令行参数引用与转义、os error 5 识别、
+  隐藏助手模式用真实任务文件完成复制并写回结果）。
+- 隐藏助手模式用真实进程实测：复制成功，结果 JSON 正确。
+- 新版“需要管理员权限”对话框经截图核对排版与中英文文案。
+- 注：UAC 弹窗无法自动化点击，请手工验证一次：复制 pcmgr_console.exe 到
+  C:\\Program Files\\pcmgr-console，弹出提示后点“以管理员身份重试”，
+  在 UAC 中选“是”，完成后文件应就位。
 
 EXE SHA256: {sha256(exe)}
 """

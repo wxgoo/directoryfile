@@ -14,6 +14,7 @@ mod colorize;
 mod commands;
 mod compare;
 mod drives;
+mod elevate;
 mod explorer_cleanup;
 mod icons;
 mod lang;
@@ -51,6 +52,20 @@ fn print_help() {
 }
 
 fn main() -> eframe::Result<()> {
+    // Hidden helper mode for an elevated retry: the parent (running without
+    // administrator rights) starts this program through the shell's `runas`
+    // verb with a job file and a result file. Do the transfer, write the
+    // result and leave - no window, no cleanup, no single-instance check.
+    {
+        let args: Vec<String> = std::env::args().skip(1).collect();
+        if args.first().map(String::as_str) == Some("--elevated-copy") {
+            let code = match (args.get(1), args.get(2)) {
+                (Some(job), Some(result)) => elevate::run_elevated_child(job, result),
+                _ => 2,
+            };
+            std::process::exit(code);
+        }
+    }
     // The retired "set as default file manager" feature left per-user shell
     // overrides behind that make Explorer open a new window for every folder.
     // Remove them before anything else; once gone this does nothing.
