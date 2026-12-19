@@ -107,6 +107,7 @@ pub const ALL: &[Command] = &[
     Command { id: "customize_toolbar", zh: "自定义工具栏与列", en: "Customize toolbar and columns", shortcut: "", category: Category::Options },
     Command { id: "set_lang", zh: "切换中英文", en: "Switch language", shortcut: "", category: Category::Options },
     Command { id: "theme", zh: "切换主题", en: "Cycle theme", shortcut: "", category: Category::Options },
+    Command { id: "check_update", zh: "检查更新", en: "Check for updates", shortcut: "", category: Category::Options },
     Command { id: "about", zh: "关于", en: "About", shortcut: "F1", category: Category::Options },
 ];
 

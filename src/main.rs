@@ -16,6 +16,7 @@ mod compare;
 mod drives;
 mod elevate;
 mod explorer_cleanup;
+mod http;
 mod icons;
 mod lang;
 mod model;
@@ -35,6 +36,7 @@ mod toolbar_config;
 mod tools;
 mod trash;
 mod ui;
+mod update;
 
 use std::path::PathBuf;
 
@@ -52,10 +54,10 @@ fn print_help() {
 }
 
 fn main() -> eframe::Result<()> {
-    // Hidden helper mode for an elevated retry: the parent (running without
-    // administrator rights) starts this program through the shell's `runas`
-    // verb with a job file and a result file. Do the transfer, write the
-    // result and leave - no window, no cleanup, no single-instance check.
+    // Hidden helper modes run before anything else (no window, no cleanup,
+    // no single-instance check):
+    //  --elevated-copy <job> <result>  repeat a refused copy with admin rights
+    //  --apply-update  <job> <result>  swap the executable for the new build
     {
         let args: Vec<String> = std::env::args().skip(1).collect();
         if args.first().map(String::as_str) == Some("--elevated-copy") {
@@ -65,7 +67,18 @@ fn main() -> eframe::Result<()> {
             };
             std::process::exit(code);
         }
+        if args.first().map(String::as_str) == Some("--apply-update") {
+            let code = match (args.get(1), args.get(2)) {
+                (Some(job), Some(result)) => update::run_apply_update(job, result),
+                (Some(job), None) => update::run_apply_update(job, ""),
+                _ => 2,
+            };
+            std::process::exit(code);
+        }
     }
+    // A previous automatic update renamed the old build to `.old`; remove it
+    // once the helper that swapped it has exited.
+    update::cleanup_leftovers();
     // The retired "set as default file manager" feature left per-user shell
     // overrides behind that make Explorer open a new window for every folder.
     // Remove them before anything else; once gone this does nothing.

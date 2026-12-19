@@ -180,6 +180,51 @@ enum Dialog {
     },
     /// Customise which toolbar buttons show and which details columns appear.
     CustomizeToolbar,
+    /// Automatic update: checking, downloading, or reporting why it failed.
+    Update {
+        state: Box<UpdateState>,
+    },
+}
+
+/// The stage the automatic-update dialog is showing.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum UpdateStage {
+    Checking,
+    Downloading,
+    Installing,
+    Restarting,
+    Failed,
+}
+
+/// Live state of the automatic-update dialog. A worker thread feeds it
+/// through `rx`; `cancel` asks that worker to stop.
+struct UpdateState {
+    rx: std::sync::mpsc::Receiver<crate::update::UpdateEvent>,
+    cancel: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    source: Option<crate::update::Source>,
+    version: String,
+    notes: String,
+    stage: UpdateStage,
+    done: u64,
+    total: Option<u64>,
+    error: String,
+}
+
+impl UpdateState {
+    fn spawn() -> Self {
+        let task = crate::update::start();
+        UpdateState {
+            rx: task.rx,
+            cancel: task.cancel,
+            source: None,
+            version: String::new(),
+            notes: String::new(),
+            stage: UpdateStage::Checking,
+            done: 0,
+            total: None,
+            error: String::new(),
+        }
+    }
 }
 
 /// The F3 preview window. Content is loaded on a worker thread; the media
@@ -1054,11 +1099,35 @@ impl App {
                     policy: ConflictPolicy::Replace,
                     error: "pcmgr_console.exe: 拒绝访问。 (os error 5)".into(),
                 });
+            } else if which == "update" {
+                // Demo state for a screenshot of the update dialog; the
+                // sender is kept alive so the receiver never disconnects.
+                let (tx, rx) = std::sync::mpsc::channel();
+                std::mem::forget(tx);
+                app.dialog = Some(Dialog::Update {
+                    state: Box::new(UpdateState {
+                        rx,
+                        cancel: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
+                        source: Some(crate::update::Source::Gitee),
+                        version: "0.1.23".into(),
+                        notes: "自动更新\n\n## 实现\n- 菜单栏新增「自动更新」按钮：同时查询 GitHub 与 Gitee 的最新发布，\n  自动下载 DirectoryFile.exe，校验 SHA-256 后替换旧版本并重启。\n- 程序位于 Program Files 等受保护目录时弹出 UAC 提权后完成替换。".into(),
+                        stage: UpdateStage::Downloading,
+                        done: 5_400_000,
+                        total: Some(11_100_000),
+                        error: String::new(),
+                    }),
+                });
             } else {
                 let sample = start_path.join("示例文件.txt");
                 let _ = std::fs::write(&sample, "用于截图的示例文件。\n");
                 app.dialog = Some(Self::properties_dialog(vec![sample]));
             }
+        }
+        // Self-check only: start a real update check at launch, so a
+        // screenshot can prove the whole path (GitHub/Gitee -> worker ->
+        // dialog -> toast) works without anyone clicking the button.
+        if std::env::var_os("FILEPILOT_UPDATE_CHECK").is_some() {
+            app.start_update(&cc.egui_ctx);
         }
         // Self-check only: build a small archive next to the start folder and
         // unpack it with the very code the right-click menu uses, so the
@@ -1370,6 +1439,121 @@ impl App {
             ),
         };
         self.toast(ctx, msg);
+    }
+
+    // ---------------------------------------------------------- auto update
+
+    /// Begin an automatic update: the dialog opens at once and shows the
+    /// stages as the worker thread reports them.
+    fn start_update(&mut self, ctx: &egui::Context) {
+        if matches!(self.dialog, Some(Dialog::Update { .. })) {
+            return;
+        }
+        self.dialog = Some(Dialog::Update {
+            state: Box::new(UpdateState::spawn()),
+        });
+        ctx.request_repaint();
+    }
+
+    /// Collect the update worker's messages and act on the final ones.
+    fn poll_update(&mut self, ctx: &egui::Context) {
+        enum Done {
+            Restart,
+            UpToDate {
+                version: String,
+                source: crate::update::Source,
+            },
+            Cancelled,
+        }
+        let mut done: Option<Done> = None;
+        let mut alive = false;
+        if let Some(Dialog::Update { state }) = self.dialog.as_mut() {
+            alive = true;
+            use crate::update::UpdateEvent;
+            loop {
+                match state.rx.try_recv() {
+                    Ok(UpdateEvent::Checking) => {
+                        state.stage = UpdateStage::Checking;
+                    }
+                    Ok(UpdateEvent::Found {
+                        version,
+                        source,
+                        notes,
+                    }) => {
+                        state.version = version;
+                        state.source = Some(source);
+                        state.notes = notes;
+                        state.stage = UpdateStage::Downloading;
+                    }
+                    Ok(UpdateEvent::Downloading { done: got, total }) => {
+                        state.stage = UpdateStage::Downloading;
+                        state.done = got;
+                        state.total = total;
+                    }
+                    Ok(UpdateEvent::Installing) => {
+                        state.stage = UpdateStage::Installing;
+                    }
+                    Ok(UpdateEvent::Restart) => {
+                        state.stage = UpdateStage::Restarting;
+                        done = Some(Done::Restart);
+                    }
+                    Ok(UpdateEvent::UpToDate { version, source }) => {
+                        done = Some(Done::UpToDate { version, source });
+                    }
+                    Ok(UpdateEvent::Cancelled) => {
+                        done = Some(Done::Cancelled);
+                    }
+                    Ok(UpdateEvent::Failed(message)) => {
+                        state.stage = UpdateStage::Failed;
+                        state.error = message;
+                    }
+                    Err(std::sync::mpsc::TryRecvError::Empty) => break,
+                    Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                        if !matches!(
+                            state.stage,
+                            UpdateStage::Failed | UpdateStage::Restarting
+                        ) {
+                            state.stage = UpdateStage::Failed;
+                            if state.error.is_empty() {
+                                state.error = lang::bi(
+                                    "更新进程意外结束，请稍后重试。",
+                                    "The updater stopped unexpectedly; please try again.",
+                                )
+                                .into();
+                            }
+                        }
+                        break;
+                    }
+                }
+            }
+        }
+        match done {
+            Some(Done::Restart) => {
+                // The helper is waiting for this process to exit before it
+                // swaps the executable and starts the new version.
+                std::process::exit(0);
+            }
+            Some(Done::UpToDate { version, source }) => {
+                self.dialog = None;
+                let msg = lang::bi(
+                    &format!("已是最新版本 v{version}（来源：{}）", source.name()),
+                    &format!("Already up to date: v{version} (via {})", source.name()),
+                )
+                .to_string();
+                self.toast(ctx, msg);
+            }
+            Some(Done::Cancelled) => {
+                self.dialog = None;
+                self.toast(
+                    ctx,
+                    lang::bi("已取消更新", "Update cancelled").to_string(),
+                );
+            }
+            None => {}
+        }
+        if alive {
+            ctx.request_repaint_after(Duration::from_millis(100));
+        }
     }
 
     /// Ask Windows for administrator rights and repeat `request` in an
@@ -2174,6 +2358,9 @@ impl App {
                 // follows a language change while the window is open.
                 self.dialog = Some(Dialog::About);
             }
+            Action::CheckUpdate => {
+                self.start_update(ctx);
+            }
             Action::Quit => {
                 ctx.send_viewport_cmd(egui::ViewportCommand::Close);
             }
@@ -2307,6 +2494,7 @@ impl App {
                 set(t);
                 return;
             }
+            "check_update" => Action::CheckUpdate,
             "about" => Action::About,
             _ => return,
         };
@@ -3175,6 +3363,14 @@ impl App {
                     // now, so it is only in one place.
                     ui.menu_button(lang::bi("帮助", "Help"), |ui| {
                         if ui
+                            .button(lang::bi("检查更新…", "Check for updates..."))
+                            .clicked()
+                        {
+                            actions.push(Action::CheckUpdate);
+                            ui.close_menu();
+                        }
+                        ui.separator();
+                        if ui
                             .button(format!(
                                 "{}    F1",
                                 lang::bi("关于 Directory File", "About Directory File")
@@ -3185,6 +3381,21 @@ impl App {
                             ui.close_menu();
                         }
                     });
+                    // One-click update: checks GitHub and Gitee, downloads the
+                    // new build, replaces this one and restarts.
+                    ui.separator();
+                    if ui
+                        .add(egui::Button::new(
+                            egui::RichText::new(lang::bi("⟳ 自动更新", "⟳ Auto update")).strong(),
+                        ))
+                        .on_hover_text(lang::bi(
+                            "连接 GitHub 或 Gitee 检查最新版本，自动下载并替换当前程序",
+                            "Check GitHub and Gitee for the newest version, download it and replace this program",
+                        ))
+                        .clicked()
+                    {
+                        actions.push(Action::CheckUpdate);
+                    }
                 });
             });
         // Self-test only: a stand-in "view menu" built from the very same
@@ -3950,6 +4161,186 @@ if std::env::var_os("FILEPILOT_EXTRACT_MENU_DEMO").is_some() {
                     }
                     if !win_open || ok_clicked || cancelled || esc {
                         close = true;
+                    }
+                }
+                Dialog::Update { state } => {
+                    let mut win_open = true;
+                    let mut cancel_now = false;
+                    let mut retry = false;
+                    let mut close_now = false;
+                    Self::dialog_window(
+                        lang::bi("自动更新", "Automatic update"),
+                        &mut win_open,
+                        ctx,
+                        [560.0, 380.0],
+                        [360.0, 240.0],
+                    )
+                    .show(ctx, |ui| {
+                        ui.horizontal(|ui| {
+                            ui.label(egui::RichText::new(APP_TITLE).strong());
+                            ui.label(
+                                egui::RichText::new(format!("v{VERSION}"))
+                                    .color(ui::TEXT_DIM()),
+                            );
+                        });
+                        ui.separator();
+                        match state.stage {
+                            UpdateStage::Checking => {
+                                ui.add_space(6.0);
+                                ui.horizontal(|ui| {
+                                    ui.spinner();
+                                    ui.label(lang::bi(
+                                        "正在连接 GitHub / Gitee 检查最新版本…",
+                                        "Connecting to GitHub / Gitee to check for a newer version...",
+                                    ));
+                                });
+                            }
+                            UpdateStage::Downloading => {
+                                let source = state
+                                    .source
+                                    .map(|s| s.name())
+                                    .unwrap_or("");
+                                ui.label(
+                                    egui::RichText::new(format!(
+                                        "{} v{}（{}：{source}）",
+                                        lang::bi("发现新版本", "New version available"),
+                                        state.version,
+                                        lang::bi("来源", "via"),
+                                    ))
+                                    .strong(),
+                                );
+                                if !state.notes.is_empty() {
+                                    ui.add_space(4.0);
+                                    egui::ScrollArea::vertical()
+                                        .id_salt("update_notes")
+                                        .max_height(130.0)
+                                        .auto_shrink([false, true])
+                                        .show(ui, |ui| {
+                                            ui.label(
+                                                egui::RichText::new(&state.notes)
+                                                    .size(12.0)
+                                                    .color(ui::TEXT_DIM()),
+                                            );
+                                        });
+                                }
+                                ui.add_space(8.0);
+                                match state.total {
+                                    Some(total) if total > 0 => {
+                                        let frac = (state.done as f32 / total as f32)
+                                            .clamp(0.0, 1.0);
+                                        ui.add(
+                                            egui::ProgressBar::new(frac)
+                                                .desired_width(ui.available_width())
+                                                .show_percentage(),
+                                        );
+                                        ui.add_space(2.0);
+                                        ui.label(
+                                            egui::RichText::new(format!(
+                                                "{} / {}",
+                                                model::format_size_auto(state.done),
+                                                model::format_size_auto(total),
+                                            ))
+                                            .color(ui::TEXT_DIM()),
+                                        );
+                                    }
+                                    _ => {
+                                        ui.horizontal(|ui| {
+                                            ui.spinner();
+                                            ui.label(format!(
+                                                "{}（{}）",
+                                                lang::bi("正在下载…", "Downloading..."),
+                                                model::format_size_auto(state.done),
+                                            ));
+                                        });
+                                    }
+                                }
+                            }
+                            UpdateStage::Installing => {
+                                ui.add_space(6.0);
+                                ui.horizontal(|ui| {
+                                    ui.spinner();
+                                    ui.label(lang::bi(
+                                        "下载完成并通过校验，正在替换旧版本…",
+                                        "Downloaded and verified; replacing the old version...",
+                                    ));
+                                });
+                                ui.add_space(4.0);
+                                ui.label(
+                                    egui::RichText::new(lang::bi(
+                                        "程序会自动关闭并重新启动为新版本。",
+                                        "The program will close and start again as the new version.",
+                                    ))
+                                    .color(ui::TEXT_DIM()),
+                                );
+                            }
+                            UpdateStage::Restarting => {
+                                ui.add_space(6.0);
+                                ui.horizontal(|ui| {
+                                    ui.spinner();
+                                    ui.label(lang::bi(
+                                        "正在重启以完成更新…",
+                                        "Restarting to finish the update...",
+                                    ));
+                                });
+                            }
+                            UpdateStage::Failed => {
+                                ui.label(
+                                    egui::RichText::new(lang::bi(
+                                        "更新没有完成",
+                                        "The update did not finish",
+                                    ))
+                                    .strong(),
+                                );
+                                ui.add_space(4.0);
+                                egui::ScrollArea::vertical()
+                                    .id_salt("update_error")
+                                    .max_height(150.0)
+                                    .auto_shrink([false, true])
+                                    .show(ui, |ui| {
+                                        ui.label(
+                                            egui::RichText::new(&state.error)
+                                                .color(ui::TEXT_DIM()),
+                                        );
+                                    });
+                            }
+                        }
+                        ui.add_space(10.0);
+                        ui.horizontal(|ui| match state.stage {
+                            UpdateStage::Checking | UpdateStage::Downloading => {
+                                if ui.button(lang::t(lang::Key::Cancel)).clicked() {
+                                    cancel_now = true;
+                                }
+                            }
+                            UpdateStage::Failed => {
+                                if ui.button(lang::bi("重试", "Retry")).clicked() {
+                                    retry = true;
+                                }
+                                if ui.button(lang::bi("关闭", "Close")).clicked() {
+                                    close_now = true;
+                                }
+                            }
+                            _ => {}
+                        });
+                    });
+                    if cancel_now {
+                        state.cancel.store(true, std::sync::atomic::Ordering::Relaxed);
+                    }
+                    if retry {
+                        act = Some(Action::CheckUpdate);
+                    }
+                    if close_now || !win_open {
+                        close = true;
+                    }
+                    if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+                        match state.stage {
+                            UpdateStage::Checking | UpdateStage::Downloading => {
+                                state
+                                    .cancel
+                                    .store(true, std::sync::atomic::Ordering::Relaxed);
+                            }
+                            UpdateStage::Failed => close = true,
+                            _ => {}
+                        }
                     }
                 }
                 Dialog::About => {
@@ -5424,6 +5815,7 @@ impl eframe::App for App {
         self.setup(ctx);
         self.poll_job(ctx);
         self.poll_elevated(ctx);
+        self.poll_update(ctx);
         let mut actions: Vec<Action> = Vec::new();
         // A second launch sends its folder here instead of opening a new
         // window. Bring this one to the front and follow the folder.

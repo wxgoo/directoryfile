@@ -26,6 +26,8 @@ Directory File（内部代号 **FilePilot**）是一个**双栏**文件管理器
 * **和 Windows 好好相处**：剪贴板互通（可以在资源管理器里复制、在这里粘贴）、
   删除进回收站可还原；复制/移动/覆盖遇到需要管理员权限的位置（如
   Program Files）会提示并以管理员身份重试（UAC），在隐藏的管理员进程中完成。
+* **一键自动更新**：菜单栏的「⟳ 自动更新」同时查询 GitHub 与 Gitee 的最新发布，
+  自动下载、校验 SHA-256、替换旧程序并重启。
 
 ## 功能 Features
 
@@ -38,6 +40,7 @@ Directory File（内部代号 **FilePilot**）是一个**双栏**文件管理器
 | **快速访问** | 左侧导航树最上方的「快速访问」节点，启动时读取**最近访问的 4 个目录**并固定整个会话（运行中不跳动，重启后重新读取）；每项只显示最后一级目录名、无下级展开，点击只在文件窗格打开内容、左侧树不跳动；地址栏小箭头只列当前文件夹的子目录 |
 | **回收站** | 树里的回收站列出所有盘的内容，可**还原**、**永久删除**、**清空**；删除默认进回收站，Shift+Delete 才是永久删；确认框按 Enter 确认、Esc 取消，选中文件后 Del 可直接删除（重命名时也能删） |
 | **快捷键不再失灵** | 预览窗开着时快捷键照常可用；焦点停在过滤框里时点一下文件列表就把键盘还给列表，不会再出现「按了键什么也没发生」；Shift 状态同时向 Windows 查询（`GetAsyncKeyState`），**Shift+Delete 一定是永久删除**，不会退化成普通删除；右键菜单里的「永久删除」作用于**整个选中集**，和旁边的「删除」一致 |
+| **自动更新** | 菜单栏右侧的「⟳ 自动更新」按钮（也见于「帮助 > 检查更新…」和命令面板）：同时查询 GitHub 与 Gitee 的最新发布，自动挑选较新的版本，经系统自带的 WinHTTP 下载 `DirectoryFile.exe` 并按发布说明里的 SHA-256 校验；由隐藏的更新助手在窗口退出后把旧程序改名为 `.old`、放入新版本并重新启动（下次启动自动清理 `.old`）。程序位于 Program Files 等受保护目录时会弹 UAC 提权；已是最新版本只提示一句，下载/校验失败在对话框说明原因并可重试 |
 | **撤销删除** | 删除后按 **Ctrl+Z** 直接把最近一次删的项目还原到原位置（不用打开回收站）；永久删除会提示无法撤销 |
 | **剪贴板互通** | 复制/剪切写到系统剪贴板（含剪切标记），粘贴能从资源管理器、其它程序取文件 |
 | **鼠标拖放** | 把选中的文件拖到另一窗格、文件夹行或左侧树的文件夹：**同一磁盘内移动、跨磁盘复制**，无需按键；从资源管理器/桌面拖进来也按同盘/跨盘规则处理；空白区域拖动仍是框选多选 |
@@ -78,7 +81,7 @@ XP 复古主题（Windows Luna 蓝）：
 git clone https://github.com/wxgoo/directoryfile.git
 cd directoryfile
 cargo build --release          # 产物在 target/release/DirectoryFile.exe
-cargo test                     # 262 个单元测试
+cargo test                     # 274 个单元测试（含 2 项联网实测，默认忽略）
 ```
 
 命令行参数：
@@ -134,6 +137,11 @@ can be renamed in place with a batch mode, pictures and audio can be previewed,
 and the clipboard talks to Explorer in both directions. Deleted files go to the
 Recycle Bin and can be put back — press **Ctrl+Z** to undo the last delete
 without opening the bin.
+
+An **Auto update** button on the right of the menu bar checks both GitHub and
+Gitee for the latest release, downloads `DirectoryFile.exe`, verifies its
+SHA-256 and lets a small helper swap it in after the window closes (asking for
+administrator rights through UAC when the program sits in Program Files).
 
 Five colour themes (a bright translucent sky-blue light theme, dark, warm,
 **Windows XP / Luna**, matcha) plus two automatic ones. On start-up it restores the last

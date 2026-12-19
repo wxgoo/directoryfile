@@ -10,7 +10,7 @@ How to build and run
 Install Rust (https://rustup.rs), then in this folder:
 
     cargo build                 # compile
-    cargo test                  # 262 unit tests
+    cargo test                  # 274 unit tests (2 live network checks are ignored)
     cargo run -- --screenshot shots/now.png
                                 # draw the window once, save it as a PNG, exit
 
@@ -313,6 +313,24 @@ file names by extension - images orchid, video crimson, audio teal, archives
 amber, documents blue, code green, executables red, data indigo - while folders
 stay neutral. On a dark theme the tints are dimmed toward the background so
 they stay legible without glaring. Both have independent toggles in the toolbar.
+
+Automatic update
+----------------
+The "⟳ 自动更新 / Auto update" button at the right of the menu bar (also
+"检查更新… / Check for updates..." in Help and "检查更新" in the command
+palette) asks GitHub and Gitee at the same time for the latest release. It
+picks the newer answer, downloads DirectoryFile.exe through Windows' own
+WinHTTP (system proxy and certificate store included), checks it against the
+"EXE SHA256:" line of the release notes, and starts a hidden helper
+(`DirectoryFile.exe --apply-update <job> <result>`). The window then exits;
+the helper waits for it, renames the old program to DirectoryFile.exe.old,
+copies the verified new build into place and starts it. The next launch
+deletes the leftover .old file. When the program lives in a folder that needs
+administrator rights (Program Files, for example) the helper is started with
+the runas verb, so Windows shows the usual UAC prompt. If the running version
+is already the newest, a short toast says so; download or verification
+failures are explained in the dialog and can be retried. The hidden helper
+mode is handled before any window, registry cleanup or single-instance check.
 
 Default file manager (removed)
 ------------------------------

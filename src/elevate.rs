@@ -52,7 +52,7 @@ fn temp_paths() -> (PathBuf, PathBuf) {
 /// and the C runtime parse it: wrap in double quotes, double the backslashes
 /// that stand before a quote, and double any trailing backslashes so they do
 /// not escape the closing quote.
-fn quote_arg(arg: &str) -> String {
+pub(crate) fn quote_arg(arg: &str) -> String {
     let mut out = String::with_capacity(arg.len() + 2);
     out.push('"');
     let mut backslashes = 0usize;
@@ -158,19 +158,17 @@ struct ShellExecuteInfoW {
     h_process: *mut std::ffi::c_void,
 }
 
-/// Start `program` elevated with `runas`, wait for it to exit and return its
-/// exit code.
+/// Start `program` elevated with `runas` and return its process handle once
+/// Windows has launched it (after the UAC prompt was accepted).
 #[cfg(windows)]
-fn shell_execute_runas_wait(
+fn shell_execute_runas_start(
     program: &std::path::Path,
     parameters: &str,
-) -> Result<u32, ElevationError> {
+) -> Result<*mut std::ffi::c_void, ElevationError> {
     use std::os::windows::ffi::OsStrExt;
     const SEE_MASK_NOCLOSEPROCESS: u32 = 0x0000_0040;
     const SEE_MASK_FLAG_NO_UI: u32 = 0x0000_0400;
     const SW_HIDE: i32 = 0;
-    const INFINITE: u32 = 0xFFFF_FFFF;
-    const WAIT_OBJECT_0: u32 = 0;
     const ERROR_CANCELLED: i32 = 1223;
     const COINIT_APARTMENTTHREADED: u32 = 0x2;
     const COINIT_DISABLE_OLE1DDE: u32 = 0x4;
@@ -178,12 +176,6 @@ fn shell_execute_runas_wait(
     extern "system" {
         #[link(name = "shell32")]
         fn ShellExecuteExW(info: *mut ShellExecuteInfoW) -> i32;
-        #[link(name = "kernel32")]
-        fn WaitForSingleObject(handle: *mut std::ffi::c_void, milliseconds: u32) -> u32;
-        #[link(name = "kernel32")]
-        fn GetExitCodeProcess(handle: *mut std::ffi::c_void, code: *mut u32) -> i32;
-        #[link(name = "kernel32")]
-        fn CloseHandle(handle: *mut std::ffi::c_void) -> i32;
         #[link(name = "ole32")]
         fn CoInitializeEx(reserved: *mut std::ffi::c_void, flags: u32) -> i32;
         #[link(name = "ole32")]
@@ -219,7 +211,7 @@ fn shell_execute_runas_wait(
     info.n_show = SW_HIDE;
 
     // SAFETY: every string is NUL-terminated UTF-16 and outlives the call;
-    // the returned process handle is closed below.
+    // the returned process handle is owned by the caller.
     let started = unsafe { ShellExecuteExW(&mut info) };
     let result = if started == 0 {
         let code = std::io::Error::last_os_error().raw_os_error().unwrap_or(0);
@@ -233,23 +225,64 @@ fn shell_execute_runas_wait(
     } else if info.h_process.is_null() {
         Err(ElevationError::Failed("无法以管理员身份启动本程序".into()))
     } else {
-        // SAFETY: h_process is a valid process handle from ShellExecuteExW.
-        unsafe {
-            let wait = WaitForSingleObject(info.h_process, INFINITE);
-            let mut exit_code = 0u32;
-            let got = GetExitCodeProcess(info.h_process, &mut exit_code);
-            CloseHandle(info.h_process);
-            if wait != WAIT_OBJECT_0 || got == 0 {
-                Err(ElevationError::Failed("等待管理员进程结束失败".into()))
-            } else {
-                Ok(exit_code)
-            }
-        }
+        Ok(info.h_process)
     };
     if com_owned {
         unsafe { CoUninitialize() };
     }
     result
+}
+
+/// Start `program` elevated with `runas` and return as soon as the elevated
+/// process is running; does not wait for it to finish.
+#[cfg(windows)]
+pub fn shell_execute_runas_now(
+    program: &std::path::Path,
+    parameters: &str,
+) -> Result<(), ElevationError> {
+    extern "system" {
+        #[link(name = "kernel32")]
+        fn CloseHandle(handle: *mut std::ffi::c_void) -> i32;
+    }
+    let handle = shell_execute_runas_start(program, parameters)?;
+    // SAFETY: the handle came from ShellExecuteExW and is not used again.
+    unsafe {
+        CloseHandle(handle);
+    }
+    Ok(())
+}
+
+/// Start `program` elevated with `runas`, wait for it to exit and return its
+/// exit code.
+#[cfg(windows)]
+fn shell_execute_runas_wait(
+    program: &std::path::Path,
+    parameters: &str,
+) -> Result<u32, ElevationError> {
+    extern "system" {
+        #[link(name = "kernel32")]
+        fn WaitForSingleObject(handle: *mut std::ffi::c_void, milliseconds: u32) -> u32;
+        #[link(name = "kernel32")]
+        fn GetExitCodeProcess(handle: *mut std::ffi::c_void, code: *mut u32) -> i32;
+        #[link(name = "kernel32")]
+        fn CloseHandle(handle: *mut std::ffi::c_void) -> i32;
+    }
+    const INFINITE: u32 = 0xFFFF_FFFF;
+    const WAIT_OBJECT_0: u32 = 0;
+
+    let handle = shell_execute_runas_start(program, parameters)?;
+    // SAFETY: h_process is a valid process handle from ShellExecuteExW.
+    unsafe {
+        let wait = WaitForSingleObject(handle, INFINITE);
+        let mut exit_code = 0u32;
+        let got = GetExitCodeProcess(handle, &mut exit_code);
+        CloseHandle(handle);
+        if wait != WAIT_OBJECT_0 || got == 0 {
+            Err(ElevationError::Failed("等待管理员进程结束失败".into()))
+        } else {
+            Ok(exit_code)
+        }
+    }
 }
 
 /// Run the transfer described by `request` through an elevated copy of this

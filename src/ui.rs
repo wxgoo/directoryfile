@@ -220,6 +220,8 @@ pub enum Action {
     CopyPath(Vec<PathBuf>),
     ShellOpen(PathBuf),
     PathDialog(usize),
+    /// Connect to GitHub / Gitee, download a newer build and replace this one.
+    CheckUpdate,
     About,
     Quit,
     Message(String, String),

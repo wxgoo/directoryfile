@@ -69,6 +69,15 @@ EPUB / DOCX / CBZ / PDF、音频、MP4 等视频、SWF 都在里面。
 再次双击 exe 时不会开出第二个窗口：已有窗口会被激活，并跳转到那个文件夹，
 和 Windows 资源管理器一致。
 
+自动更新
+--------
+菜单栏右侧的「⟳ 自动更新」按钮（或命令面板里的「检查更新」）会同时查询
+GitHub 与 Gitee 上本项目的最新发布，自动挑选较新的版本，下载
+DirectoryFile.exe 并按发布说明里的 SHA-256 校验；确认无误后由内置的更新
+助手等待窗口退出、把旧程序改名为 .old、放入新版本并重新启动。程序位于
+Program Files 等需要管理员权限的目录时会弹出 UAC 提示。下载或校验失败会
+在对话框里说明原因；已经是最新版本时只提示一句。
+
 路径追踪与类型着色
 ------------------
 借鉴 XYplorer 与 Q-Dir。左侧树会高亮当前目录的完整祖先链（自动展开，按目录
@@ -162,6 +171,18 @@ Single instance
 ---------------
 Opening the program again does not create a second window: the running window
 is brought forward and follows that folder, just like Windows Explorer.
+
+Automatic update
+----------------
+The "⟳ Auto update" button at the right of the menu bar (or "Check for
+updates" in the command palette) asks both GitHub and Gitee for this project's
+latest release, picks the newer one, downloads DirectoryFile.exe and checks it
+against the SHA-256 printed in the release notes. A small built-in helper then
+waits for the window to exit, renames the old program to .old, puts the new
+build in its place and starts it. When the program lives in a folder that
+needs administrator rights, such as Program Files, Windows shows the UAC
+prompt. Download or verification failures are explained in the dialog; when
+the running version is already the newest, a single line says so.
 
 Tree path tracing and colour by type
 ------------------------------------
