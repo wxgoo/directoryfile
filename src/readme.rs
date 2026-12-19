@@ -69,6 +69,11 @@ EPUB / DOCX / CBZ / PDF、音频、MP4 等视频、SWF 都在里面。
 再次双击 exe 时不会开出第二个窗口：已有窗口会被激活，并跳转到那个文件夹，
 和 Windows 资源管理器一致。
 
+左右窗格分别记忆
+----------------
+左窗格和右窗格各自记住最后停留的文件夹，下次启动分别恢复，不再被另一个窗格覆盖。
+某个目录被删除或盘符消失时，只有对应窗格退回「下载」目录。
+
 自动更新
 --------
 菜单栏右侧的「⟳ 自动更新」按钮（或命令面板里的「检查更新」）会同时查询
@@ -171,6 +176,12 @@ Single instance
 ---------------
 Opening the program again does not create a second window: the running window
 is brought forward and follows that folder, just like Windows Explorer.
+
+Each pane remembers its folder
+------------------------------
+The left and right panes remember their own last folder and restore it
+separately on the next start. If one folder is deleted or its drive is gone,
+only that pane falls back to Downloads.
 
 Automatic update
 ----------------

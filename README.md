@@ -35,7 +35,7 @@ Directory File（内部代号 **FilePilot**）是一个**双栏**文件管理器
 |---|---|
 | **双栏 + 文件夹树** | 「此电脑」为根，下面是桌面/文档/下载/图片、磁盘、回收站、网络；双击树节点展开并打开；点某个磁盘只展开它，其余磁盘及其已展开子目录自动收起 |
 | **路径追踪 + 类型着色** | 借鉴 XYplorer / Q-Dir：左侧树**高亮当前目录的完整祖先链**（自动展开，组件级匹配不会串到 `UsersX`）；文件名**按扩展名着色**（图片紫、视频玫红、音频青、压缩包橙、文档蓝、代码绿、可执行红、数据靛蓝），文件夹保持中性色；深色主题下着色自动压暗不刺眼。工具栏「路径追踪」「类型着色」按钮可独立开关 |
-| **记住上次目录** | 下次启动回到上次停留的文件夹；盘符或目录已不存在时自动打开「下载」目录，而不是用户主目录 |
+| **记住上次目录** | 左右窗格分别记住各自上次停留的文件夹，下次启动各自恢复；盘符或目录已不存在时该窗格自动打开「下载」目录，而不是用户主目录 |
 | **单实例** | 再次双击 exe 或从资源管理器打开文件夹不会开出第二个窗口：已有窗口会被激活并跳转到该文件夹；像资源管理器一样，双击多个文件夹始终只有一个窗口 |
 | **快速访问** | 左侧导航树最上方的「快速访问」节点，启动时读取**最近访问的 4 个目录**并固定整个会话（运行中不跳动，重启后重新读取）；每项只显示最后一级目录名、无下级展开，点击只在文件窗格打开内容、左侧树不跳动；地址栏小箭头只列当前文件夹的子目录 |
 | **回收站** | 树里的回收站列出所有盘的内容，可**还原**、**永久删除**、**清空**；删除默认进回收站，Shift+Delete 才是永久删；确认框按 Enter 确认、Esc 取消，选中文件后 Del 可直接删除（重命名时也能删） |
@@ -81,7 +81,7 @@ XP 复古主题（Windows Luna 蓝）：
 git clone https://github.com/wxgoo/directoryfile.git
 cd directoryfile
 cargo build --release          # 产物在 target/release/DirectoryFile.exe
-cargo test                     # 274 个单元测试（含 2 项联网实测，默认忽略）
+cargo test                     # 279 个单元测试（含 2 项联网实测，默认忽略）
 ```
 
 命令行参数：
@@ -95,9 +95,10 @@ DirectoryFile.exe [文件夹] [--theme bright|dark|warm|xp|sage|system|time]
 每个文件夹都新开窗口）。程序启动时会自动清掉旧版留下的那几项 `HKCU` 覆盖项，
 只删仍然带着旧版写入值的键，不动其他软件的右键菜单项。
 
-不带文件夹参数时，程序读取 `%APPDATA%\DirectoryFile\last_dir.txt` 回到上次停留的位置；
-这个文件不存在、指向的盘符/目录已失效时，会打开系统的「下载」文件夹。想清空记忆，
-删掉这个文件即可。
+不带文件夹参数时，程序分别读取 `%APPDATA%\DirectoryFile\last_dir_left.txt` 与
+`last_dir_right.txt`，让左右窗格各自回到上次停留的位置；某个文件不存在、指向的盘符/目录
+已失效时，对应窗格会打开系统的「下载」文件夹。从旧版升级时仍会读原来的 `last_dir.txt`，
+直到该窗格导航到新目录为止。想清空记忆，删掉这两个文件即可。
 
 ## 主题 Themes
 
@@ -145,8 +146,9 @@ administrator rights through UAC when the program sits in Program Files).
 
 Five colour themes (a bright translucent sky-blue light theme, dark, warm,
 **Windows XP / Luna**, matcha) plus two automatic ones. On start-up it restores the last
-visited folder (stored in `%APPDATA%\DirectoryFile\last_dir.txt`); if that
-drive or folder is gone it opens Downloads instead of the user profile.
+visited folder for **each pane** (stored separately in
+`%APPDATA%\DirectoryFile\last_dir_left.txt` and `last_dir_right.txt`); if one
+drive or folder is gone, that pane opens Downloads instead of the user profile.
 The navigation tree starts with a **Quick access** node above This PC, the
 same place Explorer puts it. On start-up it reads the **four** most recently
 visited folders from `%APPDATA%\DirectoryFile\recent_dirs.txt` and keeps that

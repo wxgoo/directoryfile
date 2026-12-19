@@ -10,7 +10,7 @@ How to build and run
 Install Rust (https://rustup.rs), then in this folder:
 
     cargo build                 # compile
-    cargo test                  # 274 unit tests (2 live network checks are ignored)
+    cargo test                  # 279 unit tests (2 live network checks are ignored)
     cargo run -- --screenshot shots/now.png
                                 # draw the window once, save it as a PNG, exit
 
@@ -221,10 +221,11 @@ also read straight from Windows, so Shift+Delete is always a permanent delete
 and never quietly turns into a move to the Recycle Bin. The right-click menu's
 "永久删除" applies to the whole selection, just like "删除" next to it.
 
-The folder you were last looking at is remembered in
-APPDATA/DirectoryFile/last_dir.txt and opened on the next start. If that
-drive or folder no longer exists, the Downloads folder is opened instead
-of the bare user profile.
+The folder each pane was last looking at is remembered separately in
+APPDATA/DirectoryFile/last_dir_left.txt and last_dir_right.txt and opened on
+the next start. If one drive or folder no longer exists, that pane opens the
+Downloads folder instead of the bare user profile. The old single
+last_dir.txt is still read until a pane has moved to a new folder.
 
 "压缩为 ZIP…" in the context menu packs the selection into a zip archive
 (folders keep their names inside it). A single recognised archive no longer

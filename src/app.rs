@@ -380,9 +380,9 @@ pub struct App {
     styled: bool,
     policy: ConflictPolicy,
     last_folder: PathBuf,
-    /// The folder already written to the session file, so an unchanged pane
-    /// does not rewrite it on every frame.
-    last_saved_dir: PathBuf,
+    /// The folder already written to each pane's session file, so an
+    /// unchanged pane does not rewrite it on every frame.
+    last_saved_dirs: [Option<PathBuf>; 2],
     /// The folder already added to Quick access for each pane. A revisit of
     /// the same folder must not rewrite the list sixty times a second.
     recorded_dirs: Vec<PathBuf>,
@@ -1012,12 +1012,16 @@ impl App {
             }
         }
         let opts = Options::default();
-        // Restore where the person left off. A command-line folder still
-        // wins; a vanished drive or deleted folder falls back to Downloads.
-        let start_path = model::start_dir(start);
+        // Restore where the person left off. Each pane has its own folder;
+        // a command-line folder still wins for both, and a vanished drive or
+        // deleted folder falls back to Downloads.
+        let start_paths = model::start_dirs(start);
+        // Self-check hooks below create demo files next to the left pane's
+        // start folder; keep the old name for their path.
+        let start_path = start_paths[0].clone();
         let panes = [
-            Pane::new(start_path.clone(), &opts),
-            Pane::new(start_path.clone(), &opts),
+            Pane::new(start_paths[0].clone(), &opts),
+            Pane::new(start_paths[1].clone(), &opts),
         ];
         let shot = screenshot.map(|path| Shot {
             path,
@@ -1063,11 +1067,11 @@ impl App {
             shot,
             styled: false,
             policy: ConflictPolicy::Rename,
-            last_folder: start_path.clone(),
-            // Empty on purpose: the first frame must write the start folder,
-            // otherwise the session file is never created until the person
+            last_folder: start_paths[0].clone(),
+            // Empty on purpose: the first frame must write both start folders,
+            // otherwise the session files are never created until the person
             // navigates away (and a fresh install always opens Downloads).
-            last_saved_dir: PathBuf::new(),
+            last_saved_dirs: [None, None],
             recorded_dirs: Vec::new(),
             cjk_font: None,
             lang: lang_choice.unwrap_or(lang::Lang::Zh),
@@ -1109,7 +1113,7 @@ impl App {
                         rx,
                         cancel: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
                         source: Some(crate::update::Source::Gitee),
-                        version: "0.1.23".into(),
+                        version: env!("CARGO_PKG_VERSION").into(),
                         notes: "自动更新\n\n## 实现\n- 菜单栏新增「自动更新」按钮：同时查询 GitHub 与 Gitee 的最新发布，\n  自动下载 DirectoryFile.exe，校验 SHA-256 后替换旧版本并重启。\n- 程序位于 Program Files 等受保护目录时弹出 UAC 提权后完成替换。".into(),
                         stage: UpdateStage::Downloading,
                         done: 5_400_000,
@@ -5715,16 +5719,17 @@ if std::env::var_os("FILEPILOT_EXTRACT_MENU_DEMO").is_some() {
 
     // ------------------------------------------------------------- session
 
-    /// Write the active pane's folder so the next launch can restore it, and
-    /// add every pane's settled folder to the Quick access list. Screenshot
-    /// runs are excluded: those are documentation captures with an explicit
-    /// folder and must not change what the person sees next time.
+    /// Write each pane's folder so the next launch can restore the two panes
+    /// independently, and add every pane's settled folder to the Quick access
+    /// list. Screenshot runs are excluded: those are documentation captures
+    /// with an explicit folder and must not change what the person sees next
+    /// time.
     fn persist_last_dir(&mut self) {
         if self.shot.is_some() {
             return;
         }
-        for (i, pane) in self.panes.iter().enumerate() {
-            let path = pane.tab().path.clone();
+        for i in 0..self.panes.len() {
+            let path = self.panes[i].tab().path.clone();
             if self.recorded_dirs.get(i) == Some(&path) {
                 continue;
             }
@@ -5735,13 +5740,16 @@ if std::env::var_os("FILEPILOT_EXTRACT_MENU_DEMO").is_some() {
             }
             crate::model::remember_dir(&path);
         }
-        let i = self.active.min(self.panes.len() - 1);
-        let path = self.panes[i].tab().path.clone();
-        if path == self.last_saved_dir {
-            return;
+        for i in 0..self.panes.len() {
+            let path = self.panes[i].tab().path.clone();
+            if self.last_saved_dirs.get(i).and_then(Option::as_ref) == Some(&path) {
+                continue;
+            }
+            crate::model::save_last_dir(i, &path);
+            if i < self.last_saved_dirs.len() {
+                self.last_saved_dirs[i] = Some(path);
+            }
         }
-        crate::model::save_last_dir(&path);
-        self.last_saved_dir = path;
     }
 
     // ------------------------------------------------------------- screenshot
@@ -6812,7 +6820,7 @@ mod pane_tests {
             styled: false,
             policy: ConflictPolicy::Rename,
             last_folder: left.clone(),
-            last_saved_dir: left,
+            last_saved_dirs: [None, None],
             recorded_dirs: Vec::new(),
             cjk_font: None,
             lang: lang::Lang::Zh,

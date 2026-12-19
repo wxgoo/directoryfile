@@ -712,7 +712,18 @@ fn state_dir() -> PathBuf {
     dir.join("DirectoryFile")
 }
 
-fn last_dir_file() -> PathBuf {
+/// Each pane remembers its own folder, just like two Explorer windows. The
+/// old single `last_dir.txt` is still read as a migration fallback so an
+/// upgrade from v0.1.23 opens both panes where that version left off.
+fn last_dir_file(pane: usize) -> PathBuf {
+    state_dir().join(if pane == 0 {
+        "last_dir_left.txt"
+    } else {
+        "last_dir_right.txt"
+    })
+}
+
+fn legacy_last_dir_file() -> PathBuf {
     state_dir().join("last_dir.txt")
 }
 
@@ -730,15 +741,47 @@ fn usable_dir(path: &Path) -> Option<PathBuf> {
     ))
 }
 
-/// The folder to open at start-up. An explicit command-line folder wins;
-/// otherwise the last visited folder is restored; if that is gone, the
-/// Downloads folder is used - never the bare `C:\Users\<name>`.
-pub fn start_dir(cli: Option<PathBuf>) -> PathBuf {
-    let saved = fs::read_to_string(last_dir_file()).ok().and_then(|s| {
-        let s = s.trim();
-        if s.is_empty() { None } else { Some(PathBuf::from(s)) }
-    });
-    start_dir_from(saved, cli)
+/// Read one session file. A blank or unreadable file is treated as "nothing
+/// remembered", which sends that pane to the normal fallback.
+fn read_dir_file(file: &Path) -> Option<PathBuf> {
+    let s = fs::read_to_string(file).ok()?;
+    let s = s.trim();
+    if s.is_empty() {
+        None
+    } else {
+        Some(PathBuf::from(s))
+    }
+}
+
+/// The folders remembered for the two panes. Old releases stored a single
+/// folder for both; until a pane has been written to its own file, keep
+/// using that value so upgrading does not reset the layout.
+fn saved_dirs() -> [Option<PathBuf>; 2] {
+    saved_dirs_from_files(
+        &last_dir_file(0),
+        &last_dir_file(1),
+        &legacy_last_dir_file(),
+    )
+}
+
+fn saved_dirs_from_files(left: &Path, right: &Path, legacy: &Path) -> [Option<PathBuf>; 2] {
+    let old = read_dir_file(legacy);
+    [
+        read_dir_file(left).or_else(|| old.clone()),
+        read_dir_file(right).or_else(|| old),
+    ]
+}
+
+/// The folders to open at start-up, one per pane. An explicit command-line
+/// folder wins for both; otherwise each pane restores its own last folder;
+/// if one is gone, that pane falls back to Downloads - never the bare
+/// `C:\Users\<name>`.
+pub fn start_dirs(cli: Option<PathBuf>) -> [PathBuf; 2] {
+    start_dirs_from(saved_dirs(), cli)
+}
+
+fn start_dirs_from(saved: [Option<PathBuf>; 2], cli: Option<PathBuf>) -> [PathBuf; 2] {
+    std::array::from_fn(|i| start_dir_from(saved[i].clone(), cli.clone()))
 }
 
 /// The same decision with the saved value supplied, so it can be tested
@@ -767,13 +810,18 @@ fn start_dir_from(saved: Option<PathBuf>, cli: Option<PathBuf>) -> PathBuf {
     }
 }
 
-/// Remember the folder the person is looking at. Failures are ignored: a
+/// Remember the folder one pane is looking at. Failures are ignored: a
 /// read-only profile must not stop the file manager from working.
-pub fn save_last_dir(path: &Path) {
+pub fn save_last_dir(pane: usize, path: &Path) {
+    write_dir_to(path, &last_dir_file(pane));
+}
+
+/// The actual write, separated so the two-pane rule can be tested without
+/// touching the real profile.
+fn write_dir_to(path: &Path, file: &Path) {
     if !path.is_dir() {
         return;
     }
-    let file = last_dir_file();
     if let Some(parent) = file.parent() {
         if fs::create_dir_all(parent).is_err() {
             return;
@@ -951,6 +999,101 @@ mod tests {
             !picked.to_string_lossy().starts_with(r"\\?\"),
             "the folder we open must be a plain path the shell understands"
         );
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn both_panes_restore_their_own_last_folder() {
+        let left = std::env::temp_dir().join("directory-file-pane-left");
+        let right = std::env::temp_dir().join("directory-file-pane-right");
+        for dir in [&left, &right] {
+            let _ = fs::remove_dir_all(dir);
+            fs::create_dir_all(dir).unwrap();
+        }
+        let picked = start_dirs_from([Some(left.clone()), Some(right.clone())], None);
+        assert_eq!(picked[0], plain_path(&fs::canonicalize(&left).unwrap()));
+        assert_eq!(picked[1], plain_path(&fs::canonicalize(&right).unwrap()));
+        assert_ne!(picked[0], picked[1], "the panes must not share a folder");
+        let _ = fs::remove_dir_all(&left);
+        let _ = fs::remove_dir_all(&right);
+    }
+
+    #[test]
+    fn a_vanished_folder_only_sends_its_own_pane_to_downloads() {
+        let gone = std::env::temp_dir().join("directory-file-pane-gone-4c19");
+        let right = std::env::temp_dir().join("directory-file-pane-alive-4c19");
+        let _ = fs::remove_dir_all(&gone);
+        let _ = fs::remove_dir_all(&right);
+        fs::create_dir_all(&right).unwrap();
+        let picked = start_dirs_from([Some(gone), Some(right.clone())], None);
+        let downloads = known_folder("downloads");
+        let expected = if downloads.is_dir() {
+            plain_path(&fs::canonicalize(&downloads).unwrap_or(downloads))
+        } else {
+            home_dir()
+        };
+        assert_eq!(picked[0], expected);
+        assert_eq!(picked[1], plain_path(&fs::canonicalize(&right).unwrap()));
+        let _ = fs::remove_dir_all(&right);
+    }
+
+    #[test]
+    fn command_line_folder_wins_for_both_panes() {
+        let cli = std::env::temp_dir().join("directory-file-cli-both-panes");
+        let saved = std::env::temp_dir().join("directory-file-saved-left-pane");
+        let _ = fs::remove_dir_all(&cli);
+        let _ = fs::remove_dir_all(&saved);
+        fs::create_dir_all(&cli).unwrap();
+        fs::create_dir_all(&saved).unwrap();
+        let picked = start_dirs_from([Some(saved.clone()), None], Some(cli.clone()));
+        for path in picked {
+            assert_eq!(path, plain_path(&fs::canonicalize(&cli).unwrap()));
+        }
+        let _ = fs::remove_dir_all(&cli);
+        let _ = fs::remove_dir_all(&saved);
+    }
+
+    #[test]
+    fn the_two_panes_write_separate_session_files() {
+        let dir = std::env::temp_dir().join("directory-file-two-session-files");
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let left = dir.join("left");
+        let right = dir.join("right");
+        fs::create_dir_all(&left).unwrap();
+        fs::create_dir_all(&right).unwrap();
+        let left_file = dir.join("last_dir_left.txt");
+        let right_file = dir.join("last_dir_right.txt");
+        write_dir_to(&left, &left_file);
+        write_dir_to(&right, &right_file);
+        assert_eq!(read_dir_file(&left_file), Some(left));
+        assert_eq!(read_dir_file(&right_file), Some(right));
+        assert_ne!(read_dir_file(&left_file), read_dir_file(&right_file));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_old_single_folder_is_used_until_each_pane_has_its_own() {
+        let dir = std::env::temp_dir().join("directory-file-migrating-session");
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let old = dir.join("old");
+        let right = dir.join("right");
+        fs::create_dir_all(&old).unwrap();
+        fs::create_dir_all(&right).unwrap();
+        let left_file = dir.join("last_dir_left.txt");
+        let right_file = dir.join("last_dir_right.txt");
+        let legacy = dir.join("last_dir.txt");
+        write_dir_to(&old, &legacy);
+
+        let saved = saved_dirs_from_files(&left_file, &right_file, &legacy);
+        assert_eq!(saved, [Some(old.clone()), Some(old.clone())]);
+
+        // Once the right pane moves, only its value changes; the left pane
+        // still falls back to the old file until it moves as well.
+        write_dir_to(&right, &right_file);
+        let saved = saved_dirs_from_files(&left_file, &right_file, &legacy);
+        assert_eq!(saved, [Some(old), Some(right)]);
         let _ = fs::remove_dir_all(&dir);
     }
 
