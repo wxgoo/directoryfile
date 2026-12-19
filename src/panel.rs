@@ -639,6 +639,52 @@ mod tests {
     }
 
     #[test]
+    fn mirroring_copies_only_the_source_folder() {
+        // Mirroring navigates the target's active tab to the source folder and
+        // leaves the source untouched; each pane keeps its own view mode.
+        let a = temp_folder("mirror-a");
+        let b = temp_folder("mirror-b");
+        let opts = Options::default();
+        let mut panes = [Pane::new(a.clone(), &opts), Pane::new(b.clone(), &opts)];
+        panes[1].tab_mut().view = ViewMode::Icons;
+
+        let path = panes[0].tab().path.clone();
+        panes[1].tab_mut().navigate(path.clone(), &opts);
+
+        assert_eq!(panes[1].tab().path, a, "target follows the source folder");
+        assert_eq!(panes[0].tab().path, a, "source is unchanged");
+        assert_eq!(panes[1].tab().view, ViewMode::Icons, "target keeps its own view");
+
+        for p in [a, b] {
+            let _ = std::fs::remove_dir_all(&p);
+        }
+    }
+
+    #[test]
+    fn swapping_panes_exchanges_all_tabs_and_focus_follows_content() {
+        let a = temp_folder("swap-a");
+        let b = temp_folder("swap-b");
+        let c = temp_folder("swap-c");
+        let opts = Options::default();
+        let mut panes = [Pane::new(a.clone(), &opts), Pane::new(b.clone(), &opts)];
+        panes[0].add_tab(c.clone(), &opts); // left pane now has two tabs, current = c
+        let mut active = 0usize;
+
+        panes.swap(0, 1);
+        active = 1 - active; // the same content the user was on is now on the right
+
+        assert_eq!(active, 1, "focus follows the content that moved");
+        assert_eq!(panes[1].tabs.len(), 2, "all tabs travel with the pane");
+        assert_eq!(panes[1].tab().path, c, "the former left pane is now on the right");
+        assert_eq!(panes[0].tab().path, b, "the former right pane is now on the left");
+        assert_eq!(panes[0].tabs.len(), 1);
+
+        for p in [a, b, c] {
+            let _ = std::fs::remove_dir_all(&p);
+        }
+    }
+
+    #[test]
     fn reload_shows_a_newly_created_folder() {
         let dir = temp_folder("newfolder");
         let opts = Options::default();

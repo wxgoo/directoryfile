@@ -36,6 +36,9 @@ Backspace     返回上一级
 Alt+← / →     后退 / 前进
 Ctrl+R        刷新
 Ctrl+E        计算文件夹大小
+Ctrl+Shift+L  左窗格跟随右窗格（同步目录）
+Ctrl+Shift+R  右窗格跟随左窗格（同步目录）
+Ctrl+Shift+S  左右窗格对调
 Ctrl+Shift+A  批量音频标签
 Ctrl+M        批量重命名
 F1            关于本程序（就是这份说明）
@@ -138,6 +141,9 @@ Backspace     up one folder
 Alt+Left/Right  back / forward
 Ctrl+R        refresh
 Ctrl+E        calculate folder sizes
+Ctrl+Shift+L  mirror the right folder into the left pane
+Ctrl+Shift+R  mirror the left folder into the right pane
+Ctrl+Shift+S  swap the two panes
 Ctrl+Shift+A  audio tags
 Ctrl+M        batch rename
 F1            about this program (this text)

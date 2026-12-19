@@ -155,6 +155,12 @@ pub enum Action {
     SetSort(usize, SortKey),
     SetFilter(usize, String),
     ToggleDual,
+    /// Copy the left pane's folder to the right pane (right follows left).
+    MirrorLeftToRight,
+    /// Copy the right pane's folder to the left pane (left follows right).
+    MirrorRightToLeft,
+    /// Exchange the two panes' folders and active tab.
+    SwapPanes,
     /// Switch the whole window to another colour theme.
     SetTheme(crate::theme::Theme),
     ToggleTree,
@@ -2400,6 +2406,24 @@ pub fn background_menu(ui: &mut egui::Ui, actions: &mut Vec<Action>, index: usiz
         actions.push(Action::ToggleDual);
         menu_close(ui);
     }
+    ui.menu_button(
+        format!("{}  >", lang::bi("窗格操作", "Pane actions")),
+        |ui| {
+            if ui.button(lang::bi("左窗格跟随右窗格", "Left pane follows right")).clicked() {
+                actions.push(Action::MirrorRightToLeft);
+                menu_close(ui);
+            }
+            if ui.button(lang::bi("右窗格跟随左窗格", "Right pane follows left")).clicked() {
+                actions.push(Action::MirrorLeftToRight);
+                menu_close(ui);
+            }
+            ui.separator();
+            if ui.button(lang::bi("左右窗格对调", "Swap the two panes")).clicked() {
+                actions.push(Action::SwapPanes);
+                menu_close(ui);
+            }
+        },
+    );
     if ui.button(lang::t(lang::Key::FolderTree)).clicked() {
         actions.push(Action::ToggleTree);
         menu_close(ui);

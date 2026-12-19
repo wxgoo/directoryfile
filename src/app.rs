@@ -1778,6 +1778,42 @@ impl App {
             Action::ToggleDual => {
                 self.dual = !self.dual;
             }
+            Action::MirrorLeftToRight => {
+                // Right pane follows the left pane's current folder. Mirror
+                // only the active tab's folder: view/sort/selection stay with
+                // each pane, matching how Explorer keeps its own settings.
+                let path = self.panes[0].tab().path.clone();
+                self.panes[1].tab_mut().navigate(path, &self.opts);
+                self.toast(ctx, if lang::cur() == lang::Lang::Zh {
+                    "已将左窗格目录同步到右窗格"
+                } else {
+                    "Left folder mirrored to the right pane"
+                }.to_string());
+            }
+            Action::MirrorRightToLeft => {
+                let path = self.panes[1].tab().path.clone();
+                self.panes[0].tab_mut().navigate(path, &self.opts);
+                self.toast(ctx, if lang::cur() == lang::Lang::Zh {
+                    "已将右窗格目录同步到左窗格"
+                } else {
+                    "Right folder mirrored to the left pane"
+                }.to_string());
+            }
+            Action::SwapPanes => {
+                // Exchange the whole panes (all tabs, view state, history) so
+                // nothing is lost, then flip the focus to follow the content
+                // the user was looking at.
+                self.panes.swap(0, 1);
+                self.active = 1 - self.active;
+                self.last_pane = 1 - self.last_pane;
+                self.tree_synced = Some(self.panes[self.active].tab().path.clone());
+                self.tree_reveal = None;
+                self.toast(ctx, if lang::cur() == lang::Lang::Zh {
+                    "左右窗格已对调"
+                } else {
+                    "Panes swapped"
+                }.to_string());
+            }
             Action::ToggleTree => {
                 self.show_tree = !self.show_tree;
             }
@@ -2445,6 +2481,9 @@ impl App {
             "view_thumbs" => Action::SetView(pane, ViewMode::Thumbnails),
             "refresh" => Action::Refresh(pane),
             "toggle_dual" => Action::ToggleDual,
+            "mirror_left_to_right" => Action::MirrorLeftToRight,
+            "mirror_right_to_left" => Action::MirrorRightToLeft,
+            "swap_panes" => Action::SwapPanes,
             "toggle_tree" => Action::ToggleTree,
             "toggle_hidden" => Action::ToggleHidden,
             "calc_sizes" => Action::CalcSizes(pane),
@@ -2938,6 +2977,11 @@ impl App {
                 K::V if ctrl && shift && !typing => actions.push(Action::PasteToOther),
                 K::V if ctrl && !typing => actions.push(Action::Paste),
                 K::H if ctrl => actions.push(Action::ToggleHidden),
+                // Ctrl+Shift+L/R: mirror one pane's folder into the other.
+                // These must precede the plain Ctrl+L / Ctrl+R arms below.
+                K::L if ctrl && shift && !typing => actions.push(Action::MirrorLeftToRight),
+                K::R if ctrl && shift && !typing => actions.push(Action::MirrorRightToLeft),
+                K::S if ctrl && shift && !typing => actions.push(Action::SwapPanes),
                 K::R if ctrl => actions.push(Action::Refresh(active)),
                 K::L if ctrl && !typing => {
                     let tab = self.panes[active].tab_mut();
@@ -3231,6 +3275,24 @@ impl App {
                             actions.push(Action::ToggleDual);
                             ui.close_menu();
                         }
+                        ui.menu_button(
+                            if lang::cur() == lang::Lang::Zh { "窗格操作  >" } else { "Pane actions  >" },
+                            |ui| {
+                                if ui.button(lang::bi("左窗格跟随右窗格", "Left pane follows right")).clicked() {
+                                    actions.push(Action::MirrorRightToLeft);
+                                    ui.close_menu();
+                                }
+                                if ui.button(lang::bi("右窗格跟随左窗格", "Right pane follows left")).clicked() {
+                                    actions.push(Action::MirrorLeftToRight);
+                                    ui.close_menu();
+                                }
+                                ui.separator();
+                                if ui.button(lang::bi("左右窗格对调", "Swap the two panes")).clicked() {
+                                    actions.push(Action::SwapPanes);
+                                    ui.close_menu();
+                                }
+                            },
+                        );
                         let tree = self.show_tree;
                         if ui
                             .selectable_label(tree, lang::t(lang::Key::FolderTree))
@@ -3513,6 +3575,9 @@ if std::env::var_os("FILEPILOT_EXTRACT_MENU_DEMO").is_some() {
                 "tiles" => (true, view == ViewMode::Tiles, Some(Action::SetView(pane, ViewMode::Tiles))),
                 "thumbs" => (true, view == ViewMode::Thumbnails, Some(Action::SetView(pane, ViewMode::Thumbnails))),
                 "dual" => (true, self.dual, Some(Action::ToggleDual)),
+                "mirror_lr" => (true, false, Some(Action::MirrorLeftToRight)),
+                "mirror_rl" => (true, false, Some(Action::MirrorRightToLeft)),
+                "swap" => (true, false, Some(Action::SwapPanes)),
                 "hidden" => (true, self.opts.show_hidden, Some(Action::ToggleHidden)),
                 "system_files" => (true, !self.opts.hide_system_metadata, Some(Action::ToggleSystemMetadata)),
                 "path_tracing" => (true, self.opts.tree_path_tracing, Some(Action::ToggleTreePathTracing)),
