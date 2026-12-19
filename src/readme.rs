@@ -100,8 +100,8 @@ msi）有「以管理员身份运行」；「打开终端」子菜单可以在�
 
 主题
 ----
-五种内置风格：明亮浅色（默认，明亮天蓝 + 半透明，工具栏与侧栏透出桌面壁纸，
-文件列表保持清晰）、暗夜、暖米黄、XP 复古、抹茶绿。
+五种内置风格：苹果现代（默认，macOS Sequoia 浅色）、Win11 云母、
+明亮青绿半透明、现代暖灰、暗夜。
 另外还有“跟随系统”和“按时间切换”两种自动模式（晚上七点到早上七点自动
 变暗）。在“查看 > 主题风格”里切换，选择会被记住。
 "#;
@@ -213,11 +213,11 @@ each both normally and as administrator (the latter shows the UAC prompt).
 
 Themes
 ------
-Five styles are built in: Bright light (the default - bright sky blue with
-translucent chrome that lets the desktop wallpaper show through, while the
-file list stays clear), Dark night, Warm beige, Windows XP (Luna) and Matcha
-green, plus two automatic modes that follow Windows and the clock (dark from
-19:00 until 07:00). Pick one under "View > Theme"; the choice is remembered.
+Five styles are built in: macOS Sequoia light (the default - a clean, bright
+light scheme), Windows 11 Mica, Bright light (bright teal on a translucent
+surface), Modern warm grey and Dark night, plus two automatic modes that follow
+Windows and the clock (dark from 19:00 until 07:00). Pick one under "View >
+Theme"; the choice is remembered.
 "#;
 
 /// The text for the given language.

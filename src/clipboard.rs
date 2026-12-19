@@ -154,7 +154,7 @@ mod win {
             let release: extern "system" fn(*mut c_void) -> u32 =
                 std::mem::transmute(*vtable.add(2));
 
-            let mut etc = FormatEtc {
+            let etc = FormatEtc {
                 cf_format: CF_HDROP as u16,
                 ptd: std::ptr::null_mut(),
                 dw_aspect: DVASPECT_CONTENT,

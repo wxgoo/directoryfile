@@ -14,9 +14,6 @@ pub enum ConflictPolicy {
     Rename,
 }
 
-/// One copy or move request. It is passed to the elevated helper when the
-/// destination refuses the write with "access denied", so the transfer can
-/// be repeated with administrator rights.
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct TransferRequest {
     pub items: Vec<PathBuf>,
@@ -25,17 +22,12 @@ pub struct TransferRequest {
     pub policy: ConflictPolicy,
 }
 
-/// What running one transfer produced. `denied` lists the items Windows
-/// refused with "access denied" (os error 5) - the ones an elevated retry
-/// can get past.
 pub struct TransferOutcome {
     pub ok: usize,
     pub failed: Vec<String>,
     pub denied: Vec<PathBuf>,
     pub cancelled: bool,
 }
-
-// The words for these three choices live in lang.rs (see lang::policy).
 
 #[derive(Debug)]
 pub enum JobEvent {
@@ -49,10 +41,7 @@ pub enum JobEvent {
         failed: Vec<String>,
         cancelled: bool,
     },
-    /// One folder's total size, for "calculate folder sizes".
     FolderSize(PathBuf, u64),
-    /// Copy / move items that failed because Windows said "access denied".
-    /// Emitted before `Done`; an elevated retry can repeat just these.
     NeedsAdmin(Vec<PathBuf>),
 }
 
@@ -68,12 +57,10 @@ pub struct Job {
     pub failed: Vec<String>,
     pub cancelled: bool,
     pub sizes: Vec<(PathBuf, u64)>,
-    /// Items the last copy / move failed on with "access denied".
     pub needs_admin: Vec<PathBuf>,
 }
 
 impl Job {
-    /// Read whatever the worker has reported since the last frame.
     pub fn poll(&mut self) {
         while let Ok(ev) = self.rx.try_recv() {
             match ev {
@@ -141,16 +128,12 @@ fn target_for(
     if !direct.exists() {
         return Ok(Some(direct));
     }
-    // Copying a folder into itself or into its own child would recurse forever.
     if src.is_dir() && dest_dir.starts_with(src) {
         return Ok(None);
     }
     match policy {
         ConflictPolicy::Skip => Ok(None),
         ConflictPolicy::Replace => {
-            // Keep the removal error: an overwrite in a protected folder is
-            // refused here with "access denied", and that must be reported
-            // (and offered an elevated retry) rather than hidden.
             if direct.is_dir() {
                 fs::remove_dir_all(&direct)?;
             } else {
@@ -200,7 +183,6 @@ fn move_one(
     if fs::rename(src, target).is_ok() {
         return Ok(());
     }
-    // Different volume: copy, then remove the original.
     copy_tree(src, target, cancel, bytes)?;
     if cancel.load(Ordering::Relaxed) {
         return Ok(());
@@ -212,11 +194,6 @@ fn move_one(
     }
 }
 
-/// Does this error mean "Windows refused because of missing rights"?
-///
-/// Writing into `C:\Program Files`, replacing a protected file, or moving a
-/// protected one out all come back as os error 5, which is exactly what an
-/// elevated retry can get past.
 pub fn is_permission_denied(error: &std::io::Error) -> bool {
     error.kind() == std::io::ErrorKind::PermissionDenied || error.raw_os_error() == Some(5)
 }
@@ -244,7 +221,6 @@ fn spawn(label: String, work: impl FnOnce(&Sender<JobEvent>, &AtomicBool) + Send
     }
 }
 
-/// Add up the size of each folder on a worker thread and report each result.
 pub fn start_sizes(folders: Vec<PathBuf>) -> Job {
     let total = folders.len();
     spawn(crate::lang::measuring(total), move |tx, cancel| {
@@ -292,11 +268,6 @@ fn model_folder_size(dir: &Path, cancel: &AtomicBool, bytes: &mut u64) {
     }
 }
 
-/// Run one copy or move on the calling thread.
-///
-/// Shared by the worker thread behind `start_copy` and by the elevated helper
-/// (`elevate.rs`) that repeats the transfer with administrator rights, so the
-/// two paths cannot drift apart. `progress` receives (done, total, name).
 pub fn run_transfer(
     items: &[PathBuf],
     dest: &Path,
@@ -321,8 +292,6 @@ pub fn run_transfer(
         progress(n, total, &name);
         let target = match target_for(src, dest, policy) {
             Ok(Some(target)) => target,
-            // Skipped (the destination already has it and the policy says
-            // to keep the existing one): neither a success nor a failure.
             Ok(None) => continue,
             Err(e) => {
                 if is_permission_denied(&e) {
@@ -380,7 +349,6 @@ pub fn start_copy(items: Vec<PathBuf>, dest: PathBuf, moving: bool, policy: Conf
     })
 }
 
-/// Which command shell a terminal window runs.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum TerminalShell {
     Cmd,
@@ -388,9 +356,6 @@ pub enum TerminalShell {
 }
 
 impl TerminalShell {
-    /// The program to start for this shell. The absolute path under
-    /// `%SystemRoot%` is preferred; a bare name is the fallback when the
-    /// file is not where a normal Windows install keeps it.
     #[cfg(windows)]
     fn program(self) -> PathBuf {
         let root = std::env::var_os("SystemRoot")
@@ -413,21 +378,11 @@ impl TerminalShell {
     }
 }
 
-/// The arguments handed to the shell so it stays open and starts in `dir`.
-///
-/// Kept free of any process launch so the quoting can be unit-tested.
-/// `\\?\` paths are stripped first: neither cmd.exe nor PowerShell can enter
-/// that form, and both would silently start somewhere else.
 pub fn terminal_parameters(dir: &Path, shell: TerminalShell) -> String {
     let shown = crate::model::plain_path(dir);
     let text = shown.to_string_lossy();
     match shell {
         TerminalShell::Cmd => {
-            // cmd expands `%VAR%` even inside double quotes, so a folder
-            // named like `100%PATH%x` would make `cd` land elsewhere (or
-            // fail and leave the prompt in the parent). Caret-escaping
-            // outside quotes neutralises `%` and every metacharacter
-            // (`& | < > ^ ( ) , ; = !`) plus spaces in one go.
             let mut escaped = String::with_capacity(text.len() + 8);
             for ch in text.chars() {
                 if matches!(
@@ -442,17 +397,12 @@ pub fn terminal_parameters(dir: &Path, shell: TerminalShell) -> String {
             format!("/k cd /d {escaped}")
         }
         TerminalShell::PowerShell => {
-            // -LiteralPath so `[` `]` and wildcard characters in the folder
-            // name are taken literally; inside '...' a quote is doubled.
             let escaped = text.replace('\'', "''");
             format!("-NoExit -Command \"Set-Location -LiteralPath '{escaped}'\"")
         }
     }
 }
 
-/// Open cmd.exe or PowerShell in `dir`. With `admin`, Windows is asked for
-/// elevation through the shell's `runas` verb, which shows the usual UAC
-/// prompt; otherwise the terminal starts with the current user's rights.
 pub fn open_terminal(dir: &Path, shell: TerminalShell, admin: bool) -> Result<(), String> {
     #[cfg(windows)]
     {
@@ -468,9 +418,6 @@ pub fn open_terminal(dir: &Path, shell: TerminalShell, admin: bool) -> Result<()
     }
 }
 
-/// Run an executable (or script / installer) as administrator through the
-/// shell's `runas` verb - the same thing Explorer's "Run as administrator"
-/// does, including the UAC prompt.
 pub fn run_as_admin(path: &Path) -> Result<(), String> {
     #[cfg(windows)]
     {
@@ -484,8 +431,6 @@ pub fn run_as_admin(path: &Path) -> Result<(), String> {
     }
 }
 
-/// Ask the shell to run `verb` on `program`. `ShellExecuteW` returns a value
-/// above 32 on success; at or below 32 it is one of the old error codes.
 #[cfg(windows)]
 fn shell_execute_verb(
     verb: &str,
@@ -510,8 +455,6 @@ fn shell_execute_verb(
             .collect()
     });
     const SW_SHOWNORMAL: i32 = 1;
-    // SAFETY: every string is NUL-terminated UTF-16 and stays alive until the
-    // call returns; absent optional arguments are passed as null.
     let code = unsafe {
         ShellExecuteW(
             std::ptr::null_mut(),
@@ -529,8 +472,6 @@ fn shell_execute_verb(
     }
 }
 
-/// Turn a `ShellExecuteW` error code (anything at or below 32) into a line
-/// the toast can show.
 #[cfg(windows)]
 fn shell_error_message(code: isize) -> String {
     let reason = match code {
@@ -563,25 +504,14 @@ extern "system" {
     ) -> isize;
 }
 
-/// Delete items.
-///
-/// By default they go to the Recycle Bin, where they can be brought back;
-/// `permanent` deletes them for good, which is what Shift+Delete does.
 pub fn start_delete(items: Vec<PathBuf>, permanent: bool) -> Job {
     let label = crate::lang::deleting(items.len());
     spawn(label, move |tx, cancel| {
         let total = items.len();
         let mut ok = 0usize;
         let mut failed = Vec::new();
-        // The Recycle Bin first: the shell can undo that, and it is the
-        // safe answer to "delete this".
-        let mut remaining: Vec<PathBuf> = items.clone();
+        let remaining: Vec<PathBuf>;
         if permanent {
-            // Shift+Delete goes to the shell as well, but without the
-            // FOF_ALLOWUNDO flag - that flag is exactly what tells the
-            // shell to file the item in the Recycle Bin instead of
-            // removing it for good. The shell still copes with read-only
-            // files and locked ones the way Explorer does.
             let refused = crate::trash::delete_permanently(&items);
             ok += items.len() - refused.len();
             remaining = refused;
@@ -611,7 +541,6 @@ pub fn start_delete(items: Vec<PathBuf>, permanent: bool) -> Job {
             match r {
                 Ok(_) => ok += 1,
                 Err(e) => {
-                    // A read-only file refuses deletion; clear the flag and retry once.
                     let cleared = clear_readonly(src);
                     let again = if src.is_dir() {
                         fs::remove_dir_all(src)
@@ -639,9 +568,6 @@ pub fn start_delete(items: Vec<PathBuf>, permanent: bool) -> Job {
     })
 }
 
-/// Execute a folder-sync plan from the compare window. Copies overwrite the
-/// destination (that is what "sync" means); deletes go to the Recycle Bin so
-/// they can be undone. All operations run in one cancellable job.
 pub fn start_sync(ops: Vec<crate::compare::SyncOp>) -> Job {
     use crate::compare::SyncOp;
     let label = crate::lang::bi(
@@ -660,7 +586,7 @@ pub fn start_sync(ops: Vec<crate::compare::SyncOp>) -> Job {
                 break;
             }
             let current = match op {
-                SyncOp::Copy { from, to } => from
+                SyncOp::Copy { from, to: _ } => from
                     .file_name()
                     .map(|s| s.to_string_lossy().to_string())
                     .unwrap_or_default(),
@@ -707,10 +633,6 @@ pub fn start_sync(ops: Vec<crate::compare::SyncOp>) -> Job {
     })
 }
 
-/// Pack items into a zip file.
-///
-/// `dest` is the archive to write. A folder keeps its own name inside the
-/// archive, so unzipping it gives the same folder back.
 pub fn start_zip(items: Vec<PathBuf>, dest: PathBuf) -> Job {
     let label = crate::lang::bi(
         &format!("正在压缩 {} 个项目", items.len()),
@@ -756,7 +678,6 @@ pub fn start_zip(items: Vec<PathBuf>, dest: PathBuf) -> Job {
     })
 }
 
-/// Write a file or a whole folder into the archive.
 fn add_to_zip<W: std::io::Write + std::io::Seek>(
     zip: &mut zip::ZipWriter<W>,
     path: &Path,
@@ -776,8 +697,6 @@ fn add_to_zip<W: std::io::Write + std::io::Seek>(
             .file_name()
             .map(|n| n.to_string_lossy().to_string())
             .unwrap_or_default();
-        // The path inside the archive keeps the folders, so unpacking gives
-        // the same tree back.
         let entry = if prefix.is_empty() {
             name.clone()
         } else {
@@ -816,7 +735,6 @@ fn clear_readonly(path: &Path) -> bool {
     false
 }
 
-/// Which of these items already exist in the destination folder?
 pub fn find_conflicts(items: &[PathBuf], dest: &Path) -> Vec<PathBuf> {
     items
         .iter()
@@ -847,18 +765,12 @@ pub fn count_items(path: &Path, limit: usize) -> usize {
     n
 }
 
-// ---------------------------------------------------------------- extraction
-
-/// Where an archive should be unpacked.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum ExtractMode {
-    /// Into the folder that holds the archive.
     Here,
-    /// Into a new folder named after the archive.
     Folder,
 }
 
-/// The archive formats the right-click menu knows about.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum ArchiveKind {
     Zip,
@@ -873,7 +785,6 @@ pub enum ArchiveKind {
 }
 
 impl ArchiveKind {
-    /// Can this program unpack it without an outside helper?
     pub fn builtin(self) -> bool {
         matches!(
             self,
@@ -896,8 +807,6 @@ impl ArchiveKind {
     }
 }
 
-/// Recognise an archive by its file name. `.tar.gz` has to be checked before
-/// the plain extension, otherwise it would look like a single gzip file.
 pub fn archive_kind(path: &Path) -> Option<ArchiveKind> {
     let name = path.file_name()?.to_string_lossy().to_ascii_lowercase();
     if name.ends_with(".tar.gz") || name.ends_with(".tgz") {
@@ -923,13 +832,11 @@ pub fn archive_kind(path: &Path) -> Option<ArchiveKind> {
     })
 }
 
-/// The folder an archive unpacks into when it gets one of its own.
 pub fn archive_folder_name(path: &Path) -> String {
     let stem = path
         .file_stem()
         .map(|s| s.to_string_lossy().to_string())
         .unwrap_or_else(|| "archive".to_string());
-    // "photos.tar.gz" should give "photos", not "photos.tar".
     let stem = match stem.strip_suffix(".tar") {
         Some(s) => s.to_string(),
         None => stem,
@@ -941,7 +848,6 @@ pub fn archive_folder_name(path: &Path) -> String {
     }
 }
 
-/// A free folder name next to the existing ones.
 pub fn unique_dir(dir: &Path, name: &str) -> PathBuf {
     let mut candidate = dir.join(name);
     let mut n = 2;
@@ -955,8 +861,6 @@ pub fn unique_dir(dir: &Path, name: &str) -> PathBuf {
     candidate
 }
 
-/// Join an archive entry name to the destination, refusing anything that
-/// would escape it (`../`, absolute paths, drive letters).
 fn safe_join(dest: &Path, name: &str) -> Option<PathBuf> {
     let mut out = dest.to_path_buf();
     let mut any = false;
@@ -1024,8 +928,6 @@ fn extract_tar(
     cancel: &AtomicBool,
 ) -> Result<usize, String> {
     let file = fs::File::open(archive).map_err(|e| e.to_string())?;
-    // The two cases have different reader types, so both are boxed as a
-    // plain `Read` before the archive is built.
     let reader: Box<dyn std::io::Read> = if gzip {
         Box::new(flate2::read::GzDecoder::new(file))
     } else {
@@ -1054,7 +956,6 @@ fn extract_tar(
             let mut out = fs::File::create(&target).map_err(|e| e.to_string())?;
             std::io::copy(&mut entry, &mut out).map_err(|e| e.to_string())?;
         } else {
-            // Links and devices are not restored.
             continue;
         }
         count += 1;
@@ -1081,7 +982,6 @@ fn extract_gz(archive: &Path, dest: &Path) -> Result<usize, String> {
     Ok(1)
 }
 
-/// An outside unpacker that can be driven from the command line.
 pub struct ExternalUnpacker {
     pub name: &'static str,
     pub exe: PathBuf,
@@ -1112,7 +1012,6 @@ fn which(exe: &str) -> Option<PathBuf> {
         .map(PathBuf::from)
 }
 
-/// Look for a program that can unpack the formats this one cannot.
 pub fn external_unpacker() -> Option<ExternalUnpacker> {
     let mut candidates: Vec<(&'static str, PathBuf)> = Vec::new();
     for base in program_dirs() {
@@ -1140,7 +1039,6 @@ pub fn external_unpacker() -> Option<ExternalUnpacker> {
 
 fn run_external(unpacker: &ExternalUnpacker, archive: &Path, dest: &Path) -> Result<(), String> {
     fs::create_dir_all(dest).map_err(|e| e.to_string())?;
-    // The external archivers do not understand the `\\?\` prefix either.
     let archive = crate::model::plain_path(archive);
     let dest = crate::model::plain_path(dest);
     let mut cmd = std::process::Command::new(&unpacker.exe);
@@ -1183,14 +1081,10 @@ fn run_external(unpacker: &ExternalUnpacker, archive: &Path, dest: &Path) -> Res
     }
 }
 
-/// Unpack archives. Each item is the archive and the folder it goes into.
-/// Formats this program understands are unpacked here; the rest are handed to
-/// an outside program when one is installed.
 pub fn start_extract(items: Vec<(PathBuf, PathBuf)>) -> Job {
     start_extract_inner(items, false)
 }
 
-/// The same, but always through an outside program (7-Zip / WinRAR / tar).
 pub fn start_extract_external(items: Vec<(PathBuf, PathBuf)>) -> Job {
     start_extract_inner(items, true)
 }
@@ -1262,8 +1156,6 @@ fn start_extract_inner(items: Vec<(PathBuf, PathBuf)>, force_external: bool) -> 
 mod tests {
     use super::*;
 
-    /// cmd starts in the clicked folder, stays open, and gets a plain path
-    /// (the `\\?\` form would make it start somewhere else).
     #[test]
     fn the_cmd_terminal_stays_open_in_a_plain_folder() {
         let dir = PathBuf::from(r"\\?\C:\Work\a b&c");
@@ -1273,9 +1165,6 @@ mod tests {
         );
     }
 
-    /// cmd expands `%VAR%` even inside double quotes: a folder named
-    /// `100%PATH%x` silently resolved to a different path and the terminal
-    /// opened in the parent. Caret-escaping has to survive that name.
     #[test]
     fn cmd_parameter_escapes_percent_expansion() {
         let dir = PathBuf::from(r"C:\100%PATH%x & y");
@@ -1285,8 +1174,6 @@ mod tests {
         );
     }
 
-    /// PowerShell gets -NoExit and a literal, single-quoted path: brackets
-    /// are not wildcards and a quote in the name is doubled.
     #[test]
     fn the_powershell_terminal_stays_open_in_a_literal_folder() {
         let dir = PathBuf::from(r"C:\Work\it's [test]");
@@ -1313,7 +1200,6 @@ mod tests {
         dir
     }
 
-    /// Wait for a job to report that it is finished.
     fn run_job(mut job: Job) -> Job {
         for _ in 0..400 {
             job.poll();
@@ -1370,7 +1256,6 @@ mod tests {
             let options = zip::write::SimpleFileOptions::default();
             w.start_file("docs/readme.txt", options).unwrap();
             std::io::Write::write_all(&mut w, b"hello").unwrap();
-            // A "zip slip" entry must never be written outside the target.
             w.start_file("../escape.txt", options).unwrap();
             std::io::Write::write_all(&mut w, b"bad").unwrap();
             w.finish().unwrap();
@@ -1437,7 +1322,6 @@ mod tests {
         assert_eq!(job.failed.len(), 0, "{:?}", job.failed);
         assert!(archive.exists(), "the archive has to be written");
 
-        // Read it back with the unpacking code: the folder keeps its name.
         let out = dir.join("out");
         let job = run_job(start_extract(vec![(archive, out.clone())]));
         assert!(job.finished);
@@ -1452,8 +1336,6 @@ mod tests {
 
     #[test]
     fn deleting_moves_the_file_to_the_recycle_bin() {
-        // The file has to be gone from its folder; the shell puts it in the
-        // Recycle Bin, where it can be brought back.
         let dir = temp_dir("trash");
         let file = dir.join("扔掉.txt");
         fs::write(&file, b"x").unwrap();
@@ -1466,12 +1348,6 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
     }
 
-    /// The whole point of Shift+Delete: the file is gone for good and the
-    /// Recycle Bin never hears about it.
-    ///
-    /// `FOF_ALLOWUNDO` is the flag that decides this. The permanent delete
-    /// leaves it out, so the shell removes the file instead of filing it
-    /// away - and the bin must not get an entry for it.
     #[test]
     fn a_permanent_delete_leaves_no_trace_in_the_recycle_bin() {
         let dir = temp_dir("permanent");
@@ -1495,9 +1371,6 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
     }
 
-    /// The shell does not understand the `\\?\` form that `canonicalize()`
-    /// produces, and a delete that is passed such a path fails silently.
-    /// The permanent delete therefore hands the shell plain paths.
     #[test]
     fn a_permanent_delete_copes_with_the_verbatim_path_form() {
         let dir = temp_dir("verbatim");

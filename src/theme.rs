@@ -1,9 +1,5 @@
 //! Colour themes for the whole window.
-//!
-//! All visual colours live in one `Palette`, so switching themes is a single
-//! pointer change and every view follows. The current theme is process-wide
-//! (egui draws many small free functions that have no `App` parameter), and is
-//! persisted to a small text file next to the config so it survives a restart.
+//! 所有颜色统一放在 Palette，切换主题只需切换索引。
 
 use egui::Color32;
 use std::path::PathBuf;
@@ -12,61 +8,53 @@ use std::sync::OnceLock;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Theme {
-    /// The one light theme: bright sky blue on an airy, translucent surface
-    /// that lets the desktop wallpaper show through. This used to be three
-    /// near-identical light themes (Cool / Opus / Bright); they are merged
-    /// into this single default look. The file list stays nearly opaque.
+    MacLight,
+    Win11,
     Bright,
-    Dark,
     Warm,
-    /// Windows XP (Luna): the classic blue and the pale yellow folders.
-    Xp,
-    Sage,
-    /// Follow the light or dark setting of Windows itself.
+    Dark,
     System,
-    /// Follow the time of day: light during the day, dark in the evening.
     TimeOfDay,
 }
 
 impl Theme {
     pub const ALL: [Theme; 7] = [
+        Theme::MacLight,
+        Theme::Win11,
         Theme::Bright,
-        Theme::Dark,
         Theme::Warm,
-        Theme::Xp,
-        Theme::Sage,
+        Theme::Dark,
         Theme::System,
         Theme::TimeOfDay,
     ];
 
     pub const fn index(self) -> usize {
         match self {
-            Theme::Bright => 0,
-            Theme::Dark => 1,
-            Theme::Warm => 2,
-            Theme::Xp => 3,
-            Theme::Sage => 4,
+            Theme::MacLight => 0,
+            Theme::Win11 => 1,
+            Theme::Bright => 2,
+            Theme::Warm => 3,
+            Theme::Dark => 4,
             Theme::System => 5,
             Theme::TimeOfDay => 6,
         }
     }
 
     pub fn from_index(i: usize) -> Self {
-        Self::ALL.get(i).copied().unwrap_or(Theme::Bright)
+        Self::ALL.get(i).copied().unwrap_or(Theme::MacLight)
     }
 
-    /// Does this theme pick its palette by itself?
     pub fn is_automatic(self) -> bool {
         matches!(self, Theme::System | Theme::TimeOfDay)
     }
 
     pub fn name(self) -> &'static str {
         match self {
-            Theme::Bright => "Bright light (translucent)",
+            Theme::MacLight => "macOS Sequoia light",
+            Theme::Win11 => "Windows 11 Mica",
+            Theme::Bright => "Bright (translucent teal)",
+            Theme::Warm => "Warm modern",
             Theme::Dark => "Dark night",
-            Theme::Warm => "Warm beige",
-            Theme::Xp => "Windows XP (Luna)",
-            Theme::Sage => "Matcha green",
             Theme::System => "Follow the system",
             Theme::TimeOfDay => "By time of day",
         }
@@ -74,11 +62,11 @@ impl Theme {
 
     pub fn zh_name(self) -> &'static str {
         match self {
-            Theme::Bright => "明亮浅色（半透明）",
+            Theme::MacLight => "苹果现代",
+            Theme::Win11 => "Win11 云母",
+            Theme::Bright => "明亮半透明（青绿）",
+            Theme::Warm => "现代暖灰",
             Theme::Dark => "暗夜",
-            Theme::Warm => "暖米黄",
-            Theme::Xp => "XP 复古",
-            Theme::Sage => "抹茶绿",
             Theme::System => "跟随系统",
             Theme::TimeOfDay => "按时间切换",
         }
@@ -89,8 +77,6 @@ impl Theme {
     }
 }
 
-/// Every colour the window uses. Drive-type colours stay semantic (they mean
-/// the same thing in every theme) and live in `ui::drive_colour`.
 #[derive(Clone, Copy)]
 pub struct Palette {
     pub bg_window: Color32,
@@ -142,6 +128,182 @@ fn rgba(r: u8, g: u8, b: u8, a: u8) -> Color32 {
     Color32::from_rgba_unmultiplied(r, g, b, a)
 }
 
+fn mac_light() -> Palette {
+    Palette {
+        bg_window: rgb(0xF5, 0xF5, 0xF7),
+        bg_pane: rgb(0xFF, 0xFF, 0xFF),
+        bg_toolbar: rgb(0xF2, 0xF2, 0xF7),
+        bg_strip: rgb(0xE8, 0xE8, 0xED),
+        border: rgb(0xE5, 0xE5, 0xEA),
+        border_strong: rgb(0xD1, 0xD1, 0xD6),
+        list_bg: rgb(0xFF, 0xFF, 0xFF),
+        header_bg: rgb(0xF5, 0xF5, 0xF7),
+        text: rgb(0x1D, 0x1D, 0x1F),
+        text_dim: rgb(0x6E, 0x6E, 0x73),
+        text_muted: rgb(0x8E, 0x8E, 0x93),
+        sel_active: rgb(0x00, 0x7A, 0xFF),
+        sel_inactive: rgb(0xE5, 0xF0, 0xFE),
+        trace: rgb(0xF2, 0xF8, 0xFF),
+        hover: rgb(0xE8, 0xE8, 0xED),
+        hover_alt: rgb(0xF0, 0xF0, 0xF5),
+        accent: rgb(0x00, 0x7A, 0xFF),
+        accent_soft: rgb(0xE8, 0xF2, 0xFE),
+        icon_off: rgb(0xAE, 0xAE, 0xB2),
+        row_alt: rgb(0xFA, 0xFA, 0xFC),
+        tab_bg: rgb(0xEC, 0xEC, 0xF0),
+        tab_close: rgb(0xC7, 0xC7, 0xCC),
+        tab_plus: rgb(0xEE, 0xEE, 0xF2),
+        nav_bg: rgb(0xE8, 0xE8, 0xED),
+        field_border: rgb(0xD1, 0xD1, 0xD6),
+        field_border_hover: rgb(0x00, 0x7A, 0xFF),
+        search_border: rgb(0xD1, 0xD1, 0xD6),
+        status_bg: rgb(0xF5, 0xF5, 0xF7),
+        guide: rgb(0xE5, 0xE5, 0xEA),
+        guide_strong: rgba(0x00, 0x7A, 0xFF, 18),
+        error: rgb(0xFF, 0x3B, 0x30),
+        selection_bg: rgb(0xCC, 0xE4, 0xFF),
+        dialog_bar: rgb(0xF2, 0xF2, 0xF7),
+        dialog_accent: rgb(0x00, 0x7A, 0xFF),
+        info_bg: rgb(0xE8, 0xF2, 0xFE),
+        header_alt: rgb(0xF5, 0xF5, 0xF7),
+        sep: rgb(0xE5, 0xE5, 0xEA),
+        warning: rgb(0xFF, 0x9F, 0x0A),
+        danger: rgb(0xFF, 0x3B, 0x30),
+    }
+}
+
+fn win11() -> Palette {
+    Palette {
+        bg_window: rgb(0xF3, 0xF6, 0xF5),
+        bg_pane: rgb(0xFA, 0xFC, 0xFB),
+        bg_toolbar: rgb(0xF0, 0xF3, 0xF2),
+        bg_strip: rgb(0xE5, 0xE9, 0xE8),
+        border: rgb(0xDC, 0xE2, 0xE1),
+        border_strong: rgb(0xC3, 0xCB, 0xC9),
+        list_bg: rgb(0xFA, 0xFC, 0xFB),
+        header_bg: rgb(0xF3, 0xF6, 0xF5),
+        text: rgb(0x1A, 0x1A, 0x1A),
+        text_dim: rgb(0x4A, 0x4A, 0x4A),
+        text_muted: rgb(0x6E, 0x6E, 0x6E),
+        sel_active: rgb(0x00, 0x67, 0xC0),
+        sel_inactive: rgb(0xCC, 0xE0, 0xF5),
+        trace: rgb(0xE8, 0xF2, 0xFB),
+        hover: rgb(0xE0, 0xEB, 0xF5),
+        hover_alt: rgb(0xF0, 0xF6, 0xFC),
+        accent: rgb(0x00, 0x67, 0xC0),
+        accent_soft: rgb(0xE8, 0xF2, 0xFB),
+        icon_off: rgb(0x9E, 0x9E, 0x9E),
+        row_alt: rgb(0xF0, 0xF4, 0xF3),
+        tab_bg: rgb(0xE8, 0xEC, 0xEB),
+        tab_close: rgb(0xBF, 0xBF, 0xBF),
+        tab_plus: rgb(0xEE, 0xF2, 0xF1),
+        nav_bg: rgb(0xE5, 0xEA, 0xE9),
+        field_border: rgb(0xC9, 0xD0, 0xCE),
+        field_border_hover: rgb(0x00, 0x67, 0xC0),
+        search_border: rgb(0xC9, 0xD0, 0xCE),
+        status_bg: rgb(0xF3, 0xF6, 0xF5),
+        guide: rgb(0xDC, 0xE2, 0xE1),
+        guide_strong: rgba(0x00, 0x67, 0xC0, 18),
+        error: rgb(0xC4, 0x2B, 0x1C),
+        selection_bg: rgb(0xCC, 0xE0, 0xF5),
+        dialog_bar: rgb(0xF0, 0xF3, 0xF2),
+        dialog_accent: rgb(0x00, 0x67, 0xC0),
+        info_bg: rgb(0xE8, 0xF2, 0xFB),
+        header_alt: rgb(0xF3, 0xF6, 0xF5),
+        sep: rgb(0xDC, 0xE2, 0xE1),
+        warning: rgb(0x9D, 0x5D, 0x00),
+        danger: rgb(0xC4, 0x2B, 0x1C),
+    }
+}
+
+fn bright() -> Palette {
+    Palette {
+        bg_window: rgba(0xF7, 0xFA, 0xFE, 216),
+        bg_pane: rgba(0xFB, 0xFD, 0xFF, 218),
+        bg_toolbar: rgba(0xF2, 0xF8, 0xFF, 226),
+        bg_strip: rgba(0xE6, 0xF0, 0xFA, 230),
+        border: rgba(0xCF, 0xDE, 0xED, 228),
+        border_strong: rgba(0xAF, 0xC8, 0xE0, 234),
+        list_bg: rgba(0xFF, 0xFF, 0xFF, 246),
+        header_bg: rgba(0xF0, 0xF7, 0xFF, 236),
+        text: rgb(0x0F, 0x1A, 0x24),
+        text_dim: rgb(0x2E, 0x40, 0x52),
+        text_muted: rgb(0x4A, 0x5D, 0x70),
+        sel_active: rgb(0x00, 0xA8, 0x96),
+        sel_inactive: rgb(0xD0, 0xF0, 0xEC),
+        trace: rgba(0xE0, 0xF8, 0xF4, 240),
+        hover: rgba(0xD6, 0xF2, 0xEC, 236),
+        hover_alt: rgba(0xEE, 0xFA, 0xF6, 238),
+        accent: rgb(0x00, 0xA8, 0x96),
+        accent_soft: rgba(0xE0, 0xF8, 0xF4, 240),
+        icon_off: rgb(0xAE, 0xC5, 0xD9),
+        row_alt: rgba(0xF8, 0xFC, 0xFB, 240),
+        tab_bg: rgba(0xEC, 0xF2, 0xF4, 232),
+        tab_close: rgb(0xB9, 0xC8, 0xD8),
+        tab_plus: rgba(0xEE, 0xF7, 0xF6, 232),
+        nav_bg: rgba(0xE6, 0xF2, 0xF0, 226),
+        field_border: rgba(0xBE, 0xD4, 0xD8, 236),
+        field_border_hover: rgb(0x00, 0xA8, 0x96),
+        search_border: rgba(0xB8, 0xD2, 0xD8, 236),
+        status_bg: rgba(0xEE, 0xF7, 0xF6, 228),
+        guide: rgba(0xDA, 0xEA, 0xE8, 234),
+        guide_strong: rgba(0x00, 0xA8, 0x96, 26),
+        error: rgb(0xB0, 0x2E, 0x2E),
+        selection_bg: rgb(0xC3, 0xEE, 0xE8),
+        dialog_bar: rgba(0xF2, 0xF9, 0xF8, 236),
+        dialog_accent: rgb(0x00, 0xA8, 0x96),
+        info_bg: rgba(0xE4, 0xF8, 0xF4, 236),
+        header_alt: rgba(0xEA, 0xF5, 0xF4, 234),
+        sep: rgba(0xD2, 0xE4, 0xE6, 234),
+        warning: rgb(0x9A, 0x62, 0x1E),
+        danger: rgb(0xBC, 0x34, 0x34),
+    }
+}
+
+fn warm() -> Palette {
+    Palette {
+        bg_window: rgb(0xFA, 0xF7, 0xF2),
+        bg_pane: rgb(0xFF, 0xFD, 0xFA),
+        bg_toolbar: rgb(0xF7, 0xF3, 0xEC),
+        bg_strip: rgb(0xEE, 0xE8, 0xDD),
+        border: rgb(0xE2, 0xDA, 0xCC),
+        border_strong: rgb(0xCC, 0xC0, 0xAD),
+        list_bg: rgb(0xFF, 0xFD, 0xFA),
+        header_bg: rgb(0xFA, 0xF7, 0xF2),
+        text: rgb(0x2B, 0x25, 0x1C),
+        text_dim: rgb(0x5C, 0x52, 0x44),
+        text_muted: rgb(0x7A, 0x6E, 0x5E),
+        sel_active: rgb(0xC2, 0x7A, 0x4A),
+        sel_inactive: rgb(0xF0, 0xDF, 0xCC),
+        trace: rgb(0xF7, 0xEB, 0xDA),
+        hover: rgb(0xF2, 0xE8, 0xD8),
+        hover_alt: rgb(0xFA, 0xF3, 0xE8),
+        accent: rgb(0xC2, 0x7A, 0x4A),
+        accent_soft: rgb(0xF7, 0xEB, 0xDA),
+        icon_off: rgb(0xB5, 0xA8, 0x94),
+        row_alt: rgb(0xFC, 0xF9, 0xF4),
+        tab_bg: rgb(0xF2, 0xEC, 0xE2),
+        tab_close: rgb(0xD5, 0xC8, 0xB5),
+        tab_plus: rgb(0xF5, 0xEF, 0xE5),
+        nav_bg: rgb(0xEE, 0xE8, 0xDD),
+        field_border: rgb(0xD5, 0xC8, 0xB5),
+        field_border_hover: rgb(0xC2, 0x7A, 0x4A),
+        search_border: rgb(0xD5, 0xC8, 0xB5),
+        status_bg: rgb(0xF7, 0xF3, 0xEC),
+        guide: rgb(0xE2, 0xDA, 0xCC),
+        guide_strong: rgba(0xC2, 0x7A, 0x4A, 18),
+        error: rgb(0xB0, 0x3A, 0x2E),
+        selection_bg: rgb(0xF0, 0xDF, 0xCC),
+        dialog_bar: rgb(0xF7, 0xF3, 0xEC),
+        dialog_accent: rgb(0xC2, 0x7A, 0x4A),
+        info_bg: rgb(0xF7, 0xEB, 0xDA),
+        header_alt: rgb(0xFA, 0xF7, 0xF2),
+        sep: rgb(0xE2, 0xDA, 0xCC),
+        warning: rgb(0x9A, 0x6A, 0x1E),
+        danger: rgb(0xB0, 0x3A, 0x2E),
+    }
+}
+
 fn dark() -> Palette {
     Palette {
         bg_window: rgb(0x1B, 0x1F, 0x24),
@@ -152,9 +314,9 @@ fn dark() -> Palette {
         border_strong: rgb(0x4A, 0x53, 0x5D),
         list_bg: rgb(0x17, 0x1B, 0x20),
         header_bg: rgb(0x29, 0x2F, 0x37),
-        text: rgb(0xE6, 0xEA, 0xEF),
-        text_dim: rgb(0x9B, 0xA5, 0xB0),
-        text_muted: rgb(0x7D, 0x87, 0x91),
+        text: rgb(0xF5, 0xF5, 0xF7),
+        text_dim: rgb(0xBE, 0xC6, 0xD0),
+        text_muted: rgb(0x9E, 0xA8, 0xB2),
         sel_active: rgb(0x2F, 0x6F, 0xB5),
         sel_inactive: rgb(0x31, 0x47, 0x60),
         trace: rgb(0x24, 0x37, 0x49),
@@ -173,7 +335,7 @@ fn dark() -> Palette {
         search_border: rgb(0x3A, 0x42, 0x4B),
         status_bg: rgb(0x1B, 0x1F, 0x24),
         guide: rgb(0x32, 0x3A, 0x43),
-        guide_strong: Color32::from_rgba_unmultiplied(0x5B, 0x9B, 0xD5, 40),
+        guide_strong: rgba(0x5B, 0x9B, 0xD5, 40),
         error: rgb(0xFF, 0x7B, 0x72),
         selection_bg: rgb(0x24, 0x47, 0x6A),
         dialog_bar: rgb(0x25, 0x2B, 0x32),
@@ -186,229 +348,31 @@ fn dark() -> Palette {
     }
 }
 
-fn warm() -> Palette {
-    Palette {
-        bg_window: rgb(0xF6, 0xF1, 0xE7),
-        bg_pane: rgb(0xFB, 0xF7, 0xEE),
-        bg_toolbar: rgb(0xF5, 0xEF, 0xE3),
-        bg_strip: rgb(0xE8, 0xDF, 0xCC),
-        border: rgb(0xD9, 0xCC, 0xB4),
-        border_strong: rgb(0xC7, 0xB8, 0x9A),
-        list_bg: rgb(0xFF, 0xFD, 0xF8),
-        header_bg: rgb(0xF0, 0xE9, 0xDA),
-        text: rgb(0x3A, 0x31, 0x27),
-        text_dim: rgb(0x77, 0x6A, 0x55),
-        text_muted: rgb(0x8E, 0x80, 0x6B),
-        sel_active: rgb(0xB5, 0x79, 0x3C),
-        sel_inactive: rgb(0xE8, 0xD5, 0xB8),
-        trace: rgb(0xF4, 0xE8, 0xD2),
-        hover: rgb(0xEA, 0xDB, 0xC0),
-        hover_alt: rgb(0xF6, 0xED, 0xDE),
-        accent: rgb(0x9A, 0x64, 0x28),
-        accent_soft: rgb(0xF6, 0xE8, 0xD2),
-        icon_off: rgb(0xB9, 0xA9, 0x8C),
-        row_alt: rgb(0xFD, 0xF9, 0xF1),
-        tab_bg: rgb(0xF1, 0xE9, 0xDA),
-        tab_close: rgb(0xCF, 0xC0, 0xA5),
-        tab_plus: rgb(0xF4, 0xEC, 0xDD),
-        nav_bg: rgb(0xE5, 0xD9, 0xC3),
-        field_border: rgb(0xC7, 0xB8, 0x9A),
-        field_border_hover: rgb(0xC9, 0x9A, 0x5B),
-        search_border: rgb(0xD0, 0xC1, 0xA6),
-        status_bg: rgb(0xEF, 0xE7, 0xD8),
-        guide: rgb(0xE4, 0xD8, 0xC2),
-        guide_strong: Color32::from_rgba_unmultiplied(0xB5, 0x79, 0x3C, 26),
-        error: rgb(0xA3, 0x3A, 0x2A),
-        selection_bg: rgb(0xEA, 0xD8, 0xB8),
-        dialog_bar: rgb(0xF5, 0xEF, 0xE3),
-        dialog_accent: rgb(0xC9, 0xA8, 0x78),
-        info_bg: rgb(0xF6, 0xEA, 0xD6),
-        header_alt: rgb(0xF3, 0xEB, 0xDD),
-        sep: rgb(0xDF, 0xD2, 0xBC),
-        warning: rgb(0xA0, 0x6A, 0x20),
-        danger: rgb(0xA8, 0x3A, 0x2A),
-    }
-}
-
-/// Windows XP (Luna): the blue of the title bars, the cream grey of the
-/// window frame and the pale yellow of the folders.
-fn xp() -> Palette {
-    Palette {
-        bg_window: rgb(0xEC, 0xE9, 0xD8),
-        bg_pane: rgb(0xFF, 0xFF, 0xFF),
-        bg_toolbar: rgb(0xEC, 0xE9, 0xD8),
-        bg_strip: rgb(0xD6, 0xD0, 0xB8),
-        border: rgb(0x7A, 0x98, 0xD6),
-        border_strong: rgb(0x0A, 0x24, 0x6A),
-        list_bg: rgb(0xFF, 0xFF, 0xFF),
-        header_bg: rgb(0xEC, 0xE9, 0xD8),
-        text: rgb(0x00, 0x00, 0x00),
-        text_dim: rgb(0x4A, 0x4A, 0x4A),
-        text_muted: rgb(0x70, 0x70, 0x70),
-        sel_active: rgb(0x0A, 0x24, 0x6A),
-        sel_inactive: rgb(0xC0, 0xD8, 0xF0),
-        trace: rgb(0xEC, 0xF2, 0xFB),
-        hover: rgb(0xE4, 0xEE, 0xFC),
-        hover_alt: rgb(0xF0, 0xF5, 0xFE),
-        accent: rgb(0x0A, 0x46, 0xAB),
-        accent_soft: rgb(0xE8, 0xF0, 0xFC),
-        icon_off: rgb(0x8C, 0x9D, 0xBC),
-        row_alt: rgb(0xFA, 0xFC, 0xFF),
-        tab_bg: rgb(0xEC, 0xE9, 0xD8),
-        tab_close: rgb(0xC0, 0xB8, 0xA0),
-        tab_plus: rgb(0xF4, 0xF2, 0xE6),
-        nav_bg: rgb(0xE3, 0xDF, 0xCB),
-        field_border: rgb(0x7A, 0x98, 0xD6),
-        field_border_hover: rgb(0x3A, 0x6E, 0xC5),
-        search_border: rgb(0x7A, 0x98, 0xD6),
-        status_bg: rgb(0xEC, 0xE9, 0xD8),
-        guide: rgb(0xD8, 0xD2, 0xBA),
-        guide_strong: Color32::from_rgba_unmultiplied(0x0A, 0x46, 0xAB, 26),
-        error: rgb(0xC0, 0x00, 0x00),
-        selection_bg: rgb(0xD6, 0xE4, 0xF7),
-        dialog_bar: rgb(0xEC, 0xE9, 0xD8),
-        dialog_accent: rgb(0x0A, 0x46, 0xAB),
-        info_bg: rgb(0xFF, 0xF7, 0xD6),
-        header_alt: rgb(0xF6, 0xF4, 0xE8),
-        sep: rgb(0xC0, 0xB8, 0xA0),
-        warning: rgb(0xB0, 0x80, 0x00),
-        danger: rgb(0xC0, 0x00, 0x00),
-    }
-}
-
-/// Matcha / sage green. A deliberately different hue AND value from Cool:
-/// the window is a soft grey-green instead of near-white, the content area is
-/// warm off-white with a green cast, and selection is a pale leaf-green bar
-/// with dark ink. Nothing here is blue.
-fn sage() -> Palette {
-    Palette {
-        bg_window: rgb(0xDF, 0xE6, 0xD6), // grey-green sidebar / title
-        bg_pane: rgb(0xEC, 0xF1, 0xE5),
-        bg_toolbar: rgb(0xE5, 0xEB, 0xDC),
-        bg_strip: rgb(0xD1, 0xDC, 0xC4),
-        border: rgb(0xB8, 0xC7, 0xA6),
-        border_strong: rgb(0x9C, 0xB0, 0x86),
-        list_bg: rgb(0xF6, 0xF9, 0xF1), // off-white with a green cast
-        header_bg: rgb(0xE1, 0xEA, 0xD5),
-        text: rgb(0x24, 0x33, 0x1D), // deep ink-green
-        text_dim: rgb(0x5B, 0x6E, 0x4B),
-        text_muted: rgb(0x7E, 0x90, 0x6C),
-        sel_active: rgb(0xC3, 0xDC, 0xAE), // pale matcha selection, dark text
-        sel_inactive: rgb(0xDD, 0xEA, 0xCF),
-        trace: rgb(0xE8, 0xF1, 0xDE),
-        hover: rgb(0xD5, 0xE5, 0xC4),
-        hover_alt: rgb(0xEC, 0xF2, 0xE3),
-        accent: rgb(0x3F, 0x6B, 0x33), // deep leaf green
-        accent_soft: rgb(0xE4, 0xEF, 0xD8),
-        icon_off: rgb(0xAD, 0xBE, 0x98),
-        row_alt: rgb(0xF1, 0xF5, 0xEB),
-        tab_bg: rgb(0xD8, 0xE2, 0xCE),
-        tab_close: rgb(0xB0, 0xC1, 0x9C),
-        tab_plus: rgb(0xE8, 0xEE, 0xE0),
-        nav_bg: rgb(0xD8, 0xE2, 0xCE),
-        field_border: rgb(0xB8, 0xC7, 0xA6),
-        field_border_hover: rgb(0x5C, 0x8A, 0x46),
-        search_border: rgb(0xB8, 0xC7, 0xA6),
-        status_bg: rgb(0xE3, 0xEA, 0xD8),
-        guide: rgb(0xCF, 0xDD, 0xBE),
-        guide_strong: Color32::from_rgba_unmultiplied(0x3F, 0x6B, 0x33, 26),
-        error: rgb(0xA6, 0x3A, 0x2A),
-        // egui paints a selected menu item's text with `selection.stroke`
-        // (= accent) and its background with `selection.bg_fill`. These MUST
-        // differ in luminance: the old Win11 theme set both to #0067C0 and
-        // the labels vanished into solid blue blocks.
-        selection_bg: rgb(0xC3, 0xDC, 0xAE),
-        dialog_bar: rgb(0xE8, 0xEE, 0xE0),
-        dialog_accent: rgb(0x5C, 0x8A, 0x46),
-        info_bg: rgb(0xE4, 0xEF, 0xD8),
-        header_alt: rgb(0xE6, 0xED, 0xDC),
-        sep: rgb(0xC4, 0xD3, 0xB2),
-        warning: rgb(0x8A, 0x5A, 0x18),
-        danger: rgb(0xA6, 0x3A, 0x2A),
-    }
-}
-
-/// The one light theme: bright sky blue on an airy, near-white translucent
-/// surface. This is the survivor of three near-identical light themes
-/// (Cool / Opus / Bright): the chrome and sidebars let the desktop wallpaper
-/// show through (acrylic-like) while the file list stays almost opaque so
-/// filenames remain easy to read.
-fn bright() -> Palette {
-    Palette {
-        bg_window: rgba(0xF7, 0xFA, 0xFE, 216), // ~85%: wallpaper shows through
-        bg_pane: rgba(0xFB, 0xFD, 0xFF, 218),
-        bg_toolbar: rgba(0xF2, 0xF8, 0xFF, 226),
-        bg_strip: rgba(0xE6, 0xF0, 0xFA, 230),
-        border: rgba(0xCF, 0xDE, 0xED, 228),
-        border_strong: rgba(0xAF, 0xC8, 0xE0, 234),
-        list_bg: rgba(0xFF, 0xFF, 0xFF, 246), // nearly opaque for legibility
-        header_bg: rgba(0xF0, 0xF7, 0xFF, 236),
-        text: rgb(0x16, 0x2C, 0x42),
-        text_dim: rgb(0x52, 0x6C, 0x86),
-        text_muted: rgb(0x8B, 0x9E, 0xB2),
-        sel_active: rgb(0x2E, 0x96, 0xE8),
-        sel_inactive: rgb(0xD3, 0xEA, 0xFC),
-        trace: rgba(0xE0, 0xF1, 0xFF, 240),
-        hover: rgba(0xD6, 0xEC, 0xFD, 236),
-        hover_alt: rgba(0xEE, 0xF8, 0xFF, 238),
-        accent: rgb(0x0E, 0x84, 0xD8),
-        accent_soft: rgba(0xE4, 0xF4, 0xFF, 240),
-        icon_off: rgb(0xAE, 0xC5, 0xD9),
-        row_alt: rgba(0xF8, 0xFC, 0xFF, 240),
-        tab_bg: rgba(0xEC, 0xF2, 0xF9, 232),
-        tab_close: rgb(0xB9, 0xC8, 0xD8),
-        tab_plus: rgba(0xEE, 0xF7, 0xFF, 232),
-        nav_bg: rgba(0xE6, 0xF2, 0xFC, 226),
-        field_border: rgba(0xBE, 0xD4, 0xE8, 236),
-        field_border_hover: rgb(0x2E, 0x96, 0xE8),
-        search_border: rgba(0xB8, 0xD2, 0xE8, 236),
-        status_bg: rgba(0xEE, 0xF7, 0xFF, 228),
-        guide: rgba(0xDA, 0xEA, 0xF7, 234),
-        guide_strong: rgba(0x0E, 0x84, 0xD8, 26),
-        error: rgb(0xB0, 0x2E, 0x2E),
-        selection_bg: rgb(0xC3, 0xE4, 0xFA),
-        dialog_bar: rgba(0xF2, 0xF9, 0xFF, 236),
-        dialog_accent: rgb(0x2E, 0x96, 0xE8),
-        info_bg: rgba(0xE4, 0xF4, 0xFF, 236),
-        header_alt: rgba(0xEA, 0xF5, 0xFD, 234),
-        sep: rgba(0xD2, 0xE4, 0xF2, 234),
-        warning: rgb(0x9A, 0x62, 0x1E),
-        danger: rgb(0xBC, 0x34, 0x34),
-    }
-}
-
 static PALETTES: OnceLock<[Palette; 5]> = OnceLock::new();
 static CURRENT: AtomicUsize = AtomicUsize::new(0);
 
 fn palettes() -> &'static [Palette; 5] {
-    PALETTES.get_or_init(|| [bright(), dark(), warm(), xp(), sage()])
+    PALETTES.get_or_init(|| [mac_light(), win11(), bright(), warm(), dark()])
 }
 
-/// The palette for the theme currently selected.
-///
-/// The two automatic themes have no palette of their own: they look at the
-/// system setting or at the clock and pick the light or the dark one.
 pub fn current() -> &'static Palette {
     palette_of(current_theme())
 }
 
-/// The palette a theme resolves to. The two automatic themes have no palette
-/// of their own: they look at the system setting or at the clock and pick
-/// the light or the dark one.
 pub fn palette_of(theme: Theme) -> &'static Palette {
     match theme {
         Theme::System => {
             if auto_flags().0 {
                 &palettes()[Theme::Dark.index()]
             } else {
-                &palettes()[Theme::Bright.index()]
+                &palettes()[Theme::MacLight.index()]
             }
         }
         Theme::TimeOfDay => {
             if auto_flags().1 {
                 &palettes()[Theme::Dark.index()]
             } else {
-                &palettes()[Theme::Bright.index()]
+                &palettes()[Theme::MacLight.index()]
             }
         }
         t => &palettes()[t.index()],
@@ -419,10 +383,6 @@ pub fn current_theme() -> Theme {
     Theme::from_index(CURRENT.load(Ordering::Relaxed))
 }
 
-/// Read a saved theme choice. Older builds wrote a bare index in the original
-/// order (Cool, Dark, Warm, Xp, Sage, Opus, Bright, System, TimeOfDay). Those
-/// three near-identical light themes are now one, so a legacy index must be
-/// translated instead of read as a position in the new, shorter list.
 fn theme_from_saved(raw: &str) -> Option<Theme> {
     let s = raw.trim();
     if let Some(rest) = s.strip_prefix("v2:") {
@@ -431,13 +391,14 @@ fn theme_from_saved(raw: &str) -> Option<Theme> {
     }
     let i: usize = s.parse().ok()?;
     Some(match i {
-        0 | 5 | 6 => Theme::Bright, // Cool, Opus and Bright all merge here
-        1 => Theme::Dark,
-        2 => Theme::Warm,
-        3 => Theme::Xp,
-        4 => Theme::Sage,
-        7 => Theme::System,
-        8 => Theme::TimeOfDay,
+        0 => Theme::MacLight,
+        1 => Theme::Win11,
+        2 => Theme::Bright,
+        3 => Theme::Warm,
+        4 => Theme::Dark,
+        5 => Theme::System,
+        6 => Theme::TimeOfDay,
+        7 | 8 => Theme::System,
         _ => return None,
     })
 }
@@ -447,9 +408,6 @@ pub fn set(theme: Theme) {
     let _ = std::fs::write(config_path(), format!("v2:{}", theme.index()));
 }
 
-/// The two answers the automatic themes need: "is Windows in dark mode?" and
-/// "is it evening?". Both are looked up at most every ten seconds, so a
-/// frame does not read the registry or the clock all the time.
 fn auto_flags() -> (bool, bool) {
     use std::sync::Mutex;
     use std::time::{Duration, Instant};
@@ -476,8 +434,6 @@ fn auto_flags() -> (bool, bool) {
     (guard.system_dark, guard.night)
 }
 
-/// Does Windows ask for the dark mode? The setting is a flag in the
-/// registry: `AppsUseLightTheme` is 1 for light and 0 for dark.
 #[cfg(windows)]
 fn system_prefers_dark() -> bool {
     use winreg::enums::HKEY_CURRENT_USER;
@@ -494,13 +450,11 @@ fn system_prefers_dark() -> bool {
     false
 }
 
-/// Evening and night are the dark hours: from 19:00 until 07:00.
 fn night_now() -> bool {
     use chrono::Timelike;
     is_night_hour(chrono::Local::now().hour())
 }
 
-/// The rule behind the dark hours, kept separate so it can be tested.
 fn is_night_hour(hour: u32) -> bool {
     hour >= 19 || hour < 7
 }
@@ -514,31 +468,25 @@ pub fn is_dark() -> bool {
     }
 }
 
-/// The Matcha-green theme uses softly rounded selection rows; every other
-/// theme keeps plain rectangular rows. This is a shape cue, not just a hue.
 pub fn is_sage() -> bool {
-    matches!(current_theme(), Theme::Sage)
+    false
 }
 
-/// The Windows XP theme: blue like Luna, with the pale yellow folders of
-/// that era.
 pub fn is_xp() -> bool {
-    matches!(current_theme(), Theme::Xp)
+    false
 }
 
-/// The Bright theme lets the desktop wallpaper show through its translucent
-/// panels, so the native window has to be transparent while it is active.
 pub fn is_bright() -> bool {
     matches!(current_theme(), Theme::Bright)
 }
 
-/// Corner radius for a selected row. Matcha rounds its rows noticeably so it
-/// reads as a different style even before the colours are compared.
 pub fn selection_radius() -> u8 {
-    if is_sage() { 6 } else { 0 }
+    match current_theme() {
+        Theme::MacLight | Theme::Win11 | Theme::Bright | Theme::Warm => 6,
+        _ => 0,
+    }
 }
 
-/// Cycle to the next theme and return it.
 pub fn next() -> Theme {
     let t = Theme::from_index(current_theme().index() + 1);
     set(t);
@@ -554,12 +502,10 @@ fn config_path() -> PathBuf {
 
 static SESSION_OVERRIDE: AtomicUsize = AtomicUsize::new(0);
 
-/// Mark that `--theme` already chose the theme, so `load()` must not replace it.
 pub fn mark_session_override() {
     SESSION_OVERRIDE.store(1, Ordering::Relaxed);
 }
 
-/// Read the saved theme at start-up. Missing or invalid files mean Bright.
 pub fn load() {
     if SESSION_OVERRIDE.load(Ordering::Relaxed) != 0 {
         return;
@@ -571,7 +517,6 @@ pub fn load() {
     }
 }
 
-/// Force a theme without writing the config (used by `--theme` for screenshots).
 pub fn set_for_session(theme: Theme) {
     CURRENT.store(theme.index(), Ordering::Relaxed);
 }
@@ -609,28 +554,20 @@ mod tests {
     }
 
     #[test]
-    fn bright_is_translucent_sky_blue_and_the_default() {
+    fn bright_is_translucent_teal() {
         let bright = palettes()[Theme::Bright.index()];
-        // The window chrome and sidebars are translucent so the wallpaper
-        // shows through, while the file list stays almost opaque to read.
         assert!(bright.bg_window.a() < 255, "window must be translucent");
         assert!(bright.nav_bg.a() < 255, "sidebar must be translucent");
         assert!(bright.list_bg.a() > bright.bg_window.a(), "list more opaque than chrome");
-        // A clean sky-blue accent: blue clearly dominates red.
-        assert!(bright.accent.b() > bright.accent.r() + 100, "sky-blue accent");
-        // Text stays dark for contrast on the pale, opaque-ish list.
+        assert!(bright.accent.g() > bright.accent.r() + 100, "teal accent");
         let lum = |c: Color32| c.r() as u32 + c.g() as u32 + c.b() as u32;
         assert!(lum(bright.text) < 200);
-        // Menu labels stay legible (the Win11 solid-block regression).
         let bg = bright.selection_bg;
         let ac = bright.accent;
         let dist = (bg.r() as i32 - ac.r() as i32).abs()
             + (bg.g() as i32 - ac.g() as i32).abs()
             + (bg.b() as i32 - ac.b() as i32).abs();
         assert!(dist > 120);
-        // The merged light theme is index 0, the default.
-        assert_eq!(Theme::Bright.index(), 0);
-        assert_eq!(Theme::from_index(0), Theme::Bright);
         let saved = current_theme();
         set_for_session(Theme::Bright);
         assert!(is_bright());
@@ -638,31 +575,28 @@ mod tests {
     }
 
     #[test]
-    fn legacy_theme_indexes_migrate_to_the_merged_light_theme() {
-        // Three old light themes collapsed into one. A saved index must not be
-        // read as a position in the new, shorter list.
-        assert_eq!(theme_from_saved("0"), Some(Theme::Bright)); // Cool
-        assert_eq!(theme_from_saved("5"), Some(Theme::Bright)); // Opus
-        assert_eq!(theme_from_saved("6"), Some(Theme::Bright)); // Bright
-        assert_eq!(theme_from_saved("1"), Some(Theme::Dark));
-        assert_eq!(theme_from_saved("7"), Some(Theme::System));
-        assert_eq!(theme_from_saved("8"), Some(Theme::TimeOfDay));
-        assert_eq!(theme_from_saved("v2:0"), Some(Theme::Bright));
-        assert_eq!(theme_from_saved("v2:1"), Some(Theme::Dark));
+    fn legacy_theme_indexes_are_migrated() {
+        assert_eq!(theme_from_saved("0"), Some(Theme::MacLight));
+        assert_eq!(theme_from_saved("1"), Some(Theme::Win11));
+        assert_eq!(theme_from_saved("2"), Some(Theme::Bright));
+        assert_eq!(theme_from_saved("3"), Some(Theme::Warm));
+        assert_eq!(theme_from_saved("4"), Some(Theme::Dark));
+        assert_eq!(theme_from_saved("5"), Some(Theme::System));
+        assert_eq!(theme_from_saved("6"), Some(Theme::TimeOfDay));
+        assert_eq!(theme_from_saved("v2:0"), Some(Theme::MacLight));
+        assert_eq!(theme_from_saved("v2:1"), Some(Theme::Win11));
         assert_eq!(theme_from_saved("v2:99"), None);
         assert_eq!(theme_from_saved("garbage"), None);
     }
 
     #[test]
     fn the_automatic_themes_resolve_to_a_palette() {
-        // They have no palette of their own: they pick the light or the dark
-        // one, so `palette_of()` must always answer with a real palette.
-        let bright = palettes()[Theme::Bright.index()].bg_window;
+        let light = palettes()[Theme::MacLight.index()].bg_window;
         let dark = palettes()[Theme::Dark.index()].bg_window;
         for t in [Theme::System, Theme::TimeOfDay] {
             assert!(t.is_automatic());
             let resolved = palette_of(t).bg_window;
-            assert!(resolved == dark || resolved == bright);
+            assert!(resolved == dark || resolved == light);
         }
         assert!(!Theme::Bright.is_automatic());
     }
@@ -680,72 +614,13 @@ mod tests {
 
     #[test]
     fn the_system_setting_is_read_without_panicking() {
-        // The answer depends on the machine, but the call must be safe and
-        // must return a plain yes or no.
         let dark = system_prefers_dark();
         assert!(dark || !dark);
     }
 
-    /// The XP theme: the cream grey of the window, the deep blue of the
-    /// selection and the pale yellow of the folders.
-    #[test]
-    fn xp_is_the_classic_luna_colours() {
-        let xp = palettes()[Theme::Xp.index()];
-        let bright = palettes()[Theme::Bright.index()];
-        // The frame is the warm cream grey of that era.
-        assert!(xp.bg_window.r() > xp.bg_window.b() + 8);
-        // The selection is the deep navy blue of XP, not the bright sky blue.
-        assert!(xp.sel_active.b() > xp.sel_active.g() + 40);
-        assert!(xp.sel_active.r() < 40);
-        // The accent is Luna blue.
-        assert!(xp.accent.b() > xp.accent.r() + 60);
-        assert_ne!(xp.sel_active, bright.sel_active);
-        // The folders are the pale yellow of the screenshot.
-        assert!(xp.accent_soft.b() >= xp.accent_soft.r());
-    }
-
-    #[test]
-    fn sage_is_green_unlike_bright() {
-        let bright = palettes()[Theme::Bright.index()];
-        let sage = palettes()[Theme::Sage.index()];
-        // Sage is green-dominant; the light theme is blue-dominant.
-        assert!(sage.bg_window.g() > sage.bg_window.b() + 8);
-        assert!(bright.bg_window.b() >= bright.bg_window.g());
-        // The whole window is visibly darker/greener, not near-white. Compare
-        // un-premultiplied luminance: Bright is translucent, so its stored
-        // channels are scaled down by alpha and cannot be compared directly.
-        let lum = |c: Color32| {
-            let v = c.to_normalized_gamma_f32();
-            v[0] + v[1] + v[2]
-        };
-        assert!(lum(sage.bg_window) < lum(bright.bg_window) - 0.05);
-        // Sage selection is a pale leaf green with dark ink, Bright's is a
-        // saturated sky blue with white ink.
-        assert!(sage.sel_active.g() > sage.sel_active.b() + 20);
-        assert!(sage.accent.g() > sage.accent.b());
-        assert_ne!(sage.sel_active, bright.sel_active);
-    }
-
-    #[test]
-    fn sage_uses_rounded_rows() {
-        let saved = current_theme();
-        set_for_session(Theme::Sage);
-        assert_eq!(selection_radius(), 6);
-        set_for_session(Theme::Bright);
-        assert_eq!(selection_radius(), 0);
-        set_for_session(saved);
-    }
-
-    /// Regression guard for the "solid colour block" bug: egui draws a
-    /// selected item's background with `selection_bg` and its label with
-    /// `accent` (via `visuals.selection.stroke`). If those two are too close
-    /// the text disappears into a solid rectangle, which is exactly what the
-    /// retired Win11 theme did with both set to #0067C0.
     #[test]
     fn selection_background_is_readable_against_accent_in_every_theme() {
         for t in Theme::ALL {
-            // The automatic themes have no palette of their own, so they are
-            // checked through the palette they resolve to.
             let p = palette_of(t);
             let dist = (p.selection_bg.r() as i32 - p.accent.r() as i32).abs()
                 + (p.selection_bg.g() as i32 - p.accent.g() as i32).abs()
@@ -757,5 +632,15 @@ mod tests {
                 p.accent
             );
         }
+    }
+
+    #[test]
+    fn modern_light_themes_use_rounded_rows() {
+        for t in [Theme::MacLight, Theme::Win11, Theme::Bright, Theme::Warm] {
+            set_for_session(t);
+            assert_eq!(selection_radius(), 6, "{t:?} should use rounded rows");
+        }
+        set_for_session(Theme::Dark);
+        assert_eq!(selection_radius(), 0);
     }
 }

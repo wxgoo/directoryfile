@@ -64,7 +64,7 @@ fn empty_state(ui: &mut egui::Ui, area: Rect, title: &str, hint: &str) {
     let h = 132.0_f32.min(area.height() - 32.0).max(96.0);
     let card = Rect::from_center_size(area.center(), Vec2::new(w, h));
     p.rect_filled(card, cr(12), ROW_ALT());
-    p.rect_stroke(card, cr(12), Stroke::new(1.0, BORDER()), egui::StrokeKind::Outside);
+    p.rect_stroke(card, cr(12), Stroke::new(1.0_f32, BORDER()), egui::StrokeKind::Outside);
     let icon = Rect::from_center_size(
         egui::pos2(card.center().x, card.top() + 36.0),
         Vec2::splat(44.0),
@@ -546,8 +546,8 @@ fn menu_folder_row(ui: &mut egui::Ui, label: &str, full_path: &str) -> egui::Res
 /// deep blue link is the signature of the theme. Every other theme keeps the
 /// drive in the same neutral text colour as the folder crumbs, so the
 /// breadcrumb does not read as a wall of bright blue.
-fn drive_crumb_is_accent(theme: crate::theme::Theme) -> bool {
-    matches!(theme, crate::theme::Theme::Xp)
+fn drive_crumb_is_accent(_theme: crate::theme::Theme) -> bool {
+    false
 }
 
 /// One breadcrumb label: text only, with an underline on hover - never a
@@ -580,7 +580,7 @@ fn crumb_text(
                 egui::pos2(rect.left(), rect.bottom() - 1.0),
                 egui::pos2(rect.right(), rect.bottom() - 1.0),
             ],
-            Stroke::new(1.0, ACCENT()),
+            Stroke::new(1.0_f32, ACCENT()),
         );
     }
     resp
@@ -845,7 +845,7 @@ fn path_field(
                         egui::pos2(edit_rect.left(), edit_rect.bottom() - 1.0),
                         egui::pos2(edit_rect.right(), edit_rect.bottom() - 1.0),
                     ],
-                    Stroke::new(1.0, ACCENT()),
+                    Stroke::new(1.0_f32, ACCENT()),
                 );
             }
             if resp.clicked() {
@@ -1450,8 +1450,8 @@ fn header_cols(width: f32, cols: &crate::columns::ColWidths) -> (f32, f32, f32, 
     let l = cols.layout(width);
     let cfg = crate::toolbar_config::columns_global();
     let mut name_w = l[0];
-    let mut size_w = if cfg.size { l[1] } else { 0.0 };
-    let mut kind_w = if cfg.kind { l[2] } else { 0.0 };
+    let size_w = if cfg.size { l[1] } else { 0.0 };
+    let kind_w = if cfg.kind { l[2] } else { 0.0 };
     let mut last_w = if cfg.modified { l[3] } else { 0.0 };
     // A hidden "modified" column gives its width back to the name column so
     // no dead space is left at the right edge.
@@ -3161,7 +3161,7 @@ fn tree_node(
         painter.rect_stroke(
             rect,
             cr(2),
-            Stroke::new(1.5, ACCENT()),
+            Stroke::new(1.5_f32, ACCENT()),
             egui::StrokeKind::Inside,
         );
     }
@@ -3631,18 +3631,14 @@ mod tests {
     }
 
     #[test]
-    fn drive_crumb_is_blue_only_in_xp_theme() {
-        // The drive crumb used to be ACCENT() in every theme, so Cool/Dark/
-        // Bright/Opus rendered the whole breadcrumb bright blue. Only XP's
-        // classic Luna blue link should keep the accent colour.
-        assert!(drive_crumb_is_accent(crate::theme::Theme::Xp));
+    fn drive_crumb_stays_neutral_in_every_theme() {
+        // The XP/Luna theme is gone. Every current theme uses a neutral
+        // drive crumb so the breadcrumb never turns bright blue.
         for theme in crate::theme::Theme::ALL {
-            if theme != crate::theme::Theme::Xp {
-                assert!(
-                    !drive_crumb_is_accent(theme),
-                    "theme {theme:?} must keep a neutral drive crumb"
-                );
-            }
+            assert!(
+                !drive_crumb_is_accent(theme),
+                "theme {theme:?} must keep a neutral drive crumb"
+            );
         }
     }
 

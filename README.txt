@@ -10,7 +10,7 @@ How to build and run
 Install Rust (https://rustup.rs), then in this folder:
 
     cargo build                 # compile
-    cargo test                  # 279 unit tests (2 live network checks are ignored)
+    cargo test                  # 275 unit tests (2 live network checks are ignored)
     cargo run -- --screenshot shots/now.png
                                 # draw the window once, save it as a PNG, exit
 
@@ -20,22 +20,17 @@ The app only ever draws a window on request:
 
 Colour themes
 -------------
-Five built-in themes: Bright light (the default - bright sky blue on a near-white
-translucent surface whose chrome and sidebar let the desktop wallpaper show
-through, with a nearly opaque file list for legibility), Dark night, Warm beige,
-Windows XP (Luna) and Matcha green, plus two automatic ones: "跟随系统 / Follow
-the system" takes the light or dark setting from Windows itself, and "按时间
-切换 / By time of day" is dark from 19:00 until 07:00. Matcha is a
-deliberately different hue and
-value: a grey-green window, off-white content, leaf-green folder glyphs and
-pale-green selection pills. The former Cool / Opus / Bright light themes looked
-almost identical and are merged into the one Bright light theme; "--theme cool"
-and "--theme opus" still work as aliases. Pick one from View > Theme in the menu
-bar; the choice is remembered in APPDATA/DirectoryFile/theme.txt. You can also
-start with a specific theme for screenshots:
+Five built-in themes: macOS Sequoia light (the default - a clean, bright
+light scheme with clear layers), Windows 11 Mica, Bright light (bright teal on
+a near-white translucent surface), Modern warm grey and Dark night, plus two
+automatic ones: "跟随系统 / Follow the system" takes the light or dark setting
+from Windows itself, and "按时间切换 / By time of day" is dark from 19:00 until
+07:00. Pick one from View > Theme in the menu bar; the choice is remembered in
+APPDATA/DirectoryFile/theme.txt. You can also start with a specific theme for
+screenshots:
 
-  DirectoryFile.exe --screenshot shot.png --theme bright [folder]
-  --theme bright | dark | warm | xp | sage | system | time
+  DirectoryFile.exe --screenshot shot.png --theme mac [folder]
+  --theme mac | win11 | bright | warm | dark | system | time
                                 system = follow Windows, time = follow the clock
 
 The navigation buttons are larger, with right-click Back/Forward history and a

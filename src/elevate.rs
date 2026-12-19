@@ -96,10 +96,9 @@ pub fn is_elevated() -> bool {
     }
     const TOKEN_QUERY: u32 = 0x0008;
     const TOKEN_ELEVATION_CLASS: u32 = 20;
+    #[link(name = "advapi32")]
     extern "system" {
-        #[link(name = "advapi32")]
         fn OpenProcessToken(process: *mut std::ffi::c_void, access: u32, token: *mut *mut std::ffi::c_void) -> i32;
-        #[link(name = "advapi32")]
         fn GetTokenInformation(
             token: *mut std::ffi::c_void,
             class: u32,
@@ -107,9 +106,10 @@ pub fn is_elevated() -> bool {
             len: u32,
             ret_len: *mut u32,
         ) -> i32;
-        #[link(name = "kernel32")]
+    }
+    #[link(name = "kernel32")]
+    extern "system" {
         fn GetCurrentProcess() -> *mut std::ffi::c_void;
-        #[link(name = "kernel32")]
         fn CloseHandle(handle: *mut std::ffi::c_void) -> i32;
     }
     // SAFETY: the token handle comes from OpenProcessToken and is closed
@@ -173,12 +173,13 @@ fn shell_execute_runas_start(
     const COINIT_APARTMENTTHREADED: u32 = 0x2;
     const COINIT_DISABLE_OLE1DDE: u32 = 0x4;
 
+    #[link(name = "shell32")]
     extern "system" {
-        #[link(name = "shell32")]
         fn ShellExecuteExW(info: *mut ShellExecuteInfoW) -> i32;
-        #[link(name = "ole32")]
+    }
+    #[link(name = "ole32")]
+    extern "system" {
         fn CoInitializeEx(reserved: *mut std::ffi::c_void, flags: u32) -> i32;
-        #[link(name = "ole32")]
         fn CoUninitialize();
     }
 
@@ -240,8 +241,8 @@ pub fn shell_execute_runas_now(
     program: &std::path::Path,
     parameters: &str,
 ) -> Result<(), ElevationError> {
+    #[link(name = "kernel32")]
     extern "system" {
-        #[link(name = "kernel32")]
         fn CloseHandle(handle: *mut std::ffi::c_void) -> i32;
     }
     let handle = shell_execute_runas_start(program, parameters)?;
@@ -259,12 +260,10 @@ fn shell_execute_runas_wait(
     program: &std::path::Path,
     parameters: &str,
 ) -> Result<u32, ElevationError> {
+    #[link(name = "kernel32")]
     extern "system" {
-        #[link(name = "kernel32")]
         fn WaitForSingleObject(handle: *mut std::ffi::c_void, milliseconds: u32) -> u32;
-        #[link(name = "kernel32")]
         fn GetExitCodeProcess(handle: *mut std::ffi::c_void, code: *mut u32) -> i32;
-        #[link(name = "kernel32")]
         fn CloseHandle(handle: *mut std::ffi::c_void) -> i32;
     }
     const INFINITE: u32 = 0xFFFF_FFFF;

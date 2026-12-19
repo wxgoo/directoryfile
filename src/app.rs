@@ -870,10 +870,9 @@ fn win_key_down(sync: u16, asynchronous: u16) -> bool {
 /// with nothing at all - delete for good.
 #[cfg(windows)]
 fn win_modifiers() -> ModifierKeys {
+    #[link(name = "user32")]
     extern "system" {
-        #[link(name = "user32")]
         fn GetKeyState(v_key: i32) -> i16;
-        #[link(name = "user32")]
         fn GetAsyncKeyState(v_key: i32) -> i16;
     }
     const VK_SHIFT: i32 = 0x10;
@@ -903,10 +902,9 @@ fn win_modifiers() -> ModifierKeys {
 /// low-order bit of the sync value is the sticky one that never clears.
 #[cfg(windows)]
 fn raw_key_bits() -> String {
+    #[link(name = "user32")]
     extern "system" {
-        #[link(name = "user32")]
         fn GetKeyState(v_key: i32) -> i16;
-        #[link(name = "user32")]
         fn GetAsyncKeyState(v_key: i32) -> i16;
     }
     const VK_SHIFT: i32 = 0x10;
@@ -3475,7 +3473,6 @@ if std::env::var_os("FILEPILOT_EXTRACT_MENU_DEMO").is_some() {
     /// Build the toolbar button list from the user's saved order/visibility.
     /// Pure with respect to `self` so the draw closure can own the result.
     fn build_tool_specs(&self) -> Vec<(String, bool, bool, String, Option<Action>)> {
-        use crate::toolbar_config::ToolButton;
         let pane = self.active;
         let tab = self.panes[pane].tab();
         let has_sel = !tab.selected.is_empty() || tab.entry_at(tab.cursor).is_some();
@@ -6764,8 +6761,8 @@ mod pane_tests {
 
             // And the live value on this machine has to agree with the
             // decision the app makes.
+            #[link(name = "user32")]
             extern "system" {
-                #[link(name = "user32")]
                 fn GetKeyState(v_key: i32) -> i16;
             }
             const VK_SHIFT: i32 = 0x10;

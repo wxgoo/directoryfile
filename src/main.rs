@@ -113,16 +113,14 @@ fn main() -> eframe::Result<()> {
             "--theme" => {
                 match args.get(i + 1).map(|s| s.as_str()) {
                     // Accept the retired names as aliases for the merged light theme.
-                    Some("bright") | Some("cool") | Some("opus") => {
-                        theme = Some(theme::Theme::Bright)
-                    }
+                    Some("mac") => theme = Some(theme::Theme::MacLight),
+                    Some("win11") => theme = Some(theme::Theme::Win11),
+                    Some("bright") | Some("cool") | Some("opus") => theme = Some(theme::Theme::Bright),
                     Some("dark") => theme = Some(theme::Theme::Dark),
                     Some("warm") => theme = Some(theme::Theme::Warm),
-                    Some("xp") => theme = Some(theme::Theme::Xp),
-                    Some("sage") => theme = Some(theme::Theme::Sage),
                     Some("system") => theme = Some(theme::Theme::System),
-                    Some("time") => theme = Some(theme::Theme::TimeOfDay),
-                    _ => eprintln!("--theme needs bright, dark, warm, xp, sage, system or time"),
+                    Some("time") => theme = Some(theme::Theme::TimeOfDay), 
+                    _ => eprintln!("--theme needs mac, win11, bright, dark, warm, system or time"),
                 }
                 i += 2;
                 continue;

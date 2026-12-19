@@ -56,22 +56,22 @@ Directory File（内部代号 **FilePilot**）是一个**双栏**文件管理器
 | **压缩打包** | 右键「压缩为 ZIP…」，文件夹在压缩包里保留目录结构；已是压缩包的文件不再显示该项（多选时保留） |
 | **查找** | Alt+F7 按名字/大小/时间过滤；结果可批量改名或复制 |
 | **导出清单** | 把当前目录导成 CSV，交给 Excel 之类的工具 |
-| **主题** | **明亮浅色（默认，明亮天蓝 + 半透明）**、暗夜、暖米黄、**Windows XP (Luna)**、抹茶绿，外加跟随系统/按时间切换 |
+| **主题** | **苹果现代（默认，macOS Sequoia 浅色）**、**Win11 云母**、明亮青绿半透明、现代暖灰、暗夜，外加跟随系统/按时间切换 |
 | **其它** | 缩略图、标签页、批量重命名、属性、哈希、音频标签、媒体库、书签 |
 
 ## 截图 Screenshots
 
-XP 复古主题（Windows Luna 蓝）：
+苹果现代主题（macOS Sequoia 浅色，默认）：
 
-![XP 主题](docs/screenshot-xp.png)
+![苹果现代主题](docs/screenshot-mac.png)
 
-明亮浅色主题（明亮天蓝 + 半透明）：
+Win11 云母主题：
 
-![明亮浅色主题](docs/screenshot-bright.png)
+![Win11 云母主题](docs/screenshot-win11.png)
 
-暖米黄主题：
+明亮青绿半透明主题：
 
-![暖米黄主题](docs/screenshot-warm.png)
+![明亮主题](docs/screenshot-bright.png)
 
 ## 编译 Building
 
@@ -81,13 +81,13 @@ XP 复古主题（Windows Luna 蓝）：
 git clone https://github.com/wxgoo/directoryfile.git
 cd directoryfile
 cargo build --release          # 产物在 target/release/DirectoryFile.exe
-cargo test                     # 279 个单元测试（含 2 项联网实测，默认忽略）
+cargo test                     # 275 个单元测试（含 2 项联网实测，默认忽略）
 ```
 
 命令行参数：
 
 ```
-DirectoryFile.exe [文件夹] [--theme bright|dark|warm|xp|sage|system|time]
+DirectoryFile.exe [文件夹] [--theme mac|win11|bright|warm|dark|system|time]
                           [--lang zh|en] [--screenshot 输出.png]
 ```
 
@@ -104,15 +104,14 @@ DirectoryFile.exe [文件夹] [--theme bright|dark|warm|xp|sage|system|time]
 
 | 主题 | 说明 |
 |---|---|
-| **明亮浅色 / Bright light** | 默认主题。明亮天蓝 + 近白通透底，工具栏与侧栏半透明、透出桌面壁纸；文件列表保持近不透明确保文字清晰 |
+| **苹果现代 / macOS Sequoia light** | 默认主题。清爽的浅色配色，层次分明、文字清晰 |
+| **Win11 云母 / Windows 11 Mica** | Windows 11 风格的浅色云母质感 |
+| 明亮青绿 / Bright light | 明亮青绿 + 近白通透底，工具栏与侧栏半透明；文件列表保持近不透明确保清晰 |
+| 现代暖灰 / Warm | 暖灰色系 |
 | 暗夜 / Dark | 深色 |
-| 暖米黄 / Warm | 唯一的暖色系 |
-| **XP 复古 / Windows XP (Luna)** | 蓝窗框、米灰边框、淡黄文件夹图标 |
-| 抹茶绿 / Matcha | 灰绿窗体、叶片绿的文件夹 |
 | 跟随系统 / 按时间切换 | 读 Windows 的深浅色，或 19:00–07:00 自动变暗 |
 
-> 原先的冷灰蓝 / Opus 经典银蓝 / 明亮浅色三套浅色主题外观过于接近，已合并为上面这一套「明亮浅色」；
-> 命令行仍接受 `--theme cool`、`--theme opus` 作为它的旧别名。
+> 命令行仍接受 `--theme cool`、`--theme opus` 作为「明亮青绿」的旧别名。
 
 ## 说明 Notes
 
@@ -144,8 +143,8 @@ Gitee for the latest release, downloads `DirectoryFile.exe`, verifies its
 SHA-256 and lets a small helper swap it in after the window closes (asking for
 administrator rights through UAC when the program sits in Program Files).
 
-Five colour themes (a bright translucent sky-blue light theme, dark, warm,
-**Windows XP / Luna**, matcha) plus two automatic ones. On start-up it restores the last
+Five colour themes (macOS Sequoia light, Windows 11 Mica, bright translucent
+teal, modern warm grey, dark) plus two automatic ones. On start-up it restores the last
 visited folder for **each pane** (stored separately in
 `%APPDATA%\DirectoryFile\last_dir_left.txt` and `last_dir_right.txt`); if one
 drive or folder is gone, that pane opens Downloads instead of the user profile.

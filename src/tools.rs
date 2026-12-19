@@ -21,7 +21,7 @@ use crate::rename_engine::{
 };
 
 use crate::lang::bi;
-use egui::{Align2, Vec2};
+use egui::Vec2;
 
 /// Keep tool windows inside the actual monitor work area. Design sizes are
 /// upper bounds, not minimum requirements: on a small laptop the same tools
@@ -276,11 +276,8 @@ impl Default for RenameOptions {
     }
 }
 
-/// 一次批量改名最多展开多少项，避免误选整个磁盘时卡死界面。
 const RENAME_EXPAND_LIMIT: usize = 20_000;
 
-/// 选中文件夹时把它里面的文件也列出来（递归），与 Directory Opus 的
-/// “重命名所选文件夹中的全部文件（递归）”一致。
 fn expand_rename_paths(roots: &[PathBuf], include_contents: bool) -> Vec<PathBuf> {
     let mut out = Vec::new();
     let mut seen: HashSet<String> = HashSet::new();
@@ -305,12 +302,9 @@ fn expand_rename_paths(roots: &[PathBuf], include_contents: bool) -> Vec<PathBuf
         for entry in rd.flatten() {
             let path = entry.path();
             let Ok(ft) = entry.file_type() else { continue };
-            // 符号链接/目录联接不跟随，避免递归成环。
             if ft.is_symlink() {
                 continue;
             }
-            // 递归收集时跳过隐藏/系统文件（例如 Windows 的 desktop.ini），
-            // 只处理显式选中的项目本身。
             let name = entry.file_name().to_string_lossy().to_string();
             let hidden = entry
                 .metadata()
@@ -341,10 +335,7 @@ pub struct RenameDialog {
     dirty: bool,
     message: String,
     add_kind: Option<RuleKind>,
-    /// (current path, original path), newest batch first in insertion order.
     undo: Vec<(PathBuf, PathBuf)>,
-    /// Saved rule-chain presets (Directory Opus style) and the UI state for
-    /// saving/loading them.
     presets: Vec<crate::rename_presets::NamedPreset>,
     preset_name: String,
     preset_choice: usize,
@@ -379,7 +370,6 @@ impl RenameDialog {
         }
     }
 
-    /// Current rule chain + options as a serialisable preset.
     fn current_preset_data(&self) -> crate::rename_presets::PresetData {
         crate::rename_presets::PresetData {
             rules: self.rules.clone(),
@@ -390,7 +380,6 @@ impl RenameDialog {
         }
     }
 
-    /// Replace the rule chain/options with a loaded preset.
     fn apply_preset_data(&mut self, data: crate::rename_presets::PresetData) {
         self.rules = if data.rules.is_empty() {
             vec![RuleItem { enabled: true, rule: default_rule(RuleKind::Replace) }]
@@ -527,7 +516,6 @@ impl RenameDialog {
                     }
                 });
 
-                // ---- saved rule-chain presets ----
                 enum PresetAction { Load(usize), Save, Delete(usize) }
                 let mut preset_action: Option<PresetAction> = None;
                 ui.horizontal(|ui| {
@@ -1395,7 +1383,6 @@ fn validate_new_name(original: &str, new_name: &str, allow_extension_change: boo
     Ok(())
 }
 
-/// Two-phase rename keeps swaps and case-only renames working on Windows.
 fn perform_renames(pairs: &[(PathBuf, PathBuf)]) -> Result<(), String> {
     let stamp = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_nanos();
     let mut staged: Vec<(PathBuf, PathBuf, PathBuf)> = Vec::new();
@@ -1465,7 +1452,6 @@ pub struct AudioDialog {
 impl AudioDialog {
     pub fn new(paths: Vec<PathBuf>) -> Self {
         let mut files = Vec::new();
-        // 选中文件夹时递归展开，与批量改名的行为一致。
         for path in expand_rename_paths(&paths, true) {
             let ext = ext_with_dot(&path);
             if !crate::audio_support::audio_supported(&ext) {
@@ -1597,7 +1583,6 @@ impl AudioDialog {
                                 .show(ui, |ui| {
                                     ui.label(bi("字段", "Field"));
                                     ui.label(bi("值（批量写入时应用到勾选文件）", "Value"));
-                                    // 删除 + 全选/全不选：放在“删除”后面，下方醒目可见。
                                     ui.label(bi("删除", "Delete"));
                                     ui.horizontal_wrapped(|ui| {
                                         if ui.button(bi("全选", "Select all")).clicked() {
@@ -1900,8 +1885,6 @@ impl SearchDialog {
                 egui::pos2(full.right(), footer_rect.top() - 5.0),
             );
             ui.allocate_ui_at_rect(header_rect, |ui| {
-            // Typing a name and pressing Enter starts the search: that is
-            // what everybody does, and reaching for the button is needless.
             let enter_pressed = ui.input(|i| i.key_pressed(egui::Key::Enter));
             let mut submit = false;
             egui::ScrollArea::horizontal()
@@ -1968,7 +1951,6 @@ impl SearchDialog {
                 });
             });
             ui.allocate_ui_at_rect(results_rect, |ui| {
-                let mut go: Option<PathBuf> = None;
                 egui::Frame::group(ui.style()).show(ui, |ui| {
                     egui::ScrollArea::both()
                         .id_salt("search_results")
@@ -2073,7 +2055,6 @@ fn search_worker(
             let name_matches = patterns.iter().any(|p| wildcard_match(&name, p, case_sensitive));
             if is_dir {
                 if recursive {
-                    // Reparse points can create loops; only descend into real directories.
                     let is_link = std::fs::symlink_metadata(&path)
                         .map(|m| m.file_type().is_symlink())
                         .unwrap_or(false);
@@ -2118,7 +2099,6 @@ fn file_contains_text(path: &Path, needle: &str, case_sensitive: bool) -> bool {
         return false;
     }
     let Ok(bytes) = std::fs::read(path) else { return false };
-    // Avoid treating obvious binary media/executables as text.
     if bytes.iter().take(4096).any(|b| *b == 0) {
         return false;
     }
@@ -2130,7 +2110,6 @@ fn file_contains_text(path: &Path, needle: &str, case_sensitive: bool) -> bool {
     }
 }
 
-/// 没有通配符的输入按“包含这段文字”处理，`report` 能搜到 `2024 report.txt`。
 fn search_patterns(pattern: &str) -> Vec<String> {
     let mut patterns: Vec<String> = pattern
         .split([';', '|'])
@@ -2177,10 +2156,9 @@ fn wildcard_match(name: &str, pattern: &str, case_sensitive: bool) -> bool {
 }
 
 // ===========================================================================
-// Folder compare & sync (Directory Opus style, two panes are the two sides)
+// Folder compare & sync
 // ===========================================================================
 
-/// A compare-and-sync window. The two sides are seeded from the two panes.
 pub struct CompareDialog {
     left: PathBuf,
     right: PathBuf,
@@ -2210,8 +2188,6 @@ impl CompareDialog {
 
     fn rescan(&mut self) {
         self.rows = crate::compare::compare(&self.left, &self.right, self.by, self.recursive);
-        // Pre-check everything that differs, so the common "sync all changes"
-        // is one click. Same rows start unchecked.
         self.checked = self
             .rows
             .iter()
@@ -2288,7 +2264,6 @@ impl CompareDialog {
             available,
         )
         .show(ctx, |ui| {
-            // Side headers.
             ui.horizontal(|ui| {
                 ui.label(egui::RichText::new(bi("左侧：", "Left:")).strong());
                 ui.label(pretty_path(&self.left));
@@ -2323,7 +2298,6 @@ impl CompareDialog {
             });
             ui.separator();
 
-            // Result list, fills the middle.
             let en = lang::cur() == lang::Lang::En;
             let all_checked = !self.rows.is_empty() && self.checked.len() == self.rows.len();
             let mut toggle_all = None;
@@ -2348,11 +2322,31 @@ impl CompareDialog {
                 .show(ui, |ui| {
                     for (i, row) in self.rows.iter().enumerate() {
                         let mut checked = self.checked.contains(&i);
-                        let (badge, color) = match row.diff {
-                            crate::compare::Diff::LeftOnly => (row.diff.label(), crate::theme::current().accent),
-                            crate::compare::Diff::RightOnly => (row.diff.label(), crate::theme::current().accent_soft),
-                            crate::compare::Diff::Different => (row.diff.label(), crate::theme::current().dialog_accent),
-                            crate::compare::Diff::Same => (row.diff.label(), crate::theme::current().text_dim),
+                        let (badge, color) = {
+                            let dark = crate::theme::is_dark();
+                            let color = match row.diff {
+                                crate::compare::Diff::LeftOnly => if dark {
+                                    egui::Color32::from_rgb(0xFF, 0x69, 0x61)
+                                } else {
+                                    egui::Color32::from_rgb(0xD7, 0x00, 0x15)
+                                },
+                                crate::compare::Diff::RightOnly => if dark {
+                                    egui::Color32::from_rgb(0x0A, 0x84, 0xFF)
+                                } else {
+                                    egui::Color32::from_rgb(0x00, 0x7A, 0xFF)
+                                },
+                                crate::compare::Diff::Different => if dark {
+                                    egui::Color32::from_rgb(0xFF, 0x9F, 0x0A)
+                                } else {
+                                    egui::Color32::from_rgb(0xB0, 0x6A, 0x00)
+                                },
+                                crate::compare::Diff::Same => if dark {
+                                    egui::Color32::from_rgb(0x98, 0x98, 0x9D)
+                                } else {
+                                    egui::Color32::from_rgb(0x6E, 0x6E, 0x73)
+                                },
+                            };
+                            (row.diff.label(), color)
                         };
                         ui.horizontal(|ui| {
                             if ui.checkbox(&mut checked, "").clicked() {
@@ -2366,9 +2360,9 @@ impl CompareDialog {
                             ui.label(&row.rel);
                             let ls = row.left.as_ref().map(|m| if m.is_dir { "<DIR>".to_string() } else { format_size_auto(m.size) }).unwrap_or_default();
                             let rs = row.right.as_ref().map(|m| if m.is_dir { "<DIR>".to_string() } else { format_size_auto(m.size) }).unwrap_or_default();
-                            ui.label(egui::RichText::new(format!("{ls:>10}")).weak().monospace());
-                            ui.label(egui::RichText::new(" | ").weak());
-                            ui.label(egui::RichText::new(format!("{rs:>10}")).weak().monospace());
+                            ui.label(egui::RichText::new(format!("{ls:>10}")).monospace().color(crate::theme::current().text_dim));
+                            ui.label(egui::RichText::new(" | ").color(crate::theme::current().text_muted));
+                            ui.label(egui::RichText::new(format!("{rs:>10}")).monospace().color(crate::theme::current().text_dim));
                         });
                     }
                 });
@@ -2404,8 +2398,6 @@ pub struct ToolOutput {
     pub navigate: Option<PathBuf>,
     pub reveal: Option<PathBuf>,
     pub message: Option<String>,
-    /// Sync operations requested by the folder-compare tool; `app` turns them
-    /// into copy/delete jobs (see `Action::SyncFiles`).
     pub sync: Option<Vec<crate::compare::SyncOp>>,
 }
 
@@ -2427,7 +2419,6 @@ impl ToolWindow {
     }
 }
 
-/// 后台递归统计文件夹内容：(文件数, 子文件夹数, 总字节数)。
 pub fn start_properties_stats(
     paths: &[PathBuf],
 ) -> Option<std::sync::mpsc::Receiver<(usize, usize, u64)>> {
@@ -2472,7 +2463,6 @@ pub fn start_properties_stats(
     Some(rx)
 }
 
-/// Small read-only property sheet used by Alt+Enter and the Properties button.
 pub fn properties_text(
     paths: &[PathBuf],
     stats: Option<(usize, usize, u64)>,
@@ -2636,8 +2626,6 @@ mod tests {
         assert!(validate_new_name("a.txt", "CON.txt", true).is_err());
     }
 
-    /// 递归展开批量重命名时，`desktop.ini` / `Thumbs.db` 等系统文件不会被混入，
-    /// 但显式选中的根项目仍会被保留。
     #[test]
     fn expand_rename_paths_skips_os_metadata_but_keeps_roots() {
         let base = std::env::temp_dir().join(format!("df-rename-hidden-{}", std::process::id()));
@@ -2660,7 +2648,6 @@ mod tests {
             assert!(!names.iter().any(|n| n.eq_ignore_ascii_case(junk)), "{junk} must be filtered: {names:?}");
         }
 
-        // 显式选中的根项目（即使是 desktop.ini）不被过滤。
         let root_ini = base.join("desktop.ini");
         std::fs::write(&root_ini, b"x").unwrap();
         let out2 = expand_rename_paths(&[root_ini.clone()], true);
