@@ -48,7 +48,15 @@ def sha256(path):
 
 
 def token(host):
-    """Ask the git credential helper for the stored token."""
+    """Ask the git credential helper for the stored token.
+
+    Environment variables GH_TOKEN / GITEE_TOKEN take precedence, which helps
+    when the Windows credential manager prompts are disabled in this shell.
+    """
+    env_key = "GH_TOKEN" if host == "github.com" else "GITEE_TOKEN"
+    env_tok = os.environ.get(env_key, "").strip()
+    if env_tok:
+        return env_tok
     ask = f"protocol=https\nhost={host}\n\n"
     out = subprocess.run(
         ["git", "credential", "fill"],
