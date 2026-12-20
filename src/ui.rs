@@ -592,6 +592,23 @@ fn crumb_text(
     resp
 }
 
+/// Reserved width at the right end of the address bar for click-to-edit.
+/// Keeping this non-zero is what lets a long breadcrumb chain still be copied.
+const PATH_TAIL_W: f32 = 22.0;
+
+/// The click-to-edit strip at the right end of the address bar.
+///
+/// Even when the breadcrumb dropdown is pushed hard against the right edge
+/// (long paths), this strip stays at least `PATH_TAIL_W` wide so the user can
+/// always click it to edit and copy the whole folder path, like Explorer.
+fn path_tail_edit_rect(inner: Rect, child_right: f32, right_start: f32) -> Rect {
+    let tail_left = (child_right + 4.0).min(right_start - PATH_TAIL_W);
+    Rect::from_min_max(
+        egui::pos2(tail_left, inner.top()),
+        egui::pos2(right_start, inner.bottom()),
+    )
+}
+
 /// The breadcrumb chain for a pane path: This PC → drive → each folder.
 ///
 /// Kept as one list so a This PC path yields exactly one crumb. Building the
@@ -682,14 +699,20 @@ fn path_field(
         let text_w = |s: &str| {
             ui.fonts(|f| f.layout_no_wrap(s.to_string(), font.clone(), TEXT()).size().x)
         };
-        // Explorer keeps one dropdown chevron at the far right and nothing
-        // else; the crumbs grow up to that point.
+        // Reserve a fixed tail for the click-to-edit strip so it never
+        // collapses to zero width on long paths. Explorer always lets you
+        // click the empty part of the address bar to edit/copy the whole path;
+        // before this, a long breadcrumb chain pushed the editable tail to
+        // width 0 and the address bar became impossible to copy from.
         let right_start = inner.right() - 24.0;
+        // Crumbs stop before the reserved tail; the dropdown chevron sits in
+        // the gap between the last crumb and that tail.
+        let crumbs_right = right_start - PATH_TAIL_W;
         // Every crumb is measured the same way; the leading folder glyph is
         // the only fixed width. The last crumb keeps its own width so the
         // dropdown chevron always sits right after it.
         let fixed = 20.0;
-        let budget = (right_start - inner.left() - 6.0 - fixed).max(40.0);
+        let budget = (crumbs_right - inner.left() - 6.0 - fixed).max(40.0);
         let mut shown: Vec<(String, PathBuf)> = Vec::new();
         let mut used = 0.0_f32;
         let mut omitted = false;
@@ -778,7 +801,7 @@ fn path_field(
         // it lists the children of that folder, so it belongs beside its
         // name, not at the far right edge of the address strip.
         let child_rect = Rect::from_min_size(
-            egui::pos2((x + 2.0).min(right_start - 20.0), cy - 11.0),
+            egui::pos2((x + 2.0).min(crumbs_right - 2.0), cy - 11.0),
             Vec2::new(18.0, 22.0),
         );
         let child = ui.interact(child_rect, ui.id().with(("path_children", index)), Sense::click());
@@ -835,13 +858,10 @@ fn path_field(
 
         // Clicking the empty tail of the address strip edits the path, the
         // way Explorer does - no pencil glyph needed. The tail starts after
-        // the dropdown so the two never fight over the same pixels.
-        let tail_left = (child_rect.right() + 4.0).min(right_start - 2.0);
-        let edit_rect = Rect::from_min_max(
-            egui::pos2(tail_left, inner.top()),
-            egui::pos2(tail_left.max(right_start - 2.0), inner.bottom()),
-        );
-        if edit_rect.width() > 10.0 {
+        // the dropdown so the two never fight over the same pixels. It is
+        // always at least TAIL_W wide (reserved above), even on long paths.
+        let edit_rect = path_tail_edit_rect(inner, child_rect.right(), right_start);
+        if edit_rect.width() > 8.0 {
             let resp = ui
                 .interact(edit_rect, ui.id().with(("path_edit", index)), Sense::click())
                 .on_hover_text(lang::t(lang::Key::TypePath));
@@ -865,6 +885,17 @@ fn path_field(
         tab.path_editing = true;
         tab.path_focus = true;
         tab.path_text = pretty_path(&tab.path);
+        // Select the whole path on entry, like Explorer: one click then Ctrl+C
+        // copies the entire folder path without the user dragging a selection.
+        let id = egui::Id::new(("inline_path", index));
+        let mut state = egui::widgets::text_edit::TextEditState::load(ui.ctx(), id)
+            .unwrap_or_default();
+        let end = tab.path_text.chars().count();
+        state.cursor.set_char_range(Some(egui::text::CCursorRange::two(
+            egui::text::CCursor::new(0),
+            egui::text::CCursor::new(end),
+        )));
+        state.store(ui.ctx(), id);
     }
     if let Some(path) = navigate {
         actions.push(Action::Navigate(index, path));
@@ -3591,10 +3622,11 @@ fn click_starts_rename(selected: bool, selection_len: usize, double_clicked: boo
 mod tests {
     use super::{
         breadcrumb_chain, click_starts_rename, details_body, drag_active, drag_moves,
-        drive_crumb_is_accent, open_drive_exclusively, take_drag, tree_node, tree_same, Action,
-        TreeIcon,
+        drive_crumb_is_accent, open_drive_exclusively, path_tail_edit_rect, take_drag, tree_node,
+        tree_same, Action, TreeIcon, PATH_TAIL_W,
     };
     use crate::lang;
+    use egui::Rect;
     use std::collections::HashSet;
     use std::path::{Path, PathBuf};
 
@@ -3968,6 +4000,32 @@ mod tests {
                 assert_ne!(a, b, "duplicate crumb {a} in {labels:?}");
             }
         }
+    }
+
+    #[test]
+    fn address_bar_tail_stays_clickable_on_long_paths() {
+        // The click-to-edit strip used to collapse to width 0 when a long
+        // breadcrumb chain pushed the dropdown to the right edge, so the
+        // address bar could not be edited/copied. It must always keep its
+        // reserved width, however far right the last crumb lands.
+        let inner = Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(600.0, 24.0));
+        let right_start = inner.right() - 24.0;
+
+        // Short path: dropdown sits near the left, tail is wide.
+        let short = path_tail_edit_rect(inner, 80.0, right_start);
+        assert!(short.width() >= PATH_TAIL_W, "short tail: {short:?}");
+
+        // Long path: dropdown pushed hard against the right edge.
+        let long = path_tail_edit_rect(inner, right_start - 2.0, right_start);
+        assert!(
+            long.width() >= PATH_TAIL_W - 0.001,
+            "long path collapsed the click-to-edit tail: {long:?}"
+        );
+        assert!(
+            (long.width() - PATH_TAIL_W).abs() < 0.001,
+            "tail should be exactly the reserved width when crumbs fill the bar: {long:?}"
+        );
+        assert_eq!(long.right(), right_start, "tail must reach the bar's right edge");
     }
 
     #[test]

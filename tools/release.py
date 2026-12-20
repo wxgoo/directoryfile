@@ -73,6 +73,50 @@ def request(url, data=None, headers=None, method=None):
         return e.code, e.read()
 
 
+def _uploads_real_ip():
+    """Resolve uploads.github.com to its real IP via DoH, bypassing local hosts.
+
+    Falls back to a known-good IP if DoH is unreachable. Never trusts the
+    system resolver here, because FastGithub may map the host to 127.0.0.1.
+    """
+    fallback = "20.205.243.161"
+    try:
+        req = urllib.request.Request(
+            "https://dns.alidns.com/resolve?name=uploads.github.com&type=A",
+            headers={"User-Agent": "Mozilla/5.0"},
+        )
+        with urllib.request.urlopen(req, timeout=15) as r:
+            data = json.loads(r.read())
+        answers = data.get("Answer") or data.get("answers") or []
+        for ans in answers:
+            ip = ans.get("data", "")
+            if ip and ip[0].isdigit():
+                return ip
+    except Exception:
+        pass
+    return fallback
+
+
+def _curl_upload(path, name, ctype, url, tok, ip):
+    """Upload one asset with curl, pinning uploads.github.com to its real IP."""
+    cmd = [
+        "curl", "-sS", "--noproxy", "*", "--ssl-no-revoke",
+        "--resolve", f"uploads.github.com:443:{ip}",
+        "--retry", "4", "--retry-all-errors", "--retry-delay", "3",
+        "--max-time", "500",
+        "-w", "\nHTTP %{http_code}",
+        "-H", f"Authorization: Bearer {tok}",
+        "-H", f"Content-Type: {ctype}",
+        "-H", "X-GitHub-Api-Version: 2022-11-28",
+        "--data-binary", f"@{path}",
+        url,
+    ]
+    out = subprocess.run(cmd, capture_output=True, text=True, cwd=ROOT)
+    body = (out.stdout or "") + (out.stderr or "")
+    if "HTTP 201" not in body and "HTTP 200" not in body:
+        raise SystemExit(f"github upload {name} failed: {body[-500:]!r}")
+
+
 def github():
     tag = "v" + version()
     api = "https://api.github.com/repos/" + REPO
@@ -141,25 +185,17 @@ def github():
             )
             print(f"github: removed stale asset {old['name']}")
 
+    # Some machines run FastGithub/hosts that redirect uploads.github.com to
+    # 127.0.0.1 and 301 it to github.com, which makes urllib uploads fail with
+    # 404/502. Resolve the real IP over DoH and pin it with curl --resolve,
+    # bypassing both the local hosts entry and the HTTP proxy for this host.
+    ip = _uploads_real_ip()
     for a in assets:
         name = os.path.basename(a)
-        with open(a, "rb") as f:
-            data = f.read()
         ctype = mimetypes.guess_type(name)[0] or "application/octet-stream"
-        status, raw = request(
-            f"{upload_url}?name={urllib.parse.quote(name)}",
-            data=data,
-            headers={
-                **auth,
-                "Content-Type": ctype,
-                "Content-Length": str(len(data)),
-                "X-GitHub-Api-Version": "2022-11-28",
-            },
-            method="POST",
-        )
-        if status not in (200, 201):
-            raise SystemExit(f"github upload {name} failed {status} {raw[:400]!r}")
-        print(f"github: uploaded {name} ({len(data)} bytes)")
+        dest = f"{upload_url}?name={urllib.parse.quote(name)}"
+        _curl_upload(a, name, ctype, dest, tok, ip)
+        print(f"github: uploaded {name} ({os.path.getsize(a)} bytes)")
 
 
 def gitee():
@@ -248,18 +284,16 @@ def gitee():
 def release_body(tag, exe):
     return f"""{tag}
 
-新增双窗格镜像与对调，两个窗口的目录可以一键同步或互换。
+修复地址栏长路径无法复制的问题，点击地址栏尾部即可整条选中复制。
 
-## 功能
-- 左窗格跟随右窗格：一键把右窗格当前目录同步到左窗格（Ctrl+Shift+L）。
-- 右窗格跟随左窗格：一键把左窗格当前目录同步到右窗格（Ctrl+Shift+R）。
-- 左右窗格对调：交换两个窗格的全部标签页与目录，焦点跟随内容（Ctrl+Shift+S）。
-- 三个操作同时加入「查看 → 窗格操作」子菜单、窗格右键菜单、命令面板
-  （Ctrl+P 搜索「镜像 / 跟随 / 对调」）和工具栏「左→右 / 右→左 / 对调」按钮。
-- 镜像只复制目录，各窗格保留自己的视图模式、排序和选中项；对调会带走整窗格状态。
+## 修复
+- 长路径时面包屑会占满地址栏，尾部「点击编辑」区域被挤成 0 宽，导致点不到、
+  无法把整条路径变成可复制的文本。现为尾部预留固定宽度，长路径也能点。
+- 点进编辑态时自动全选整条路径（和资源管理器一致），直接 Ctrl+C 即可复制粘贴。
+- 顺带上版 v0.1.26 的双窗格镜像/对调（Ctrl+Shift+L/R/S）仍完整保留。
 
 ## 验证
-- 277 项测试通过（2 项联网实测以 --ignored 标记），含新增的镜像/对调语义测试。
+- 278 项测试通过（2 项联网实测以 --ignored 标记），含新增的地址栏尾部几何回归测试。
 
 EXE SHA256: {sha256(exe)}
 """
