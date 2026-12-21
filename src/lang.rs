@@ -190,7 +190,7 @@ const TABLE: &[(Key, &str, &str)] = &[
     (Key::MenuGo, "转到", "Go"),
     (Key::MenuTools, "工具", "Tools"),
     (Key::MenuLanguage, "语言", "Language"),
-    (Key::MenuHelp, "帮助", "Help"),
+    (Key::MenuHelp, "关于", "About"),
     (Key::NewFolder, "新建文件夹…", "New Folder…"),
     (Key::NewTab, "新建标签页", "New Tab"),
     (Key::CloseTab, "关闭标签页", "Close Tab"),

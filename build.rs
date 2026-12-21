@@ -20,7 +20,10 @@ fn main() {
         res.set_icon("assets/directoryfile.ico");
         res.set("FileDescription", "Directory File - dual-pane file manager");
         res.set("ProductName", "Directory File");
-        res.set("LegalCopyright", "Copyright (c) Directory File contributors");
+        res.set(
+            "LegalCopyright",
+            "Copyright (c) 2026 Nanjing Zhongchen Management Services Co., Ltd. All rights reserved.",
+        );
         res.set_version_info(winresource::VersionInfo::FILEVERSION, version_bits);
         res.set_version_info(winresource::VersionInfo::PRODUCTVERSION, version_bits);
 
@@ -81,6 +84,7 @@ fn main() {
                  VALUE \"FileDescription\", \"Directory File - dual-pane file manager\"\n\
                  VALUE \"ProductName\", \"Directory File\"\n\
                  VALUE \"FileVersion\", \"{pkg_version}\"\n\
+                 VALUE \"LegalCopyright\", \"Copyright (c) 2026 Nanjing Zhongchen Management Services Co., Ltd. All rights reserved.\"\n\
                  }}\n\
                  }}\n\
                  BLOCK \"VarFileInfo\"\n\

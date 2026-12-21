@@ -16,6 +16,12 @@ use crate::ui::{self, Action, Thumb};
 
 const APP_TITLE: &str = "Directory File";
 const VERSION: &str = env!("CARGO_PKG_VERSION");
+const COPYRIGHT: &str = "© 2026 南京众晨管理服务有限公司 版权所有";
+
+/// The QR codes are bundled in the executable, so the About window works
+/// offline and there is no stray file next to the program to lose.
+const DONATE_ALIPAY_JPEG: &[u8] = include_bytes!("../assets/donate_alipay.jpg");
+const DONATE_WECHAT_JPEG: &[u8] = include_bytes!("../assets/donate_wechat.jpg");
 
 /// Slightly longer than egui's default `max_double_click_delay` (0.3 s), so a
 /// double click always gets its chance to open a file before a slow second
@@ -339,6 +345,37 @@ impl PreviewState {
             self.tex_key = key;
         }
     }
+}
+
+/// Decode and upload a bundled donation QR code once, then keep the texture
+/// in egui's temporary data so reopening the About window does not decode the
+/// JPEG again. The image is downscaled to the size actually shown in the
+/// dialog; it stays sharp enough for a phone to scan.
+fn donation_texture(
+    ctx: &egui::Context,
+    key: &'static str,
+    jpeg: &'static [u8],
+) -> Option<egui::TextureHandle> {
+    let id = egui::Id::new(("donation-qr", key));
+    if let Some(hit) = ctx.data(|d| d.get_temp::<Option<egui::TextureHandle>>(id)) {
+        return hit;
+    }
+    let img = image::load_from_memory(jpeg)
+        .ok()?
+        .thumbnail(256, 256)
+        .to_rgba8();
+    let (w, h) = img.dimensions();
+    let color = egui::ColorImage::from_rgba_unmultiplied(
+        [w as usize, h as usize],
+        img.as_raw(),
+    );
+    let tex = Some(ctx.load_texture(
+        format!("donation-qr:{key}"),
+        color,
+        egui::TextureOptions::LINEAR,
+    ));
+    ctx.data_mut(|d| d.insert_temp(id, tex.clone()));
+    tex
 }
 
 pub struct App {
@@ -3421,11 +3458,10 @@ impl App {
                             }
                         }
                     });
-                    // A help menu in the top bar: the manual (this program's
-                    // README, in the chosen language). The About entry that
-                    // used to sit at the end of the Tools menu lives here
-                    // now, so it is only in one place.
-                    ui.menu_button(lang::bi("帮助", "Help"), |ui| {
+                    // The About menu in the top bar: check for updates and
+                    // open the About window (F1). The README lives in that
+                    // window, so there is only one place to look for it.
+                    ui.menu_button(lang::t(lang::Key::MenuHelp), |ui| {
                         if ui
                             .button(lang::bi("检查更新…", "Check for updates..."))
                             .clicked()
@@ -4411,20 +4447,63 @@ if std::env::var_os("FILEPILOT_EXTRACT_MENU_DEMO").is_some() {
                 }
                 Dialog::About => {
                     let text = crate::readme::text(self.lang);
+                    let alipay = donation_texture(ctx, "alipay", DONATE_ALIPAY_JPEG);
+                    let wechat = donation_texture(ctx, "wechat", DONATE_WECHAT_JPEG);
                     let mut win_open = true;
                     Self::dialog_window(
                         lang::t(lang::Key::About),
                         &mut win_open,
                         ctx,
-                        [620.0, 560.0],
-                        [340.0, 260.0],
+                        [720.0, 760.0],
+                        [420.0, 360.0],
                     )
                         .show(ctx, |ui| {
                             ui.horizontal(|ui| {
                                 ui.label(egui::RichText::new(APP_TITLE).strong());
                                 ui.label(egui::RichText::new(VERSION).color(ui::TEXT_DIM()));
                             });
+                            ui.label(egui::RichText::new(COPYRIGHT).strong());
                             ui.separator();
+
+                            ui.label(
+                                egui::RichText::new(lang::bi("打赏支持", "Support this project"))
+                                    .strong(),
+                            );
+                            ui.add_space(4.0);
+                            ui.columns(2, |cols| {
+                                cols[0].vertical_centered(|ui| {
+                                    if let Some(tex) = &alipay {
+                                        ui.add(
+                                            egui::Image::from_texture(tex)
+                                                .max_size(Vec2::splat(220.0))
+                                                .maintain_aspect_ratio(true),
+                                        );
+                                    }
+                                    ui.label(lang::bi("支付宝收款码", "Alipay QR code"));
+                                });
+                                cols[1].vertical_centered(|ui| {
+                                    if let Some(tex) = &wechat {
+                                        ui.add(
+                                            egui::Image::from_texture(tex)
+                                                .max_size(Vec2::splat(220.0))
+                                                .maintain_aspect_ratio(true),
+                                        );
+                                    }
+                                    ui.label(lang::bi("微信收款码", "WeChat Pay QR code"));
+                                });
+                            });
+                            ui.vertical_centered(|ui| {
+                                ui.label(
+                                    egui::RichText::new(lang::bi(
+                                        "感谢支持，打赏完全自愿",
+                                        "Thanks for your support — donations are entirely optional",
+                                    ))
+                                    .small()
+                                    .color(ui::TEXT_DIM()),
+                                );
+                            });
+                            ui.separator();
+
                             egui::ScrollArea::both()
                                 .id_salt("about_readme")
                                 .auto_shrink([false, false])
@@ -6916,6 +6995,25 @@ mod pane_tests {
         // template's 0.1.0 while releases march on through git tags alone.
         assert_eq!(VERSION, env!("CARGO_PKG_VERSION"));
         assert_ne!(VERSION, "0.1.0", "bump the package version for each release");
+    }
+
+    /// The About window carries the company copyright and both bundled QR
+    /// codes. Keeping them in the binary means the dialog works offline and
+    /// a released exe never depends on loose image files.
+    #[test]
+    fn about_window_has_copyright_and_bundled_qr_codes() {
+        assert!(
+            COPYRIGHT.contains("南京众晨管理服务有限公司"),
+            "copyright must name the company"
+        );
+        assert!(
+            image::load_from_memory(DONATE_ALIPAY_JPEG).is_ok(),
+            "the bundled Alipay QR code must decode"
+        );
+        assert!(
+            image::load_from_memory(DONATE_WECHAT_JPEG).is_ok(),
+            "the bundled WeChat QR code must decode"
+        );
     }
 
     #[cfg(target_os = "windows")]
