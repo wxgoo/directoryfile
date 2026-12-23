@@ -84,7 +84,7 @@ Win11 云母主题：
 git clone https://github.com/wxgoo/directoryfile.git
 cd directoryfile
 cargo build --release          # 产物在 target/release/DirectoryFile.exe
-cargo test                     # 291 个单元测试（含 3 项联网实测，默认忽略）
+cargo test                     # 297 个单元测试（含 3 项联网实测，默认忽略）
 ```
 
 命令行参数：
@@ -94,9 +94,16 @@ DirectoryFile.exe [文件夹] [--theme mac|win11|bright|warm|dark|system|time]
                           [--lang zh|en] [--screenshot 输出.png]
 ```
 
-之前版本的「设置为默认资源管理器」功能已移除（它写入的注册表项会让资源管理器
-每个文件夹都新开窗口）。程序启动时会自动清掉旧版留下的那几项 `HKCU` 覆盖项，
-只删仍然带着旧版写入值的键，不动其他软件的右键菜单项。
+### 默认文件管理器 / Shell 集成（安全可控）
+
+「工具 → 默认文件管理器 / Shell 集成…」提供三个独立开关：Win+E / 任务栏图标、双击普通文件夹、
+右键菜单新增「用 Directory File 打开」。启用替换后自动提供「用 Windows 资源管理器打开」右键逃生口，
+双击文件夹复用已有窗口，Shell 命名空间参数（`::{...}`、`shell:`、`/select,` 等）原样交还 Explorer。
+
+只写当前用户的 `HKCU\Software\Classes`，不碰 `HKLM`、`Winlogon\Shell` 与 `Directory\shell` 默认动词；
+写入前保存逐值原始快照（含 `DelegateExecute` 是否存在），「恢复 Windows 默认」精确还原；
+目标键被其他程序占用时拒绝覆盖。命令行支持 `--set-default` / `--restore-default`。
+程序启动时仍会自动清掉旧版遗留的那几项 `HKCU` 覆盖项，只删仍带旧版写入值的键。
 
 不带文件夹参数时，程序分别读取 `%APPDATA%\DirectoryFile\last_dir_left.txt` 与
 `last_dir_right.txt`，让左右窗格各自回到上次停留的位置；某个文件不存在、指向的盘符/目录

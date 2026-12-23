@@ -30,6 +30,7 @@ mod preview;
 mod recycle;
 mod rename_engine;
 mod rename_presets;
+mod shell_integration;
 mod shell_menu;
 mod single_instance;
 mod sysicons;
@@ -52,6 +53,8 @@ fn print_help() {
     println!("  --lang zh|en           start in Chinese (default) or English");
     println!("  --theme bright|dark|warm|xp|sage  start with a colour theme");
     println!("                        system = follow Windows, time = follow the clock");
+    println!("  --set-default         enable safe per-user shell integration and exit");
+    println!("  --restore-default     restore exact pre-integration registry snapshot and exit");
     println!("  -h, --help             show this text");
 }
 
@@ -76,6 +79,11 @@ fn main() -> eframe::Result<()> {
                 _ => 2,
             };
             std::process::exit(code);
+        }
+        if args.first().map(String::as_str) == Some("--mode-switch-relaunch") {
+            let mode = args.get(1).map(String::as_str).unwrap_or("normal");
+            let pid = args.get(2).and_then(|s| s.parse::<u32>().ok()).unwrap_or(0);
+            std::process::exit(elevate::run_mode_switch_relaunch(mode, pid));
         }
     }
     // A previous automatic update renamed the old build to `.old`; remove it
@@ -127,10 +135,18 @@ fn main() -> eframe::Result<()> {
                 i += 2;
                 continue;
             }
-            "--set-default" | "--restore-default" => {
-                eprintln!(
-                    "{arg} was removed: DirectoryFile no longer changes the Windows shell registry."
-                );
+            "--set-default" => {
+                match shell_integration::apply(&shell_integration::Scope::ALL) {
+                    Ok(what) => println!("已启用 Shell 集成：{what}"),
+                    Err(e) => eprintln!("设置失败：{e}"),
+                }
+                return Ok(());
+            }
+            "--restore-default" => {
+                match shell_integration::restore_all() {
+                    Ok(n) => println!("已精确还原 {n} 项原始注册表记录"),
+                    Err(e) => eprintln!("还原失败：{e}"),
+                }
                 return Ok(());
             }
             "-h" | "--help" => {
@@ -149,26 +165,20 @@ fn main() -> eframe::Result<()> {
     if let Some(t) = theme {
         theme::set_for_session(t);
     }
-    // A top-bar mode switch closes the current instance first and leaves this
-    // marker. Now that no old instance owns the single-instance port, relaunch
-    // into the requested privilege mode; otherwise the new copy would simply
-    // forward to the old window and never change privileges.
+    // Shell namespace arguments (::{...}, shell:, /select, ...) are never our
+    // folders: hand them back to Explorer verbatim so virtual folders work.
     if screenshot.is_none() {
-        if let Some(mode) = elevate::take_mode_switch_request() {
-            if let Ok(exe) = std::env::current_exe() {
-                let result = match mode {
-                    elevate::PrivilegeMode::Admin => {
-                        elevate::shell_execute_runas_visible_now(&exe, "")
-                    }
-                    elevate::PrivilegeMode::Normal => elevate::launch_normal_visible(&exe),
-                };
-                match result {
-                    Ok(()) => return Ok(()),
-                    Err(e) => eprintln!("mode-switch relaunch failed: {e:?}"),
-                }
+        if let Some(arg) = start.as_ref() {
+            let raw = arg.to_string_lossy().to_string();
+            if shell_integration::should_delegate_to_explorer(&raw) {
+                let _ = shell_integration::open_in_explorer(&raw);
+                return Ok(());
             }
         }
     }
+    // Clear a leftover marker from older builds; relaunching is now driven by
+    // the detached `--mode-switch-relaunch` helper instead of startup.
+    let _ = elevate::take_mode_switch_request();
     // Screenshots run several processes concurrently in CI; they must each
     // draw their own window, so they opt out of single-instance detection.
     if screenshot.is_none() {

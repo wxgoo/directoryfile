@@ -254,6 +254,8 @@ pub enum Action {
     CompareFolders,
     /// Open the toolbar / column customization dialog.
     CustomizeToolbar,
+    /// Open the safe, reversible shell integration / default file manager dialog.
+    ShellIntegration,
     /// Execute a folder-sync plan produced by the compare window.
     SyncFiles(Vec<crate::compare::SyncOp>),
     /// A command id chosen in the palette; `apply` maps it back to an Action.

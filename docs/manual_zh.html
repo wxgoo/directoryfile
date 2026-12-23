@@ -17,7 +17,7 @@ figcaption { margin-top: 8px; font-size: 13px; color: #667; }
 </head>
 <body>
 <h1>Directory File 使用手册</h1>
-<p>版本 0.1.34 · 一个用 Rust + eframe/egui 编写的 Windows 双栏文件管理器。窗口、列表与图标均由程序自绘，不依赖 Windows 资源管理器，也不需要额外安装任何运行库。</p>
+<p>版本 0.1.35 · 一个用 Rust + eframe/egui 编写的 Windows 双栏文件管理器。窗口、列表与图标均由程序自绘，不依赖 Windows 资源管理器，也不需要额外安装任何运行库。</p>
 
 <h2 id="start">快速开始</h2>
 
@@ -159,6 +159,20 @@ figcaption { margin-top: 8px; font-size: 13px; color: #667; }
 
 <h3 id="toolbar">可配置工具栏与列</h3>
 <p>工具栏「自定义…」可勾选显示/隐藏按钮、用 ↑↓ 调整顺序、恢复默认，布局存盘。详细视图可选择显示/隐藏「大小、类型、修改时间」列，列宽可拖动、双击复位。</p>
+
+<h3 id="shell">默认文件管理器 / Shell 集成</h3>
+<p>在「工具 → 默认文件管理器 / Shell 集成…」中按需勾选，支持三个相互独立的范围：</p>
+<ul>
+<li><b>Win+E / 任务栏文件资源管理器图标</b>：只接管 Win+E 与任务栏图标，桌面与窗口内双击文件夹仍由 Windows 处理。</li>
+<li><b>双击普通文件夹</b>：双击文件夹与驱动器时打开本程序，并复用已运行的窗口（不会每打开一个文件夹就多一个窗口）。任务栏、开始菜单、打开/保存对话框、虚拟文件夹（此电脑、回收站、控制面板、OneDrive、压缩包）以及未勾选的 Win+E 都不受影响。</li>
+<li><b>右键菜单增加「用 Directory File 打开」</b>：纯新增菜单项，不改动任何已有右键命令。</li>
+</ul>
+<p>启用任一替换后，右键菜单会自动增加「用 Windows 资源管理器打开」作为逃生口；直接运行 <code>explorer.exe</code> 也仍然是原生资源管理器。所有写入仅限当前用户的 <code>HKCU\Software\Classes</code>，不触碰 <code>HKLM</code>、<code>Winlogon\Shell</code> 或 <code>Directory\shell</code> 的默认动词；写入前会保存原始注册表键值快照（含 <code>DelegateExecute</code> 是否存在），点「恢复 Windows 默认」即可精确还原。若目标位置已被其他文件管理器占用，程序会拒绝覆盖并提示。</p>
+<p>命令行同样支持 <code>DirectoryFile.exe --set-default</code> 与 <code>--restore-default</code>。建议先固定程序安装位置再启用，避免移动程序后关联失效。</p>
+<figure>
+<img src="shell.jpg" alt="默认文件管理器与 Shell 集成设置">
+<figcaption>「工具 → 默认文件管理器 / Shell 集成」：细粒度开关、占用检测与一键精确还原</figcaption>
+</figure>
 
 <h3 id="shortcuts">快捷键一览</h3>
 <table>

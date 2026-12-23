@@ -190,6 +190,11 @@ enum Dialog {
     },
     /// Customise which toolbar buttons show and which details columns appear.
     CustomizeToolbar,
+    /// Safe, reversible shell integration ("default file manager") settings.
+    ShellIntegration {
+        enabled: Vec<crate::shell_integration::Scope>,
+        message: Option<String>,
+    },
     /// Automatic update: checking, downloading, or reporting why it failed.
     Update {
         state: Box<UpdateState>,
@@ -1146,6 +1151,17 @@ impl App {
                 app.dialog = Some(Dialog::Manual(state));
             } else if which == "donate" {
                 app.dialog = Some(Dialog::Donate);
+            } else if which == "shell" {
+                use crate::shell_integration::{Scope, ScopeState};
+                let st = crate::shell_integration::status();
+                let enabled = Scope::ALL
+                    .into_iter()
+                    .filter(|s| st.state(*s) == ScopeState::On)
+                    .collect();
+                app.dialog = Some(Dialog::ShellIntegration {
+                    enabled,
+                    message: None,
+                });
             } else if which == "fastsearch" {
                 let root = app.panes[app.active].tab().path.clone();
                 app.tool = Some(crate::tools::ToolWindow::FastSearch(
@@ -2477,9 +2493,13 @@ impl App {
                 } else {
                     crate::elevate::PrivilegeMode::Admin
                 };
-                if crate::elevate::request_mode_switch(target).is_ok() {
-                    // Close first so the single-instance port is released and
-                    // the new copy does not forward back to us.
+                let _ = crate::elevate::request_mode_switch(target);
+                // A detached helper waits for this window to close and the
+                // single-instance port to be released, then launches the new
+                // instance. Starting it before closing guarantees the app
+                // actually comes back (previously it only wrote a marker and
+                // exited, leaving nothing to relaunch it).
+                if crate::elevate::spawn_mode_switch_helper(target).is_ok() {
                     ctx.send_viewport_cmd(egui::ViewportCommand::Close);
                 } else {
                     self.toast(
@@ -2536,6 +2556,18 @@ impl App {
             }
             Action::CustomizeToolbar => {
                 self.dialog = Some(Dialog::CustomizeToolbar);
+            }
+            Action::ShellIntegration => {
+                use crate::shell_integration::{Scope, ScopeState};
+                let st = crate::shell_integration::status();
+                let enabled = Scope::ALL
+                    .into_iter()
+                    .filter(|s| st.state(*s) == ScopeState::On)
+                    .collect();
+                self.dialog = Some(Dialog::ShellIntegration {
+                    enabled,
+                    message: None,
+                });
             }
         }
     }
@@ -3525,6 +3557,10 @@ impl App {
                             actions.push(Action::CompareFolders);
                             ui.close_menu();
                         }
+                        if ui.button(lang::bi("默认文件管理器 / Shell 集成…", "Default file manager / Shell integration...")).clicked() {
+                            actions.push(Action::ShellIntegration);
+                            ui.close_menu();
+                        }
                         ui.separator();
                         ui.label(lang::t(lang::Key::ConflictPolicyTitle));
                         for p in [
@@ -4407,6 +4443,128 @@ if std::env::var_os("FILEPILOT_EXTRACT_MENU_DEMO").is_some() {
                         crate::toolbar_config::set_columns_global(&self.column_cfg);
                     }
                     if !win_open || ok_clicked || cancelled || esc {
+                        close = true;
+                    }
+                }
+                Dialog::ShellIntegration { enabled, message } => {
+                    use crate::shell_integration::{Scope, ScopeState};
+                    let en = cur_lang == lang::Lang::En;
+                    let st = crate::shell_integration::status();
+                    let mut win_open = true;
+                    let mut apply_clicked = false;
+                    let mut restore_clicked = false;
+                    let mut close_clicked = false;
+                    Self::dialog_window(
+                        lang::bi("默认文件管理器 / Shell 集成", "Default file manager / Shell integration")
+                            .to_string(),
+                        &mut win_open,
+                        ctx,
+                        [660.0, 345.0],
+                        [440.0, 260.0],
+                    )
+                    .show(ctx, |ui| {
+                        ui.label(
+                            egui::RichText::new(lang::bi(
+                                "只写入当前用户的 HKCU 注册表，不改动 HKLM、任务栏或 Winlogon；写入前保存原始快照，可一键精确还原。",
+                                "Only writes per-user HKCU keys; never HKLM, the taskbar or Winlogon. Original values are snapshotted and can be restored exactly.",
+                            ))
+                            .weak(),
+                        );
+                        ui.add_space(6.0);
+                        ui.separator();
+                        for scope in Scope::ALL {
+                            let state = st.state(scope);
+                            let mut checked = enabled.contains(&scope);
+                            ui.horizontal(|ui| {
+                                ui.checkbox(
+                                    &mut checked,
+                                    egui::RichText::new(if en { scope.title_en() } else { scope.title() })
+                                        .strong(),
+                                );
+                                let badge = match state {
+                                    ScopeState::On => lang::bi("已启用", "ON"),
+                                    ScopeState::Off => lang::bi("未启用", "OFF"),
+                                    ScopeState::OwnedByOther => {
+                                        lang::bi("被其他程序占用", "Owned by other")
+                                    }
+                                };
+                                ui.label(egui::RichText::new(badge).small().weak());
+                            });
+                            if checked {
+                                if !enabled.contains(&scope) {
+                                    enabled.push(scope);
+                                }
+                            } else {
+                                enabled.retain(|s| *s != scope);
+                            }
+                            ui.label(
+                                egui::RichText::new(if en { scope.note_en() } else { scope.note() })
+                                    .small()
+                                    .weak(),
+                            );
+                            ui.add_space(4.0);
+                        }
+                        ui.separator();
+                        ui.label(
+                            egui::RichText::new(lang::bi(
+                                "提示：启用替换后，右键文件夹始终可用「用 Windows 资源管理器打开」；直接运行 explorer.exe 也仍是原生资源管理器。",
+                                "Tip: once replacement is on, right-click any folder for \"Open with Windows Explorer\"; running explorer.exe still opens native Explorer.",
+                            ))
+                            .small(),
+                        );
+                        if let Some(msg) = message.as_ref() {
+                            ui.add_space(4.0);
+                            ui.label(egui::RichText::new(msg).small().color(crate::ui::ACCENT()));
+                        }
+                        ui.add_space(6.0);
+                        ui.horizontal(|ui| {
+                            if ui.button(lang::bi("应用设置", "Apply")).clicked() {
+                                apply_clicked = true;
+                            }
+                            if ui
+                                .button(lang::bi("恢复 Windows 默认", "Restore Windows defaults"))
+                                .clicked()
+                            {
+                                restore_clicked = true;
+                            }
+                            if ui.button(lang::bi("关闭", "Close")).clicked() {
+                                close_clicked = true;
+                            }
+                        });
+                    });
+                    if apply_clicked {
+                        match crate::shell_integration::apply(enabled) {
+                            Ok(_) => {
+                                *message = Some(
+                                    lang::bi(
+                                        "已应用，资源管理器关联已刷新。",
+                                        "Applied; shell associations refreshed.",
+                                    )
+                                    .to_string(),
+                                );
+                            }
+                            Err(e) => *message = Some(e),
+                        }
+                    }
+                    if restore_clicked {
+                        match crate::shell_integration::restore_all() {
+                            Ok(n) => {
+                                enabled.clear();
+                                *message = Some(
+                                    lang::bi(
+                                        &format!("已精确还原 {n} 项原始注册表记录。"),
+                                        &format!("Restored {n} original registry entries exactly."),
+                                    )
+                                    .to_string(),
+                                );
+                            }
+                            Err(e) => *message = Some(e),
+                        }
+                    }
+                    if !win_open
+                        || close_clicked
+                        || ctx.input(|i| i.key_pressed(egui::Key::Escape))
+                    {
                         close = true;
                     }
                 }

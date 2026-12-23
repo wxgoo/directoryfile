@@ -18,7 +18,7 @@ use std::time::Duration;
 
 /// Fixed loopback port. High enough to avoid the well-known ranges; the magic
 /// handshake protects against collisions with unrelated software.
-const PORT: u16 = 47_831;
+pub const PORT: u16 = 47_831;
 const MAGIC: &[u8] = b"DirectoryFile/1\n";
 const MAX_PATH_BYTES: usize = 32 * 1024;
 const ACK: &[u8] = b"DF-OK";

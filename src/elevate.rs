@@ -412,6 +412,109 @@ pub fn launch_normal_visible(_program: &std::path::Path) -> Result<(), Elevation
     Ok(())
 }
 
+/// Hidden helper mode: `--mode-switch-relaunch <admin|normal> <parent_pid>`.
+///
+/// The instance whose privilege mode is changing must close before the new
+/// copy can own the single-instance loopback port, but a process cannot launch
+/// its own replacement after it has exited. A detached helper bridges that
+/// gap: it waits for the old process to disappear and the port to be freed,
+/// then starts the new instance in the requested privilege mode. If the UAC
+/// prompt is declined it falls back to a normal launch so the program never
+/// silently vanishes.
+#[cfg(windows)]
+pub fn run_mode_switch_relaunch(mode: &str, parent_pid: u32) -> i32 {
+    use std::time::Duration;
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn OpenProcess(desired_access: u32, inherit_handle: i32, process_id: u32)
+            -> *mut std::ffi::c_void;
+        fn WaitForSingleObject(handle: *mut std::ffi::c_void, milliseconds: u32) -> u32;
+        fn CloseHandle(handle: *mut std::ffi::c_void) -> i32;
+    }
+    const SYNCHRONIZE: u32 = 0x0010_0000;
+
+    if parent_pid != 0 {
+        let handle = unsafe { OpenProcess(SYNCHRONIZE, 0, parent_pid) };
+        if !handle.is_null() {
+            unsafe {
+                WaitForSingleObject(handle, 20_000);
+                CloseHandle(handle);
+            }
+        }
+    }
+    // Wait until the single-instance listener has actually been released;
+    // otherwise the new copy would just forward to the old (closing) window.
+    for _ in 0..60 {
+        if std::net::TcpListener::bind(("127.0.0.1", crate::single_instance::PORT)).is_ok() {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    let Ok(exe) = std::env::current_exe() else {
+        return 1;
+    };
+    let target = if mode.eq_ignore_ascii_case("admin") {
+        PrivilegeMode::Admin
+    } else {
+        PrivilegeMode::Normal
+    };
+    let result = match target {
+        PrivilegeMode::Admin => match shell_execute_runas_visible_now(&exe, "") {
+            Ok(()) => Ok(()),
+            // UAC declined: keep the program usable in normal mode instead of
+            // leaving the person with no window at all.
+            Err(ElevationError::Cancelled) => launch_normal_visible(&exe),
+            Err(e) => Err(e),
+        },
+        PrivilegeMode::Normal => launch_normal_visible(&exe),
+    };
+    match result {
+        Ok(()) => 0,
+        Err(_) => match std::process::Command::new(&exe).spawn() {
+            Ok(_) => 0,
+            Err(_) => 2,
+        },
+    }
+}
+
+#[cfg(not(windows))]
+pub fn run_mode_switch_relaunch(_mode: &str, _parent_pid: u32) -> i32 {
+    0
+}
+
+/// Spawn the detached relaunch helper. Returns `Err` only if the helper could
+/// not be started, in which case the caller should keep the current window.
+#[cfg(windows)]
+pub fn spawn_mode_switch_helper(mode: PrivilegeMode) -> std::io::Result<()> {
+    use std::os::windows::process::CommandExt;
+    use std::process::{Command, Stdio};
+    const DETACHED_PROCESS: u32 = 0x0000_0008;
+    const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
+
+    let exe = std::env::current_exe()?;
+    let mode = match mode {
+        PrivilegeMode::Admin => "admin",
+        PrivilegeMode::Normal => "normal",
+    };
+    Command::new(&exe)
+        .args([
+            "--mode-switch-relaunch",
+            mode,
+            &std::process::id().to_string(),
+        ])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .creation_flags(DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP)
+        .spawn()?;
+    Ok(())
+}
+
+#[cfg(not(windows))]
+pub fn spawn_mode_switch_helper(_mode: PrivilegeMode) -> std::io::Result<()> {
+    Ok(())
+}
+
 /// Start `program` elevated with `runas`, wait for it to exit and return its
 /// exit code.
 #[cfg(windows)]

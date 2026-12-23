@@ -24,6 +24,7 @@ const IMAGES: &[(&str, &[u8])] = &[
     ("theme.jpg", include_bytes!("../docs/manual_imgs/theme.jpg")),
     ("manual.jpg", include_bytes!("../docs/manual_imgs/manual.jpg")),
     ("donate.jpg", include_bytes!("../docs/manual_imgs/donate.jpg")),
+    ("shell.jpg", include_bytes!("../docs/manual_imgs/shell.jpg")),
 ];
 
 fn embedded_image(src: &str) -> Option<&'static [u8]> {

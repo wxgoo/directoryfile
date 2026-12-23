@@ -17,7 +17,7 @@ figcaption { margin-top: 8px; font-size: 13px; color: #667; }
 </head>
 <body>
 <h1>Directory File User Manual</h1>
-<p>Version 0.1.34 · A Windows two-pane file manager written in Rust with eframe/egui. The window, lists and icons are drawn by the program itself; it does not rely on Windows Explorer or any external runtime.</p>
+<p>Version 0.1.35 · A Windows two-pane file manager written in Rust with eframe/egui. The window, lists and icons are drawn by the program itself; it does not rely on Windows Explorer or any external runtime.</p>
 
 <h2 id="start">Getting started</h2>
 
@@ -159,6 +159,20 @@ figcaption { margin-top: 8px; font-size: 13px; color: #667; }
 
 <h3 id="toolbar">Customizable toolbar and columns</h3>
 <p>Toolbar "Customize..." lets you show/hide buttons, reorder them with ↑↓ and restore defaults; the layout is saved. In Details view you can show/hide Size, Type and Modified columns; column widths can be dragged and double-click to reset.</p>
+
+<h3 id="shell">Default file manager / Shell integration</h3>
+<p>Open <b>Tools → Default file manager / Shell integration...</b> to enable any combination of three independent scopes:</p>
+<ul>
+<li><b>Win+E / File Explorer taskbar icon</b>: redirects only Win+E and the taskbar icon; desktop and in-window folder double-clicks stay with Windows.</li>
+<li><b>Double-click folders</b>: folder and drive double-clicks open here and reuse the running window (never one new window per folder). The taskbar, Start menu, Open/Save dialogs, virtual namespaces (This PC, Recycle Bin, Control Panel, OneDrive, archives) and Win+E (if left off) are unaffected.</li>
+<li><b>Add "Open with Directory File"</b>: a purely additive context menu entry; no existing verb is modified.</li>
+</ul>
+<p>Whenever a replacement is enabled, "Open with Windows Explorer" is added to the folder context menu as an escape hatch, and running <code>explorer.exe</code> still opens native Explorer. Every write is restricted to the current user's <code>HKCU\Software\Classes</code>: HKLM, <code>Winlogon\Shell</code> and the default verb of <code>Directory\shell</code> are never touched. Before writing, the exact previous keys and values (including whether <code>DelegateExecute</code> existed) are snapshotted, and <b>Restore Windows defaults</b> puts them back byte-for-byte. If a target key belongs to another file manager, the program refuses to overwrite it.</p>
+<p>Command line equivalents: <code>DirectoryFile.exe --set-default</code> and <code>--restore-default</code>. Install the program in a permanent folder before enabling integration.</p>
+<figure>
+<img src="shell.jpg" alt="Default file manager and Shell integration settings">
+<figcaption>Tools → Default file manager / Shell integration: fine-grained scopes, ownership check and exact one-click restore</figcaption>
+</figure>
 
 <h3 id="shortcuts">Keyboard shortcuts</h3>
 <table>
