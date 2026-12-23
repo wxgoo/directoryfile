@@ -147,7 +147,7 @@ fn is_elevated_once() -> bool {
 /// Privilege mode the app should restart into.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PrivilegeMode {
-    /// Administrator token: enables NTFS USN live indexing.
+    /// Administrator token: enables NTFS USN accelerated index updates.
     Admin,
     /// Standard user token: directory mtime incremental indexing.
     Normal,
@@ -340,7 +340,7 @@ pub fn shell_execute_runas_visible_now(
 /// A process holding a high-integrity administrator token cannot lower its own
 /// integrity level with `CreateProcess` or `ShellExecuteEx` directly. Asking
 /// Explorer — which runs at medium integrity — to launch the program gives the
-/// new instance a standard user token, so NTFS USN indexing turns off again.
+/// new instance a standard user token, so NTFS USN acceleration is disabled again.
 #[cfg(windows)]
 pub fn launch_normal_visible(program: &std::path::Path) -> Result<(), ElevationError> {
     use std::os::windows::ffi::OsStrExt;

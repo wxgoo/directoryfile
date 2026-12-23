@@ -122,10 +122,18 @@ pub struct FastSearchDialog {
     last_input_at: Instant,
     recomputed_for: String,
     rebuild_confirm: bool,
+    /// `None` means all fixed drives; `Some` updates only that drive.
+    update_root: Option<String>,
+    available_roots: Vec<String>,
 }
 
 impl FastSearchDialog {
     pub fn new(store: FastIndexStore, pane_path: PathBuf) -> Self {
+        let available_roots: Vec<String> = crate::drives::drives()
+            .into_iter()
+            .filter(|d| d.kind == crate::drives::DriveKind::Fixed)
+            .map(|d| d.root.to_string_lossy().into_owned())
+            .collect();
         Self {
             store,
             input: String::new(),
@@ -144,6 +152,8 @@ impl FastSearchDialog {
             last_input_at: Instant::now(),
             recomputed_for: String::new(),
             rebuild_confirm: false,
+            update_root: None,
+            available_roots,
         }
     }
 
@@ -327,6 +337,8 @@ impl FastSearchDialog {
     }
 
     pub fn show(&mut self, ctx: &egui::Context, out: &mut ToolOutput) {
+        // Load the persisted snapshot only when the window is actually opened.
+        self.store.ensure_loaded();
         let gen = self.store.generation();
         let input_changed = self.recomputed_for != self.input;
         if input_changed {
@@ -346,12 +358,15 @@ impl FastSearchDialog {
             crate::tools::dialog_size(ctx, [1000.0, 630.0], [640.0, 420.0]);
         let en = crate::lang::cur() == crate::lang::Lang::En;
         let admin = crate::elevate::is_elevated();
-        // Make the active indexing mode visible in the window title as well as
-        // in the status bar, so it is obvious whether USN live indexing is on.
-        let mode_title = if admin {
-            bi("管理员模式 · USN 实时索引", "Admin mode · USN live index")
+        let auto = self.store.auto_update();
+        let busy = status.phase == IndexPhase::Scanning
+            || status.phase == IndexPhase::LoadingCache;
+        // Show the update policy in the title and status bar: by default the
+        // index is a manual snapshot, with no background disk I/O.
+        let mode_title = if auto {
+            bi("低频自动更新索引", "Low-frequency auto index")
         } else {
-            bi("普通模式 · 目录增量索引", "Normal mode · Directory index")
+            bi("手动更新索引", "Manual index")
         };
         constrain_window(
             egui::Window::new(format!(
@@ -371,7 +386,7 @@ impl FastSearchDialog {
             let full = ui.max_rect();
             let header_rect = Rect::from_min_max(
                 full.min,
-                egui::pos2(full.right(), full.top() + 116.0),
+                egui::pos2(full.right(), full.top() + 132.0),
             );
             let status_rect = Rect::from_min_max(
                 egui::pos2(full.left(), header_rect.bottom() + 2.0),
@@ -415,6 +430,58 @@ impl FastSearchDialog {
                         bi("仅当前窗格目录", "Current folder only"),
                     )
                     .on_hover_text(bi("限定在活动窗格当前文件夹及其子目录中搜索", "Search inside the active pane's folder and subfolders"));
+                    ui.separator();
+                    let mut auto = self.store.auto_update();
+                    if ui
+                        .checkbox(&mut auto, bi("自动更新索引", "Auto-update index"))
+                        .on_hover_text(bi(
+                            "默认关闭，不后台扫盘；开启后低频增量更新（USN 10 秒 / 目录 120 秒）",
+                            "Off by default: no background disk I/O. When on, low-frequency deltas (USN 10 s / directory 120 s)",
+                        ))
+                        .clicked()
+                    {
+                        self.store.set_auto_update(auto);
+                    }
+                    ui.separator();
+                    if busy {
+                        if ui.button(bi("停止更新", "Stop update")).clicked() {
+                            self.store.stop();
+                        }
+                        ui.add(egui::Spinner::new().size(14.0));
+                    } else if ui
+                        .button(bi("更新索引", "Update index"))
+                        .on_hover_text(bi(
+                            "增量扫描所选磁盘并保存快照；不自动后台运行",
+                            "Incrementally scan the selected drive(s) and save a snapshot; never runs in the background",
+                        ))
+                        .clicked()
+                    {
+                        let roots = self.update_root.clone().map(|r| vec![r]);
+                        self.store.request_refresh(false, roots);
+                    }
+                    let chosen = self
+                        .update_root
+                        .clone()
+                        .unwrap_or_else(|| bi("全部磁盘", "All drives").to_string());
+                    egui::ComboBox::from_id_salt("index_update_root")
+                        .selected_text(chosen)
+                        .width(104.0)
+                        .show_ui(ui, |ui| {
+                            ui.selectable_value(
+                                &mut self.update_root,
+                                None,
+                                bi("全部磁盘", "All drives"),
+                            );
+                            for root in &self.available_roots {
+                                ui.selectable_value(
+                                    &mut self.update_root,
+                                    Some(root.clone()),
+                                    root.as_str(),
+                                );
+                            }
+                        })
+                        .response
+                        .on_hover_text(bi("选择「更新索引」要扫描的磁盘", "Drive(s) scanned by Update index"));
                     if ui.button(bi("重建索引", "Rebuild index")).clicked() {
                         self.rebuild_confirm = true;
                     }
@@ -509,24 +576,24 @@ impl FastSearchDialog {
                     };
                     let tip = if admin {
                         bi(
-                            "NTFS USN 实时索引已启用；点击切换回普通模式",
-                            "NTFS USN live indexing active; click to switch to normal mode",
+                            "管理员模式：更新索引时可用 NTFS USN 加速；点击切换回普通模式",
+                            "Admin mode: NTFS USN speeds up manual updates; click to switch to normal mode",
                         )
                     } else {
                         bi(
-                            "目录时间戳增量索引；点击切换到管理员模式以启用 NTFS USN 实时索引",
-                            "Directory mtime indexing; click to switch to admin mode for NTFS USN live indexing",
+                            "普通模式：目录时间戳增量扫描；点击切换到管理员模式以启用 NTFS USN 加速",
+                            "Normal mode: directory mtime scan; click to switch to admin mode for NTFS USN acceleration",
                         )
                     };
                     if ui.add(badge).on_hover_text(tip).clicked() {
                         out.switch_privilege_mode = true;
                     }
                     let phase = match status.phase {
-                        IndexPhase::Ready => bi("就绪", "Ready"),
-                        IndexPhase::Scanning => bi("正在索引", "Indexing"),
+                        IndexPhase::Ready => bi("快照就绪", "Snapshot ready"),
+                        IndexPhase::Scanning => bi("正在更新", "Updating"),
                         IndexPhase::LoadingCache => bi("加载缓存", "Loading cache"),
                         IndexPhase::Error => bi("索引异常", "Index error"),
-                        IndexPhase::Idle => bi("空闲", "Idle"),
+                        IndexPhase::Idle => bi("未建立索引", "No index"),
                     };
                     ui.label(format!(
                         "{} {} · {} {} · {}",
@@ -538,6 +605,33 @@ impl FastSearchDialog {
                     ));
                     if status.usn {
                         ui.label(egui::RichText::new("USN").small().strong());
+                    }
+                    if auto {
+                        ui.label(
+                            egui::RichText::new(bi("自动更新已开启", "Auto-update on"))
+                                .small()
+                                .strong(),
+                        );
+                    }
+                    if let Some(t) = status.last_refresh {
+                        let secs = t.elapsed().as_secs();
+                        let ago = if secs < 60 {
+                            format!("{secs}s")
+                        } else if secs < 3600 {
+                            format!("{}m", secs / 60)
+                        } else {
+                            format!("{}h", secs / 3600)
+                        };
+                        let ago_label = if crate::lang::cur() == crate::lang::Lang::En {
+                            format!("· updated {ago} ago")
+                        } else {
+                            format!("· {ago}前更新")
+                        };
+                        ui.label(
+                            egui::RichText::new(ago_label)
+                                .small()
+                                .color(crate::ui::TEXT_DIM()),
+                        );
                     }
                     if !status.note.is_empty() {
                         let refreshed = status
@@ -616,8 +710,8 @@ impl FastSearchDialog {
                                 ui.add_space(40.0);
                                 ui.label(
                                     egui::RichText::new(bi(
-                                        "输入关键字即可在全盘索引中即时查找文件；点击列标题排序，Ctrl/Shift 多选后可直接删除、复制或移动。",
-                                        "Type a keyword to search the whole-disk index instantly. Click column headers to sort; Ctrl/Shift for multi-select, then delete, copy or move.",
+                                        "输入关键字即可在上次更新的索引快照中即时查找；默认不后台扫盘，点击「更新索引」获取最新文件。点击列标题排序，Ctrl/Shift 多选后可删除、复制或移动。",
+                                        "Type a keyword to search the last saved snapshot instantly. No background scan by default; click \"Update index\" to refresh. Click column headers to sort; Ctrl/Shift for multi-select.",
                                     ))
                                     .color(crate::ui::TEXT_DIM()),
                                 );

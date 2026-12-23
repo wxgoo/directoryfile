@@ -1157,7 +1157,8 @@ impl App {
             instance,
             fast_index: crate::fast_search::FastIndexStore::new(),
         };
-        app.fast_index.start();
+        // Fast index is loaded on demand when the search window opens; no
+        // background scan or index memory is used at startup.
         app.toolbar_buttons = crate::toolbar_config::load_buttons();
         app.column_cfg = crate::toolbar_config::load_columns();
         crate::toolbar_config::set_columns_global(&app.column_cfg);
@@ -3676,8 +3677,8 @@ impl App {
                                 actions.push(Action::Donate);
                             }
                             ui.separator();
-                            // Toggle between administrator (NTFS USN live
-                            // indexing) and normal (directory mtime) mode.
+                            // Toggle between administrator (NTFS USN
+                            // acceleration) and normal (directory mtime) mode.
                             let admin = crate::elevate::is_elevated();
                             let label = if admin {
                                 lang::bi("⬇ 切回普通模式", "⬇ Normal mode")
@@ -3686,13 +3687,13 @@ impl App {
                             };
                             let tip = if admin {
                                 lang::bi(
-                                    "当前为管理员模式（NTFS USN 实时索引）；点击重启为普通模式",
-                                    "Currently admin mode (NTFS USN live indexing); click to restart as normal user",
+                                    "当前为管理员模式（更新全盘索引时可用 NTFS USN 加速）；点击重启为普通模式",
+                                    "Currently admin mode (NTFS USN accelerates manual index updates); click to restart as normal user",
                                 )
                             } else {
                                 lang::bi(
-                                    "当前为普通模式（目录时间戳增量索引）；点击重启为管理员模式，启用 NTFS USN 实时全盘索引（UAC 确认）",
-                                    "Currently normal mode (directory mtime indexing); click to restart as admin for NTFS USN live indexing (UAC prompt)",
+                                    "当前为普通模式（目录时间戳增量扫描）；点击重启为管理员模式，启用 NTFS USN 加速（UAC 确认）",
+                                    "Currently normal mode (directory mtime scan); click to restart as admin for NTFS USN acceleration (UAC prompt)",
                                 )
                             };
                             if ui
@@ -5596,6 +5597,9 @@ if std::env::var_os("FILEPILOT_EXTRACT_MENU_DEMO").is_some() {
             actions.push(Action::TogglePrivilegeMode);
         }
         if out.close {
+            if matches!(self.tool, Some(crate::tools::ToolWindow::FastSearch(_))) {
+                self.fast_index.unload();
+            }
             self.tool = None;
         }
     }

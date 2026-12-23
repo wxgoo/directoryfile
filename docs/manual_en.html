@@ -17,7 +17,7 @@ figcaption { margin-top: 8px; font-size: 13px; color: #667; }
 </head>
 <body>
 <h1>Directory File User Manual</h1>
-<p>Version 0.1.36 · A Windows two-pane file manager written in Rust with eframe/egui. The window, lists and icons are drawn by the program itself; it does not rely on Windows Explorer or any external runtime.</p>
+<p>Version 0.1.37 · A Windows two-pane file manager written in Rust with eframe/egui. The window, lists and icons are drawn by the program itself; it does not rely on Windows Explorer or any external runtime.</p>
 
 <h2 id="start">Getting started</h2>
 
@@ -117,9 +117,12 @@ figcaption { margin-top: 8px; font-size: 13px; color: #667; }
 <h3 id="fast-search">Instant full-disk search</h3>
 <p>Press <kbd>Ctrl+F</kbd> (also Tools &gt; Fast full-disk search, the toolbar "Fast search" button, or the command palette). It is an <b>Everything-like full-disk filename index</b> using a simple keyword — no complex query syntax.</p>
 <ul>
-<li><b>Background index and cache</b>: enumerates all fixed drives in parallel and caches to <code>%APPDATA%\DirectoryFile\fast_index\index.dat</code> so search is ready immediately after restart. Normal rights use parallel directory enumeration plus directory mtime incremental refresh; running as administrator automatically enables the NTFS USN change journal. Click <b>⬆ Admin mode</b> to close the current instance and relaunch elevated through UAC; once elevated the button reads <b>⬇ Normal mode</b> and relaunches through Explorer with a standard user token.</li>
-<li><b>Mode indicator</b>: the search window title and status bar always show either <b>Admin mode · USN live index</b> or <b>Normal mode · Directory index</b>; the status-bar badge is clickable to switch modes.</li>
-<li><b>Instant filtering</b>: type one keyword with a 70ms debounce, case-insensitive, matching the file name or full path. Toggles: "Include folders", "Case sensitive", "Current pane only", plus "Rebuild index".</li>
+<li><b>Manual updates and cache (default)</b>: startup performs no scan, loads no index, and starts no background thread. Opening the search window loads only the saved snapshot from <code>%APPDATA%\DirectoryFile\fast_index\index.dat</code>; closing the window releases the index from memory, which suits small-memory and mechanical-drive systems. Click <b>Update index</b> to run one incremental scan. Rotational disks are detected via seek penalty and scanned single-threaded in sequential order to avoid head thrashing; SSDs keep parallel workers. The worker runs at idle priority and <b>Stop update</b> can abort it without destroying the saved snapshot.</li>
+<li><b>Per-drive updates</b>: the dropdown next to "Update index" selects <b>All drives</b> or a single drive (e.g. <code>D:\</code>). Updating only the archive drive leaves other drives untouched and merges the results into the existing index.</li>
+<li><b>Optional auto-update</b>: tick <b>Auto-update index</b> to enable low-frequency background deltas (USN 10 s / directory mtime 120 s). Off by default; the choice is persisted in the registry.</li>
+<li><b>Admin acceleration and mode switch</b>: administrator mode enables NTFS USN change journal acceleration when updating all drives. Click <b>⬆ Admin mode</b> to relaunch elevated through UAC; once elevated the button reads <b>⬇ Normal mode</b> and relaunches through Explorer with a standard user token.</li>
+<li><b>Mode indicator</b>: the title and status bar show <b>Manual index</b> or <b>Low-frequency auto index</b> together with the last update time; the status-bar badge is clickable to switch privilege modes.</li>
+<li><b>Instant filtering</b>: type one keyword with a 70ms debounce, case-insensitive, matching the file name or full path. Toggles: "Include folders", "Case sensitive", "Current pane only", plus "Rebuild index" for a full rescan.</li>
 <li><b>Sorting</b>: click the "Name / Directory / Modified / Type / Size" column headers to toggle ascending or descending order. The virtualized list stays smooth with millions of entries.</li>
 <li><b>Selection</b>: checkboxes, <kbd>Ctrl</kbd>+click, <kbd>Shift</kbd>+click range, <kbd>Ctrl+A</kbd> select all, <kbd>Ctrl+I</kbd> invert.</li>
 <li><b>Result operations</b>: Open (<kbd>Enter</kbd>), Reveal in pane, Show in File Explorer, Copy to other pane (<kbd>F5</kbd>), Move to other pane (<kbd>F6</kbd>), Delete to Recycle Bin (<kbd>Del</kbd>, undo with <kbd>Ctrl+Z</kbd>) / Permanent delete (<kbd>Shift+Del</kbd>), Copy path (<kbd>Ctrl+C</kbd>) and Properties. All reuse the main program's delete, conflict and transfer pipelines.</li>
@@ -128,7 +131,7 @@ figcaption { margin-top: 8px; font-size: 13px; color: #667; }
 <img src="fast-search.jpg" alt="Instant full-disk search results">
 <figcaption>Ctrl+F instant full-disk search: type a keyword to filter, sort by Name / Directory / Modified / Type / Size, and batch copy, move or delete checked results</figcaption>
 </figure>
-<blockquote class="note">The index is built in the background on first launch, so results may be incomplete until it finishes. System directories such as <code>$Recycle.Bin</code> and <code>System Volume Information</code> are excluded, and symlinks / reparse points are not followed.</blockquote>
+<blockquote class="note">Click <b>Update index</b> on first use to create a snapshot; before that, results are empty. In manual mode results always reflect the last update. System directories such as <code>$Recycle.Bin</code> and <code>System Volume Information</code> are excluded, and symlinks / reparse points are not followed.</blockquote>
 
 <h2 id="preview">Preview and tools</h2>
 

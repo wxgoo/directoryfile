@@ -1,12 +1,18 @@
 //! Fast full-disk filename index and instant search.
 //!
-//! The index is built in a background thread and persisted to
-//! `%APPDATA%\DirectoryFile\fast_index\index.dat`, so the next launch is
-//! searchable immediately. Incremental refresh uses directory modification
-//! timestamps (a directory's mtime changes when one of its direct entries is
-//! added, removed or renamed), so unchanged subtrees are skipped. When the
-//! process has administrator rights, the NTFS USN Change Journal is used for
-//! near-instant MFT enumeration and real-time deltas instead.
+//! The index is persisted to `%APPDATA%\DirectoryFile\fast_index\index.dat`.
+//! By default nothing is scanned or loaded at startup: opening the search
+//! window loads the saved snapshot, and a full-disk refresh only runs when the
+//! user explicitly asks for it (or enables the optional low-frequency auto
+//! update). Closing the search window in manual mode releases the index from
+//! memory, so small-memory and mechanical-drive machines stay responsive.
+//!
+//! Incremental refresh uses directory modification timestamps (a directory's
+//! mtime changes when one of its direct entries is added, removed or renamed),
+//! so unchanged subtrees are skipped. On rotational disks the scan runs
+//! single-threaded in sequential order to avoid head-thrashing; SSDs use
+//! parallel workers. With administrator rights, the NTFS USN Change Journal
+//! can be used for fast MFT enumeration and deltas.
 //!
 //! Search itself is deliberately simple: a plain case-insensitive substring
 //! matched against the file name or full path. Everything-style query syntax
@@ -17,8 +23,8 @@ use std::cmp::Ordering;
 use std::collections::{BinaryHeap, HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering as AtomicOrdering};
-use std::sync::{Arc, Mutex, RwLock};
-use std::time::Instant;
+use std::sync::{Arc, Condvar, Mutex, RwLock};
+use std::time::{Duration, Instant};
 
 // ===========================================================================
 // Simple query
@@ -111,8 +117,8 @@ pub fn cmp_ci(a: &str, b: &str) -> Ordering {
 /// FNV-1a 64-bit hash of a case-normalised path; used as the compact index key.
 pub fn path_hash(path: &str) -> u64 {
     let mut h = 0xcbf2_9ce4_8422_2325u64;
-    for b in path.to_ascii_lowercase().bytes() {
-        h ^= b as u64;
+    for b in path.bytes() {
+        h ^= b.to_ascii_lowercase() as u64;
         h = h.wrapping_mul(0x0000_0100_0000_01b3);
     }
     h
@@ -449,18 +455,63 @@ fn write_str(buf: &mut Vec<u8>, s: &str) {
 }
 
 // ===========================================================================
-// Background index store
+// On-demand index store (manual update by default)
 // ===========================================================================
 
+const REG_AUTO_UPDATE: &str = "AutoUpdate";
+
+fn auto_update_reg_path() -> Option<winreg::RegKey> {
+    #[cfg(windows)]
+    {
+        use winreg::enums::HKEY_CURRENT_USER;
+        let hkcu = winreg::RegKey::predef(HKEY_CURRENT_USER);
+        let (key, _) = hkcu
+            .create_subkey(r"Software\DirectoryFile\FastIndex")
+            .ok()?;
+        Some(key)
+    }
+    #[cfg(not(windows))]
+    {
+        None
+    }
+}
+
+fn load_auto_update() -> bool {
+    auto_update_reg_path()
+        .and_then(|k| k.get_value::<u32, _>(REG_AUTO_UPDATE).ok())
+        .unwrap_or(0)
+        != 0
+}
+
+fn save_auto_update(enabled: bool) {
+    if let Some(key) = auto_update_reg_path() {
+        let _ = key.set_value(REG_AUTO_UPDATE, &(enabled as u32));
+    }
+}
+
+#[derive(Clone, Debug)]
+enum IndexCommand {
+    None,
+    Refresh { rebuild: bool, roots: Option<Vec<String>> },
+    Quit,
+}
+
+struct WorkerState {
+    cmd: IndexCommand,
+    handle: Option<std::thread::JoinHandle<()>>,
+}
+
 /// Shared handle to the system-wide file index. Cloning is cheap; every
-/// instance points to the same background scan and in-memory index.
+/// instance points to the same on-demand index. No scanning and no memory
+/// allocation for the index occur until the search window is opened.
 #[derive(Clone)]
 pub struct FastIndexStore {
     index: Arc<RwLock<FastIndex>>,
     cancel: Arc<AtomicBool>,
     generation: Arc<AtomicU64>,
     cache_bytes: Arc<AtomicU64>,
-    started: Arc<AtomicBool>,
+    worker: Arc<(Mutex<WorkerState>, Condvar)>,
+    auto: Arc<AtomicBool>,
 }
 
 impl FastIndexStore {
@@ -470,17 +521,43 @@ impl FastIndexStore {
             cancel: Arc::new(AtomicBool::new(false)),
             generation: Arc::new(AtomicU64::new(0)),
             cache_bytes: Arc::new(AtomicU64::new(0)),
-            started: Arc::new(AtomicBool::new(false)),
+            worker: Arc::new((
+                Mutex::new(WorkerState {
+                    cmd: IndexCommand::None,
+                    handle: None,
+                }),
+                Condvar::new(),
+            )),
+            auto: Arc::new(AtomicBool::new(load_auto_update())),
         }
     }
 
-    /// Start background indexing once per process.
-    pub fn start(&self) {
-        if self.started.swap(true, AtomicOrdering::SeqCst) {
-            return;
+    pub fn auto_update(&self) -> bool {
+        self.auto.load(AtomicOrdering::Relaxed)
+    }
+
+    pub fn set_auto_update(&self, enabled: bool) {
+        self.auto.store(enabled, AtomicOrdering::SeqCst);
+        save_auto_update(enabled);
+        if enabled {
+            self.ensure_loaded();
+        }
+        let (lock, cv) = &*self.worker;
+        let _st = lock.lock().unwrap();
+        cv.notify_all();
+    }
+
+    /// Load the persisted snapshot on demand; never starts a disk scan.
+    pub fn ensure_loaded(&self) {
+        let (lock, _cv) = &*self.worker;
+        {
+            let st = lock.lock().unwrap();
+            if st.handle.as_ref().is_some_and(|h| !h.is_finished()) {
+                return;
+            }
         }
         let store = self.clone();
-        std::thread::Builder::new()
+        let handle = std::thread::Builder::new()
             .name("df-fast-index".into())
             .spawn(move || {
                 #[cfg(windows)]
@@ -490,14 +567,40 @@ impl FastIndexStore {
                         fn GetCurrentThread() -> *mut std::ffi::c_void;
                         fn SetThreadPriority(thread: *mut std::ffi::c_void, priority: i32) -> i32;
                     }
-                    const THREAD_PRIORITY_BELOW_NORMAL: i32 = -1;
+                    const THREAD_PRIORITY_IDLE: i32 = -15;
                     unsafe {
-                        SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
+                        SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_IDLE);
                     }
                 }
                 store.run()
-            })
-            .ok();
+            });
+        if let Ok(handle) = handle {
+            let mut st = lock.lock().unwrap();
+            st.handle = Some(handle);
+        }
+    }
+
+    /// Release the index from memory and stop the worker in manual mode.
+    pub fn unload(&self) {
+        if self.auto_update() {
+            return;
+        }
+        let handle = {
+            let (lock, cv) = &*self.worker;
+            let mut st = lock.lock().unwrap();
+            if st.handle.is_none() {
+                return;
+            }
+            st.cmd = IndexCommand::Quit;
+            cv.notify_all();
+            st.handle.take()
+        };
+        if let Some(h) = handle {
+            let _ = h.join();
+        }
+        *self.index.write().unwrap() = FastIndex::default();
+        self.cache_bytes.store(0, AtomicOrdering::Relaxed);
+        self.generation.fetch_add(1, AtomicOrdering::SeqCst);
     }
 
     pub fn status(&self) -> IndexStatus {
@@ -513,20 +616,44 @@ impl FastIndexStore {
         self.index.read().unwrap().query(q, limit)
     }
 
-    /// Ask the background worker to rescan everything (clears the cache).
+    /// Request one refresh. `roots = None` refreshes all fixed drives;
+    /// `Some(...)` updates only those drives and merges into the existing index.
+    pub fn request_refresh(&self, rebuild: bool, roots: Option<Vec<String>>) {
+        self.ensure_loaded();
+        let (lock, cv) = &*self.worker;
+        let mut st = lock.lock().unwrap();
+        st.cmd = IndexCommand::Refresh { rebuild, roots };
+        cv.notify_one();
+    }
+
+    /// Discard the cache and perform a full rebuild (all drives).
     pub fn rebuild(&self) {
-        let _ = std::fs::remove_file(FastIndex::cache_path());
+        self.request_refresh(true, None);
+    }
+
+    /// Abort the running refresh without destroying the existing snapshot.
+    pub fn stop(&self) {
         self.cancel.store(true, AtomicOrdering::SeqCst);
+        let (lock, cv) = &*self.worker;
+        let _st = lock.lock().unwrap();
+        cv.notify_all();
+    }
+
+    fn index_roots() -> Vec<String> {
+        #[cfg(windows)]
+        {
+            win::index_roots()
+        }
+        #[cfg(not(windows))]
+        {
+            vec!["/".to_string()]
+        }
     }
 
     fn run(&self) {
-        #[cfg(windows)]
-        let roots = win::index_roots();
-        #[cfg(not(windows))]
-        let roots = vec!["/".to_string()];
-
+        let all_roots = Self::index_roots();
         let mut loaded = FastIndex::load_cache().unwrap_or_default();
-        let root_ok: HashSet<String> = roots
+        let root_ok: HashSet<String> = all_roots
             .iter()
             .filter(|r| std::path::Path::new(r).exists())
             .cloned()
@@ -534,108 +661,155 @@ impl FastIndexStore {
         loaded.roots = root_ok.iter().cloned().collect();
         Arc::make_mut(&mut loaded.entries)
             .retain(|_, e| root_ok.iter().any(|r| e.path.starts_with(r.as_str())));
-        loaded.phase = IndexPhase::LoadingCache;
-        loaded.note = "已加载缓存，正在后台校验索引".into();
-        let mut cached_bytes = std::fs::metadata(FastIndex::cache_path())
+        let cached_bytes = std::fs::metadata(FastIndex::cache_path())
             .map(|m| m.len())
             .unwrap_or(0);
         self.cache_bytes.store(cached_bytes, AtomicOrdering::Relaxed);
+        loaded.phase = if loaded.entries.is_empty() {
+            IndexPhase::Idle
+        } else {
+            IndexPhase::Ready
+        };
+        loaded.note = if loaded.entries.is_empty() {
+            "手动更新模式 · 尚未建立索引，点击「更新索引」开始".into()
+        } else {
+            "手动更新模式 · 当前为上次更新的缓存快照".into()
+        };
         *self.index.write().unwrap() = loaded;
         self.generation.fetch_add(1, AtomicOrdering::SeqCst);
 
         #[cfg(windows)]
-        let mut usn = win::UsnJournal::open(&roots);
+        let mut usn: Option<win::UsnJournal> = None;
 
         loop {
-            if self.cancel.swap(false, AtomicOrdering::SeqCst) {
-                let mut fresh = FastIndex::default();
-                fresh.roots = roots.clone();
-                fresh.phase = IndexPhase::Scanning;
-                *self.index.write().unwrap() = fresh;
-                self.generation.fetch_add(1, AtomicOrdering::SeqCst);
+            let (rebuild, roots_opt) = {
+                let (lock, cv) = &*self.worker;
+                let mut st = lock.lock().unwrap();
+                loop {
+                    if matches!(st.cmd, IndexCommand::Quit) {
+                        return;
+                    }
+                    let cmd = std::mem::replace(&mut st.cmd, IndexCommand::None);
+                    if let IndexCommand::Refresh { rebuild, roots } = cmd {
+                        break (rebuild, roots);
+                    }
+                    if self.auto_update() {
+                        // Optional auto mode stays deliberately low-frequency:
+                        // 10 s for USN deltas, 120 s for directory-mtime scans.
+                        let poll_secs = {
+                            #[cfg(windows)]
+                            {
+                                if usn.is_some() { 10 } else { 120 }
+                            }
+                            #[cfg(not(windows))]
+                            {
+                                120
+                            }
+                        };
+                        let (new_st, res) = cv
+                            .wait_timeout(st, Duration::from_secs(poll_secs))
+                            .unwrap();
+                        st = new_st;
+                        if res.timed_out() && self.auto_update() {
+                            break (false, None);
+                        }
+                    } else {
+                        // Manual mode: block indefinitely, zero disk I/O.
+                        st = cv.wait(st).unwrap();
+                    }
+                }
+            };
+
+            self.cancel.store(false, AtomicOrdering::SeqCst);
+            let target: Vec<String> = roots_opt
+                .unwrap_or_else(|| all_roots.clone())
+                .into_iter()
+                .filter(|r| root_ok.contains(r))
+                .collect();
+            if target.is_empty() {
+                continue;
+            }
+            let full_update = target.len() == root_ok.len();
+
+            if rebuild {
+                let _ = std::fs::remove_file(FastIndex::cache_path());
+                *self.index.write().unwrap() = FastIndex::default();
                 #[cfg(windows)]
                 {
-                    usn = win::UsnJournal::open(&roots);
+                    usn = None;
                 }
+                self.generation.fetch_add(1, AtomicOrdering::SeqCst);
             }
             {
                 let mut idx = self.index.write().unwrap();
-                idx.roots = roots.clone();
+                idx.roots = root_ok.iter().cloned().collect();
                 idx.phase = IndexPhase::Scanning;
             }
             self.generation.fetch_add(1, AtomicOrdering::SeqCst);
 
             #[cfg(windows)]
-            let full = self.refresh_once(&roots, &mut usn);
+            if full_update && usn.is_none() {
+                usn = win::UsnJournal::open(&target);
+            }
+            #[cfg(windows)]
+            let note = if full_update && usn.is_some() {
+                self.refresh_once(&target, &mut usn, true, full_update)
+            } else {
+                self.refresh_once(&target, &mut None, false, full_update)
+            };
             #[cfg(not(windows))]
-            let full = self.refresh_once(&roots);
+            let note = self.refresh_once(&target, full_update);
 
+            let stopped = self.cancel.swap(false, AtomicOrdering::SeqCst);
             {
                 let mut idx = self.index.write().unwrap();
-                idx.phase = if full.is_some() {
-                    IndexPhase::Ready
+                idx.phase = if idx.entries.is_empty() {
+                    IndexPhase::Idle
                 } else {
-                    IndexPhase::Error
+                    IndexPhase::Ready
                 };
-                if let Some(note) = full {
-                    idx.note = note;
+                if stopped {
+                    idx.note = "已停止更新 · 索引保留上次结果".into();
+                } else if let Some(n) = note {
+                    idx.note = n;
                 }
-                idx.last_refresh = Some(Instant::now());
+                if !stopped {
+                    idx.last_refresh = Some(Instant::now());
+                }
             }
             self.generation.fetch_add(1, AtomicOrdering::SeqCst);
-            if let Ok(n) = self.index.read().unwrap().save_cache() {
-                cached_bytes = n;
-                self.cache_bytes.store(n, AtomicOrdering::Relaxed);
-            }
-            let _ = &mut cached_bytes;
-
-            // Incremental loop: USN mode is cheap and can poll every 2 s;
-            // full directory-mtime scans sweep millions of entries, so keep
-            // them at 15 s intervals to avoid saturating disk I/O.
-            let mut last_save = Instant::now();
-            #[cfg(windows)]
-            let poll_secs = if usn.is_some() { 2 } else { 15 };
-            #[cfg(not(windows))]
-            let poll_secs = 15;
-            while !self.cancel.load(AtomicOrdering::SeqCst) {
-                std::thread::sleep(Duration::from_secs(poll_secs));
-                if self.cancel.swap(false, AtomicOrdering::SeqCst) {
-                    break;
-                }
-                let before = self.index.read().unwrap().entries.len();
-                #[cfg(windows)]
-                self.refresh_once(&roots, &mut usn);
-                #[cfg(not(windows))]
-                self.refresh_once(&roots);
-                let after = self.index.read().unwrap().entries.len();
-                if after != before {
-                    self.generation.fetch_add(1, AtomicOrdering::SeqCst);
-                }
-                if last_save.elapsed() >= Duration::from_secs(30) {
-                    if let Ok(n) = self.index.read().unwrap().save_cache() {
-                        self.cache_bytes.store(n, AtomicOrdering::Relaxed);
-                    }
-                    last_save = Instant::now();
+            if !stopped {
+                if let Ok(n) = self.index.read().unwrap().save_cache() {
+                    self.cache_bytes.store(n, AtomicOrdering::Relaxed);
                 }
             }
         }
     }
 
     #[cfg(windows)]
-    fn refresh_once(&self, roots: &[String], usn: &mut Option<win::UsnJournal>) -> Option<String> {
-        if let Some(journal) = usn.as_mut() {
-            return Some(journal.refresh(self));
+    fn refresh_once(
+        &self,
+        roots: &[String],
+        usn: &mut Option<win::UsnJournal>,
+        use_usn: bool,
+        replace_all: bool,
+    ) -> Option<String> {
+        if use_usn {
+            if let Some(journal) = usn.as_mut() {
+                return journal.refresh(self, &self.cancel, !self.auto_update());
+            }
         }
-        Some(win::scan_refresh(self, roots))
+        win::scan_refresh(self, roots, &self.cancel, replace_all)
     }
 
     #[cfg(not(windows))]
-    fn refresh_once(&self, _roots: &[String]) -> Option<String> {
+    fn refresh_once(&self, _roots: &[String], _replace_all: bool) -> Option<String> {
         Some("非 Windows 平台使用目录遍历索引".into())
     }
 }
 
-/// Merge results produced by a full scan into the shared index.
+/// Merge results produced by a scan into the shared index. When `replace_all`
+/// is false, only `roots` are replaced and entries from other drives are kept.
 fn apply_scan(
     store: &FastIndexStore,
     roots: &[String],
@@ -643,21 +817,49 @@ fn apply_scan(
     dir_mtimes: HashMap<u64, u64>,
     usn: bool,
     note: String,
+    replace_all: bool,
 ) {
     let mut map = HashMap::with_capacity(entries.len());
     for e in entries {
         map.insert(path_hash(&e.path), e);
     }
     let mut idx = store.index.write().unwrap();
-    idx.roots = roots.to_vec();
-    idx.entries = Arc::new(map);
-    idx.dir_mtimes = Arc::new(dir_mtimes);
+    if replace_all {
+        idx.entries = Arc::new(map);
+        idx.dir_mtimes = Arc::new(dir_mtimes);
+    } else {
+        let prefixes: Vec<String> = roots
+            .iter()
+            .map(|r| format!("{}\\", r.trim_end_matches('\\').to_ascii_lowercase()))
+            .collect();
+        let in_scope = |p: &str| prefixes.iter().any(|pre| p.starts_with(pre.as_str()));
+        let keep_len = idx.entries.len().saturating_sub(map.len());
+        let mut combined = HashMap::with_capacity(keep_len + map.len());
+        let mut kept_mtimes = HashMap::new();
+        for (&h, e) in idx.entries.iter() {
+            if !in_scope(&e.path_lower) {
+                if e.is_dir {
+                    let dk = path_hash(e.path.trim_end_matches('\\'));
+                    if let Some(&m) = idx.dir_mtimes.get(&dk) {
+                        kept_mtimes.insert(dk, m);
+                    }
+                }
+                combined.insert(h, e.clone());
+            }
+        }
+        for (k, v) in dir_mtimes {
+            kept_mtimes.insert(k, v);
+        }
+        for (k, v) in map {
+            combined.insert(k, v);
+        }
+        idx.entries = Arc::new(combined);
+        idx.dir_mtimes = Arc::new(kept_mtimes);
+    }
     idx.usn = usn;
     idx.note = note;
     idx.last_refresh = Some(Instant::now());
 }
-
-use std::time::Duration;
 
 #[cfg(windows)]
 mod win {
@@ -812,11 +1014,81 @@ mod win {
         depth: usize,
     }
 
-    /// Fast parallel directory enumeration with mtime-based incremental reuse.
+    /// Sequential scan on rotational disks (no head thrashing), parallel on SSDs.
+    pub(super) fn scan_threads(roots: &[String]) -> usize {
+        if roots.iter().any(|r| is_rotational(r)) {
+            return 1;
+        }
+        std::thread::available_parallelism()
+            .map(|n| n.get().clamp(2, 8))
+            .unwrap_or(4)
+    }
+
+    /// Query the disk's seek-penalty property. Returns true for HDDs and when
+    /// the property cannot be queried, so the default is always conservative.
+    pub(super) fn is_rotational(root: &str) -> bool {
+        let Some(letter) = root.chars().next() else { return true };
+        if !letter.is_ascii_alphabetic() {
+            return true;
+        }
+        let volume = format!(r"\\.\{}:", letter);
+        let w = wide(&volume);
+        let handle = unsafe {
+            CreateFileW(
+                w.as_ptr(),
+                0,
+                0x0000_0001 | 0x0000_0002,
+                std::ptr::null(),
+                3,
+                0,
+                INVALID_HANDLE_VALUE,
+            )
+        };
+        if handle == INVALID_HANDLE_VALUE {
+            return true;
+        }
+        const IOCTL_STORAGE_QUERY_PROPERTY: u32 = 0x002D_1400;
+        const STORAGE_SEEK_PENALTY_PROPERTY: u32 = 7;
+        #[repr(C)]
+        struct PropertyQuery {
+            property_id: u32,
+            query_type: u32,
+            additional_parameters: [u8; 8],
+        }
+        let query = PropertyQuery {
+            property_id: STORAGE_SEEK_PENALTY_PROPERTY,
+            query_type: 0,
+            additional_parameters: [0; 8],
+        };
+        let mut desc = [0u32; 14];
+        let mut returned = 0u32;
+        let ok = unsafe {
+            DeviceIoControl(
+                handle,
+                IOCTL_STORAGE_QUERY_PROPERTY,
+                &query as *const _ as *const c_void,
+                std::mem::size_of::<PropertyQuery>() as u32,
+                desc.as_mut_ptr() as *mut c_void,
+                (desc.len() * 4) as u32,
+                &mut returned,
+                std::ptr::null_mut(),
+            )
+        };
+        unsafe { CloseHandle(handle as *mut c_void) };
+        // STORAGE_SEEK_PENALTY_DESCRIPTOR: Version, DescriptorLength,
+        // BOOLEAN SeekPenalty (padded to 4 bytes).
+        if ok == 0 || returned < 12 {
+            return true;
+        }
+        desc[2] != 0
+    }
+
+    /// Fast directory enumeration with mtime-based incremental reuse.
     pub(super) fn scan_all(
         roots: &[String],
         old: Option<(&Arc<HashMap<u64, IndexEntry>>, &Arc<HashMap<u64, u64>>)>,
         cancel: &AtomicBool,
+        threads: usize,
     ) -> (Vec<IndexEntry>, HashMap<u64, u64>, usize) {
         let mut entries: Vec<IndexEntry> = Vec::new();
         let mut dir_mtimes: HashMap<u64, u64> = HashMap::new();
@@ -829,17 +1101,15 @@ mod win {
                 depth: 0,
             })
             .collect();
-        let mut old_by_parent: HashMap<u64, Vec<IndexEntry>> = HashMap::new();
+        // Borrow cached entries instead of cloning millions of strings.
+        let mut old_by_parent: HashMap<u64, Vec<&IndexEntry>> = HashMap::new();
         if let Some((old_entries, _)) = old {
             for e in old_entries.values() {
-                old_by_parent.entry(e.parent_hash).or_default().push(e.clone());
+                old_by_parent.entry(e.parent_hash).or_default().push(e);
             }
         }
 
         let shared_queue = Mutex::new(queue);
-        let threads = std::thread::available_parallelism()
-            .map(|n| n.get().clamp(2, 8))
-            .unwrap_or(4);
         std::thread::scope(|scope| {
             let mut handles = Vec::with_capacity(threads);
             for _ in 0..threads {
@@ -876,7 +1146,7 @@ mod win {
                                         if e.is_dir {
                                             stack.push(path_hash(&e.path));
                                         }
-                                        local_entries.push(e.clone());
+                                        local_entries.push((*e).clone());
                                         local_scanned += 1;
                                     }
                                 }
@@ -960,8 +1230,12 @@ mod win {
     }
 
     /// Directory-stat incremental refresh using `FindFirstFileExW`.
-    pub fn scan_refresh(store: &FastIndexStore, roots: &[String]) -> String {
-        let cancel = AtomicBool::new(false);
+    pub fn scan_refresh(
+        store: &FastIndexStore,
+        roots: &[String],
+        cancel: &AtomicBool,
+        replace_all: bool,
+    ) -> Option<String> {
         let old = {
             let idx = store.index.read().unwrap();
             if idx.entries.is_empty() {
@@ -971,15 +1245,33 @@ mod win {
             }
         };
         let old_ref = old.as_ref().map(|(e, m)| (e, m));
-        let (entries, dir_mtimes, _) = scan_all(roots, old_ref, &cancel);
+        let threads = scan_threads(roots);
+        let (entries, dir_mtimes, _) = scan_all(roots, old_ref, cancel, threads);
+        if cancel.load(AtomicOrdering::Relaxed) {
+            return None;
+        }
         let files = entries.iter().filter(|e| !e.is_dir).count();
+        let scope = if replace_all {
+            String::new()
+        } else {
+            format!("{} · ", roots.join(" "))
+        };
+        let mode = if threads == 1 { "机械盘顺序扫描" } else { "并行扫描" };
         let note = format!(
-            "目录增量索引 · {} 个文件 / {} 个文件夹（以管理员身份运行可启用 NTFS USN 实时索引）",
+            "{scope}目录索引已更新 · {} 个文件 / {} 个文件夹 · {mode}",
             files,
             entries.len().saturating_sub(files)
         );
-        apply_scan(store, roots, entries, dir_mtimes, false, note.clone());
-        note
+        apply_scan(
+            store,
+            roots,
+            entries,
+            dir_mtimes,
+            false,
+            note.clone(),
+            replace_all,
+        );
+        Some(note)
     }
 
     struct UsnRec {
@@ -1114,7 +1406,12 @@ mod win {
             None
         }
 
-        pub fn refresh(&mut self, store: &FastIndexStore) -> String {
+        pub fn refresh(
+            &mut self,
+            store: &FastIndexStore,
+            cancel: &AtomicBool,
+            include_other: bool,
+        ) -> Option<String> {
             let was_initial = self.initial;
             let mut entries: Vec<IndexEntry> = Vec::new();
             let mut dir_mtimes: HashMap<u64, u64> = HashMap::new();
@@ -1123,6 +1420,9 @@ mod win {
                 let mut start_frn = 0u64;
                 let high_usn = self.next_usn;
                 loop {
+                    if cancel.load(AtomicOrdering::Relaxed) {
+                        return None;
+                    }
                     let mut input = MftEnumData {
                         start_frn,
                         low_usn: 0,
@@ -1174,6 +1474,9 @@ mod win {
                 self.initial = false;
             } else {
                 loop {
+                    if cancel.load(AtomicOrdering::Relaxed) {
+                        return None;
+                    }
                     let mut input = ReadUsnJournalData {
                         start_usn: self.next_usn,
                         reason_mask: 0xFFFF_FFFF,
@@ -1243,28 +1546,34 @@ mod win {
                     }
                 }
             }
-            if !self.other_roots.is_empty() {
-                let cancel = AtomicBool::new(false);
+            let mut roots = vec![self.volume.clone()];
+            if include_other && !self.other_roots.is_empty() {
                 let old = {
                     let idx = store.index.read().unwrap();
                     Some((idx.entries.clone(), idx.dir_mtimes.clone()))
                 };
                 let old_ref = old.as_ref().map(|(e, m)| (e, m));
-                let (more, more_mtimes, _) = scan_all(&self.other_roots, old_ref, &cancel);
+                let threads = scan_threads(&self.other_roots);
+                let (more, more_mtimes, _) = scan_all(&self.other_roots, old_ref, cancel, threads);
+                if cancel.load(AtomicOrdering::Relaxed) {
+                    return None;
+                }
                 entries.extend(more);
                 dir_mtimes.extend(more_mtimes);
+                roots.extend(self.other_roots.iter().cloned());
+            }
+            if cancel.load(AtomicOrdering::Relaxed) {
+                return None;
             }
             let note = if was_initial {
-                "NTFS USN 实时索引已建立".to_string()
+                "NTFS USN 索引已建立 · 手动更新模式".to_string()
             } else {
-                format!("NTFS USN 实时增量 · USN {}", self.next_usn)
+                format!("NTFS USN 增量更新 · USN {} · 手动更新模式", self.next_usn)
             };
-            if was_initial {
-                let mut roots = vec![self.volume.clone()];
-                roots.extend(self.other_roots.iter().cloned());
-                apply_scan(store, &roots, entries, dir_mtimes, true, note.clone());
+            if was_initial || include_other {
+                apply_scan(store, &roots, entries, dir_mtimes, true, note.clone(), true);
             }
-            note
+            Some(note)
         }
     }
 }
@@ -1418,6 +1727,41 @@ mod tests {
         assert_eq!(restored.len(), 1);
     }
 
+    #[test]
+    fn manual_store_starts_without_index() {
+        let store = FastIndexStore::new();
+        let status = store.status();
+        assert_eq!(status.phase, IndexPhase::Idle);
+        assert_eq!(status.entries, 0);
+        store.unload();
+        assert_eq!(store.status().entries, 0);
+    }
+
+    #[test]
+    fn partial_scan_merge_keeps_other_roots() {
+        let store = FastIndexStore::new();
+        {
+            let mut idx = store.index.write().unwrap();
+            idx.entries = Arc::new(HashMap::from([
+                (path_hash(r"C:\a.txt"), IndexEntry::new(r"C:\a.txt".into(), false, 1, 1)),
+                (path_hash(r"D:\b.txt"), IndexEntry::new(r"D:\b.txt".into(), false, 2, 2)),
+            ]));
+        }
+        apply_scan(
+            &store,
+            &[r"D:\".into()],
+            vec![IndexEntry::new(r"D:\c.txt".into(), false, 3, 3)],
+            HashMap::new(),
+            false,
+            "ok".into(),
+            false,
+        );
+        let idx = store.index.read().unwrap();
+        assert!(idx.entries.contains_key(&path_hash(r"C:\a.txt")));
+        assert!(!idx.entries.contains_key(&path_hash(r"D:\b.txt")));
+        assert!(idx.entries.contains_key(&path_hash(r"D:\c.txt")));
+    }
+
     #[cfg(windows)]
     #[test]
     fn windows_scanner_indexes_nested_files_and_reuses_unchanged_dirs() {
@@ -1429,7 +1773,7 @@ mod tests {
         let root = base.to_string_lossy().into_owned();
         let roots = vec![root.clone()];
         let cancel = AtomicBool::new(false);
-        let (entries, mtimes, _) = win::scan_all(&roots, None, &cancel);
+        let (entries, mtimes, _) = win::scan_all(&roots, None, &cancel, 1);
         let map: HashMap<String, &IndexEntry> = entries.iter().map(|e| (e.path.clone(), e)).collect();
         let a = map.get(&format!("{root}\\alpha.txt")).unwrap();
         let b = map.get(&format!("{root}\\sub\\beta.log")).unwrap();
@@ -1438,7 +1782,7 @@ mod tests {
         assert!(a.modified > 0);
         assert_eq!(mtimes.len(), 2);
         let old = (Arc::new(map.into_iter().map(|(k, v)| (path_hash(&k), v.clone())).collect()), Arc::new(mtimes));
-        let (again, _, _) = win::scan_all(&roots, Some((&old.0, &old.1)), &cancel);
+        let (again, _, _) = win::scan_all(&roots, Some((&old.0, &old.1)), &cancel, 1);
         assert_eq!(again.len(), entries.len());
         std::fs::remove_dir_all(&base).unwrap();
     }
@@ -1452,12 +1796,17 @@ mod tests {
     fn full_disk_index_smoke() {
         let start = Instant::now();
         let store = FastIndexStore::new();
-        store.start();
+        store.request_refresh(false, None);
         let mut status = store.status();
         while start.elapsed() < Duration::from_secs(90) {
             std::thread::sleep(Duration::from_millis(250));
             status = store.status();
-            if status.phase == IndexPhase::Ready && status.entries > 0 {
+            if status.phase == IndexPhase::Ready
+                && status.entries > 1000
+                && (status.note.contains("已更新")
+                    || status.note.contains("已建立")
+                    || status.note.contains("增量更新"))
+            {
                 break;
             }
         }
@@ -1481,5 +1830,6 @@ mod tests {
         );
         assert!(status.entries > 1000);
         assert!(!hits.is_empty());
+        store.unload();
     }
 }
