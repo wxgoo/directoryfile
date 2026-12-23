@@ -482,7 +482,21 @@ impl FastIndexStore {
         let store = self.clone();
         std::thread::Builder::new()
             .name("df-fast-index".into())
-            .spawn(move || store.run())
+            .spawn(move || {
+                #[cfg(windows)]
+                {
+                    #[link(name = "kernel32")]
+                    extern "system" {
+                        fn GetCurrentThread() -> *mut std::ffi::c_void;
+                        fn SetThreadPriority(thread: *mut std::ffi::c_void, priority: i32) -> i32;
+                    }
+                    const THREAD_PRIORITY_BELOW_NORMAL: i32 = -1;
+                    unsafe {
+                        SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
+                    }
+                }
+                store.run()
+            })
             .ok();
     }
 
@@ -575,10 +589,16 @@ impl FastIndexStore {
             }
             let _ = &mut cached_bytes;
 
-            // Incremental loop: check frequently, persist every ~30 s.
+            // Incremental loop: USN mode is cheap and can poll every 2 s;
+            // full directory-mtime scans sweep millions of entries, so keep
+            // them at 15 s intervals to avoid saturating disk I/O.
             let mut last_save = Instant::now();
+            #[cfg(windows)]
+            let poll_secs = if usn.is_some() { 2 } else { 15 };
+            #[cfg(not(windows))]
+            let poll_secs = 15;
             while !self.cancel.load(AtomicOrdering::SeqCst) {
-                std::thread::sleep(Duration::from_secs(2));
+                std::thread::sleep(Duration::from_secs(poll_secs));
                 if self.cancel.swap(false, AtomicOrdering::SeqCst) {
                     break;
                 }

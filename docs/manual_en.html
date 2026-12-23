@@ -17,7 +17,7 @@ figcaption { margin-top: 8px; font-size: 13px; color: #667; }
 </head>
 <body>
 <h1>Directory File User Manual</h1>
-<p>Version 0.1.35 · A Windows two-pane file manager written in Rust with eframe/egui. The window, lists and icons are drawn by the program itself; it does not rely on Windows Explorer or any external runtime.</p>
+<p>Version 0.1.36 · A Windows two-pane file manager written in Rust with eframe/egui. The window, lists and icons are drawn by the program itself; it does not rely on Windows Explorer or any external runtime.</p>
 
 <h2 id="start">Getting started</h2>
 
@@ -168,6 +168,7 @@ figcaption { margin-top: 8px; font-size: 13px; color: #667; }
 <li><b>Add "Open with Directory File"</b>: a purely additive context menu entry; no existing verb is modified.</li>
 </ul>
 <p>Whenever a replacement is enabled, "Open with Windows Explorer" is added to the folder context menu as an escape hatch, and running <code>explorer.exe</code> still opens native Explorer. Every write is restricted to the current user's <code>HKCU\Software\Classes</code>: HKLM, <code>Winlogon\Shell</code> and the default verb of <code>Directory\shell</code> are never touched. Before writing, the exact previous keys and values (including whether <code>DelegateExecute</code> existed) are snapshotted, and <b>Restore Windows defaults</b> puts them back byte-for-byte. If a target key belongs to another file manager, the program refuses to overwrite it.</p>
+<p>Because Windows resolves "open file location" through the same <code>Folder\shell\open</code> verb as a folder double-click, enabling folder replacement also routes reveal requests from other programs through this app. "Show in System File Manager" therefore runs on a background worker, temporarily lifts the exact override, asks Explorer to select the item, and restores the override afterwards — eliminating the ~20 s stall. Third-party "open file location" calls may still open this app's window (an inherent limit of registry-level replacement); turn off "Double-click folders" and keep only the additive context menu entry if that is undesirable.</p>
 <p>Command line equivalents: <code>DirectoryFile.exe --set-default</code> and <code>--restore-default</code>. Install the program in a permanent folder before enabling integration.</p>
 <figure>
 <img src="shell.jpg" alt="Default file manager and Shell integration settings">

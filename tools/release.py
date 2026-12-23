@@ -57,18 +57,29 @@ def token(host):
     env_tok = os.environ.get(env_key, "").strip()
     if env_tok:
         return env_tok
-    user = "wxgoo"
-    ask = f"protocol=https\nhost={host}\nusername={user}\n\n"
-    out = subprocess.run(
-        ["git", "credential", "fill"],
-        input=ask,
-        capture_output=True,
-        text=True,
-        cwd=ROOT,
-    ).stdout
-    for line in out.splitlines():
-        if line.startswith("password="):
-            return line[len("password="):].strip()
+    # Windows Credential Manager stores the entry under whichever username was
+    # used when the token was first saved (wxgoo, x-access-token, oauth2...).
+    # Try each candidate with GUI prompts disabled so a missing entry fails
+    # fast instead of hanging on GCM's interactive window.
+    users = ["wxgoo", "x-access-token"] if host == "github.com" else ["wxgoo", "oauth2"]
+    env = {**os.environ, "GCM_INTERACTIVE": "never"}
+    for user in users:
+        ask = f"protocol=https\nhost={host}\nusername={user}\n\n"
+        try:
+            out = subprocess.run(
+                ["git", "credential", "fill"],
+                input=ask,
+                capture_output=True,
+                text=True,
+                cwd=ROOT,
+                env=env,
+                timeout=15,
+            ).stdout
+        except subprocess.TimeoutExpired:
+            continue
+        for line in out.splitlines():
+            if line.startswith("password="):
+                return line[len("password="):].strip()
     raise SystemExit(f"no credential for {host}")
 
 

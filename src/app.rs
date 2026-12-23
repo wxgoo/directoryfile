@@ -526,7 +526,14 @@ fn select_only(tab: &mut Tab, vi: usize) {
 fn shell_open(path: &Path) {
     #[cfg(target_os = "windows")]
     {
-        shell_execute(path, "open");
+        // ShellExecuteW can block on DDE conversations and shell extensions;
+        // open on a short-lived worker so the UI stays responsive.
+        let path = path.to_path_buf();
+        let _ = std::thread::Builder::new()
+            .name("df-shell-open".into())
+            .spawn(move || {
+                shell_execute(&path, "open");
+            });
     }
     #[cfg(target_os = "macos")]
     {
@@ -682,15 +689,37 @@ fn shell_reveal(path: &Path) -> bool {
     }
 }
 
-fn reveal_in_system(path: &Path) {
+pub fn reveal_in_system(path: &Path) {
     #[cfg(target_os = "windows")]
     {
-        if shell_reveal(path) {
-            return;
-        }
-        // Fallback for when the shell refuses the item (a virtual shell
-        // folder, or a path that vanished while the menu was open).
-        let _ = explorer_select_command(path).spawn();
+        let path = path.to_path_buf();
+        // Shell COM calls can block for seconds on slow shell extensions, so
+        // never run them on the egui UI thread. The dedicated worker also
+        // lifts our own Folder\shell\open override for the duration: Explorer
+        // resolves "show in Explorer" through that verb, and with our override
+        // active it called back into this process and aborted after ~20 s.
+        let _ = std::thread::Builder::new()
+            .name("df-reveal".into())
+            .spawn(move || {
+                let _guard = crate::shell_integration::RevealGuard::suspend();
+                let (tx, rx) = std::sync::mpsc::channel();
+                let com_path = path.clone();
+                let _ = std::thread::Builder::new()
+                    .name("df-reveal-com".into())
+                    .spawn(move || {
+                        let _ = tx.send(shell_reveal(&com_path));
+                    });
+                let ok = rx
+                    .recv_timeout(std::time::Duration::from_secs(4))
+                    .unwrap_or(false);
+                if !ok {
+                    // Fallback for when the shell refuses the item or stalls.
+                    let _ = explorer_select_command(&path).spawn();
+                }
+                // Keep the override out of the way until Explorer has finished
+                // navigating, then restore it when `_guard` drops.
+                std::thread::sleep(std::time::Duration::from_millis(600));
+            });
     }
     #[cfg(not(target_os = "windows"))]
     {
@@ -4507,8 +4536,8 @@ if std::env::var_os("FILEPILOT_EXTRACT_MENU_DEMO").is_some() {
                         ui.separator();
                         ui.label(
                             egui::RichText::new(lang::bi(
-                                "提示：启用替换后，右键文件夹始终可用「用 Windows 资源管理器打开」；直接运行 explorer.exe 也仍是原生资源管理器。",
-                                "Tip: once replacement is on, right-click any folder for \"Open with Windows Explorer\"; running explorer.exe still opens native Explorer.",
+                                "提示：启用「双击普通文件夹」后，Windows 与其他程序内部的文件定位也会经过本程序；本程序已为「在系统文件管理器中显示」自动临时绕过接管，右键文件夹仍可用「用 Windows 资源管理器打开」。",
+                                "Tip: enabling folder replacement also routes internal \"open file location\" calls from other programs through this app; \"Show in System File Manager\" temporarily bypasses the hook, and the folder context menu always keeps \"Open with Windows Explorer\".",
                             ))
                             .small(),
                         );
@@ -6844,6 +6873,22 @@ mod pane_tests {
     fn shell_reveal_reports_failure_for_a_missing_path() {
         let dir = temp_folder("reveal-missing");
         assert!(!shell_reveal(&dir.join("not-there.txt")));
+    }
+
+    /// "Show in System File Manager" must return immediately: Shell COM and
+    /// Explorer IPC run on a worker while the Shell integration hook is
+    /// briefly suspended, so the UI thread can never deadlock with Explorer.
+    #[cfg(target_os = "windows")]
+    #[test]
+    fn reveal_in_system_never_blocks_the_ui_thread() {
+        let dir = temp_folder("reveal-async");
+        let start = std::time::Instant::now();
+        reveal_in_system(&dir.join("not-there.txt"));
+        assert!(
+            start.elapsed() < std::time::Duration::from_millis(250),
+            "reveal_in_system blocked the caller for {:?}",
+            start.elapsed()
+        );
     }
 
     /// Regression for "Shift+Del does nothing": an open right-click menu

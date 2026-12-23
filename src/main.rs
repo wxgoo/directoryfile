@@ -85,6 +85,15 @@ fn main() -> eframe::Result<()> {
             let pid = args.get(2).and_then(|s| s.parse::<u32>().ok()).unwrap_or(0);
             std::process::exit(elevate::run_mode_switch_relaunch(mode, pid));
         }
+        if args.first().map(String::as_str) == Some("--reveal") {
+            if let Some(path) = args.get(1) {
+                app::reveal_in_system(std::path::Path::new(path));
+                // Keep the process alive until the background worker has
+                // restored any temporarily suspended shell override.
+                std::thread::sleep(std::time::Duration::from_millis(1800));
+            }
+            return Ok(());
+        }
     }
     // A previous automatic update renamed the old build to `.old`; remove it
     // once the helper that swapped it has exited.

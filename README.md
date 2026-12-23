@@ -84,7 +84,7 @@ Win11 云母主题：
 git clone https://github.com/wxgoo/directoryfile.git
 cd directoryfile
 cargo build --release          # 产物在 target/release/DirectoryFile.exe
-cargo test                     # 297 个单元测试（含 3 项联网实测，默认忽略）
+cargo test                     # 299 个单元测试（含 3 项联网实测，默认忽略）
 ```
 
 命令行参数：
@@ -102,7 +102,10 @@ DirectoryFile.exe [文件夹] [--theme mac|win11|bright|warm|dark|system|time]
 
 只写当前用户的 `HKCU\Software\Classes`，不碰 `HKLM`、`Winlogon\Shell` 与 `Directory\shell` 默认动词；
 写入前保存逐值原始快照（含 `DelegateExecute` 是否存在），「恢复 Windows 默认」精确还原；
-目标键被其他程序占用时拒绝覆盖。命令行支持 `--set-default` / `--restore-default`。
+目标键被其他程序占用时拒绝覆盖。由于「打开文件所在位置」与双击文件夹共用 `Folder\shell\open` 动词，
+本程序的「在系统文件管理器中显示」在后台临时精确撤销该接管再调用 Shell 定位，避免与 Explorer 相互等待；
+第三方程序的文件定位仍可能打开本程序窗口，关闭「双击普通文件夹」开关即可彻底避免。
+命令行支持 `--set-default` / `--restore-default`。
 程序启动时仍会自动清掉旧版遗留的那几项 `HKCU` 覆盖项，只删仍带旧版写入值的键。
 
 不带文件夹参数时，程序分别读取 `%APPDATA%\DirectoryFile\last_dir_left.txt` 与

@@ -264,11 +264,42 @@ mod win {
     }
 }
 
+/// Cached clipboard file list, keyed by the OS clipboard sequence number.
+///
+/// The right-click menu calls `has_files()` on every frame while it is open.
+/// `OleGetClipboard` / `GetData` is cross-process IPC and can stall the UI
+/// thread when another application owns a slow clipboard data object. Reading
+/// the cheap sequence number first means we only touch OLE once per change.
+#[cfg(windows)]
+static FILE_CACHE: std::sync::Mutex<(u32, Option<Vec<PathBuf>>)> =
+    std::sync::Mutex::new((0, None));
+
+#[cfg(windows)]
+fn clipboard_sequence() -> u32 {
+    #[link(name = "user32")]
+    extern "system" {
+        fn GetClipboardSequenceNumber() -> u32;
+    }
+    unsafe { GetClipboardSequenceNumber() }
+}
+
 /// The files the clipboard holds. Empty when it holds text or nothing.
 pub fn files() -> Vec<PathBuf> {
     #[cfg(windows)]
     {
-        win::files()
+        let seq = clipboard_sequence();
+        if let Ok(cache) = FILE_CACHE.lock() {
+            if cache.0 == seq {
+                if let Some(list) = &cache.1 {
+                    return list.clone();
+                }
+            }
+        }
+        let out = win::files();
+        if let Ok(mut cache) = FILE_CACHE.lock() {
+            *cache = (seq, Some(out.clone()));
+        }
+        out
     }
     #[cfg(not(windows))]
     {
@@ -297,7 +328,11 @@ pub fn is_cut() -> bool {
 pub fn set_files(items: &[PathBuf], cut: bool) -> bool {
     #[cfg(windows)]
     {
-        win::set_files(items, cut)
+        let ok = win::set_files(items, cut);
+        if let Ok(mut cache) = FILE_CACHE.lock() {
+            cache.1 = None;
+        }
+        ok
     }
     #[cfg(not(windows))]
     {
