@@ -149,15 +149,23 @@ fn main() -> eframe::Result<()> {
     if let Some(t) = theme {
         theme::set_for_session(t);
     }
-    // A top-bar "Run as administrator" request closes the unelevated instance
-    // first and leaves this marker. Now that no old instance owns the
-    // single-instance port, relaunch through UAC with a visible window;
-    // otherwise the elevated copy would just forward to the old window.
-    if screenshot.is_none() && elevate::take_elevated_relaunch_request() {
-        if let Ok(exe) = std::env::current_exe() {
-            match elevate::shell_execute_runas_visible_now(&exe, "") {
-                Ok(()) => return Ok(()),
-                Err(e) => eprintln!("elevated relaunch failed: {e:?}"),
+    // A top-bar mode switch closes the current instance first and leaves this
+    // marker. Now that no old instance owns the single-instance port, relaunch
+    // into the requested privilege mode; otherwise the new copy would simply
+    // forward to the old window and never change privileges.
+    if screenshot.is_none() {
+        if let Some(mode) = elevate::take_mode_switch_request() {
+            if let Ok(exe) = std::env::current_exe() {
+                let result = match mode {
+                    elevate::PrivilegeMode::Admin => {
+                        elevate::shell_execute_runas_visible_now(&exe, "")
+                    }
+                    elevate::PrivilegeMode::Normal => elevate::launch_normal_visible(&exe),
+                };
+                match result {
+                    Ok(()) => return Ok(()),
+                    Err(e) => eprintln!("mode-switch relaunch failed: {e:?}"),
+                }
             }
         }
     }

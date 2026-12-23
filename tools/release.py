@@ -57,7 +57,8 @@ def token(host):
     env_tok = os.environ.get(env_key, "").strip()
     if env_tok:
         return env_tok
-    ask = f"protocol=https\nhost={host}\n\n"
+    user = "wxgoo"
+    ask = f"protocol=https\nhost={host}\nusername={user}\n\n"
     out = subprocess.run(
         ["git", "credential", "fill"],
         input=ask,

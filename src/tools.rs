@@ -2406,6 +2406,8 @@ pub struct ToolOutput {
     pub copy_path: Option<Vec<PathBuf>>,
     pub open: Option<PathBuf>,
     pub properties: Option<Vec<PathBuf>>,
+    /// The fast-search mode badge was clicked: toggle admin / normal mode.
+    pub switch_privilege_mode: bool,
 }
 
 pub enum ToolWindow {

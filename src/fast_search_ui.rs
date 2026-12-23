@@ -345,8 +345,20 @@ impl FastSearchDialog {
         let (default, minimum, available) =
             crate::tools::dialog_size(ctx, [1000.0, 630.0], [640.0, 420.0]);
         let en = crate::lang::cur() == crate::lang::Lang::En;
+        let admin = crate::elevate::is_elevated();
+        // Make the active indexing mode visible in the window title as well as
+        // in the status bar, so it is obvious whether USN live indexing is on.
+        let mode_title = if admin {
+            bi("管理员模式 · USN 实时索引", "Admin mode · USN live index")
+        } else {
+            bi("普通模式 · 目录增量索引", "Normal mode · Directory index")
+        };
         constrain_window(
-            egui::Window::new(bi("全盘极速搜索", "Fast Full-Disk Search"))
+            egui::Window::new(format!(
+                "{} · {}",
+                bi("全盘极速搜索", "Fast Full-Disk Search"),
+                mode_title
+            ))
                 .open(&mut open)
                 .resizable(true)
                 .collapsible(false),
@@ -479,6 +491,36 @@ impl FastSearchDialog {
 
             ui.allocate_ui_at_rect(status_rect, |ui| {
                 ui.horizontal(|ui| {
+                    // Visible mode indicator; clicking it toggles admin/normal
+                    // mode just like the button in the top menu bar.
+                    let badge = if admin {
+                        egui::Button::new(
+                            egui::RichText::new(bi("✓ 管理员模式", "✓ Admin mode"))
+                                .small()
+                                .strong(),
+                        )
+                        .fill(crate::ui::ACCENT())
+                    } else {
+                        egui::Button::new(
+                            egui::RichText::new(bi("⬆ 普通模式", "⬆ Normal mode"))
+                                .small()
+                                .strong(),
+                        )
+                    };
+                    let tip = if admin {
+                        bi(
+                            "NTFS USN 实时索引已启用；点击切换回普通模式",
+                            "NTFS USN live indexing active; click to switch to normal mode",
+                        )
+                    } else {
+                        bi(
+                            "目录时间戳增量索引；点击切换到管理员模式以启用 NTFS USN 实时索引",
+                            "Directory mtime indexing; click to switch to admin mode for NTFS USN live indexing",
+                        )
+                    };
+                    if ui.add(badge).on_hover_text(tip).clicked() {
+                        out.switch_privilege_mode = true;
+                    }
                     let phase = match status.phase {
                         IndexPhase::Ready => bi("就绪", "Ready"),
                         IndexPhase::Scanning => bi("正在索引", "Indexing"),

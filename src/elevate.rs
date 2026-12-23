@@ -144,28 +144,44 @@ fn is_elevated_once() -> bool {
     false
 }
 
-/// Marker left behind when the user asks to restart with administrator rights.
-/// The unelevated instance writes it and closes first so the single-instance
-/// loopback port is released; otherwise the elevated copy would simply forward
-/// its launch to the old unelevated window and never gain elevation.
+/// Privilege mode the app should restart into.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PrivilegeMode {
+    /// Administrator token: enables NTFS USN live indexing.
+    Admin,
+    /// Standard user token: directory mtime incremental indexing.
+    Normal,
+}
+
+/// Marker left behind when the user switches between administrator and normal
+/// mode. The current instance writes it and closes first so the single-instance
+/// loopback port is released; otherwise the new copy would simply forward its
+/// launch to the old window and never change privileges.
 fn relaunch_marker() -> PathBuf {
-    std::env::temp_dir().join("directoryfile-relaunch-elevated.flag")
+    std::env::temp_dir().join("directoryfile-relaunch-mode.flag")
 }
 
-/// Record an elevated restart request, to be consumed by the next startup.
-pub fn request_elevated_relaunch() -> std::io::Result<()> {
-    std::fs::write(relaunch_marker(), b"1")
+/// Record a mode-switch restart request, to be consumed by the next startup.
+pub fn request_mode_switch(mode: PrivilegeMode) -> std::io::Result<()> {
+    let body: &[u8] = match mode {
+        PrivilegeMode::Admin => b"admin",
+        PrivilegeMode::Normal => b"normal",
+    };
+    std::fs::write(relaunch_marker(), body)
 }
 
-/// Consume a pending elevated restart request, if any.
-pub fn take_elevated_relaunch_request() -> bool {
+/// Consume a pending mode-switch restart request, if any.
+pub fn take_mode_switch_request() -> Option<PrivilegeMode> {
     let marker = relaunch_marker();
-    if marker.exists() {
-        let _ = std::fs::remove_file(&marker);
-        true
-    } else {
-        false
+    if !marker.exists() {
+        return None;
     }
+    let mode = match std::fs::read_to_string(&marker).as_deref() {
+        Ok("admin") => PrivilegeMode::Admin,
+        _ => PrivilegeMode::Normal,
+    };
+    let _ = std::fs::remove_file(&marker);
+    Some(mode)
 }
 
 #[cfg(windows)]
@@ -319,6 +335,83 @@ pub fn shell_execute_runas_visible_now(
     Ok(())
 }
 
+/// Start `program` as a normal (non-elevated) visible window.
+///
+/// A process holding a high-integrity administrator token cannot lower its own
+/// integrity level with `CreateProcess` or `ShellExecuteEx` directly. Asking
+/// Explorer — which runs at medium integrity — to launch the program gives the
+/// new instance a standard user token, so NTFS USN indexing turns off again.
+#[cfg(windows)]
+pub fn launch_normal_visible(program: &std::path::Path) -> Result<(), ElevationError> {
+    use std::os::windows::ffi::OsStrExt;
+    const SEE_MASK_FLAG_NO_UI: u32 = 0x0000_0400;
+    const SW_SHOWNORMAL: i32 = 1;
+    const COINIT_APARTMENTTHREADED: u32 = 0x2;
+    const COINIT_DISABLE_OLE1DDE: u32 = 0x4;
+
+    #[link(name = "shell32")]
+    extern "system" {
+        fn ShellExecuteExW(info: *mut ShellExecuteInfoW) -> i32;
+    }
+    #[link(name = "ole32")]
+    extern "system" {
+        fn CoInitializeEx(reserved: *mut std::ffi::c_void, flags: u32) -> i32;
+        fn CoUninitialize();
+    }
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn CloseHandle(handle: *mut std::ffi::c_void) -> i32;
+    }
+
+    let wide = |s: &str| -> Vec<u16> { s.encode_utf16().chain(std::iter::once(0)).collect() };
+    let explorer = std::env::var_os("WINDIR")
+        .map(|root| std::path::PathBuf::from(root).join("explorer.exe"))
+        .unwrap_or_else(|| std::path::PathBuf::from(r"C:\Windows\explorer.exe"));
+    let file_w: Vec<u16> = explorer
+        .as_os_str()
+        .encode_wide()
+        .chain(std::iter::once(0))
+        .collect();
+    let params_w = wide(&quote_arg(&program.to_string_lossy()));
+
+    let hr = unsafe {
+        CoInitializeEx(
+            std::ptr::null_mut(),
+            COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE,
+        )
+    };
+    let com_owned = hr >= 0;
+    let mut info: ShellExecuteInfoW = unsafe { std::mem::zeroed() };
+    info.cb_size = std::mem::size_of::<ShellExecuteInfoW>() as u32;
+    info.f_mask = SEE_MASK_FLAG_NO_UI;
+    info.lp_file = file_w.as_ptr();
+    info.lp_parameters = params_w.as_ptr();
+    info.n_show = SW_SHOWNORMAL;
+
+    // SAFETY: both strings are NUL-terminated UTF-16 and outlive the call.
+    let started = unsafe { ShellExecuteExW(&mut info) };
+    if com_owned {
+        unsafe { CoUninitialize() };
+    }
+    if started == 0 {
+        let code = std::io::Error::last_os_error().raw_os_error().unwrap_or(0);
+        return Err(ElevationError::Failed(format!(
+            "无法以普通权限重启本程序（错误码 {code}）"
+        )));
+    }
+    // Explorer may hand the command to an already-running shell process and
+    // leave h_process null; that is still a successful launch.
+    if !info.h_process.is_null() {
+        unsafe { CloseHandle(info.h_process) };
+    }
+    Ok(())
+}
+
+#[cfg(not(windows))]
+pub fn launch_normal_visible(_program: &std::path::Path) -> Result<(), ElevationError> {
+    Ok(())
+}
+
 /// Start `program` elevated with `runas`, wait for it to exit and return its
 /// exit code.
 #[cfg(windows)]
@@ -467,12 +560,15 @@ mod tests {
     }
 
     #[test]
-    fn elevated_relaunch_request_is_consumed_once() {
+    fn mode_switch_request_is_consumed_once_and_keeps_its_mode() {
         let _ = std::fs::remove_file(relaunch_marker());
-        assert!(!take_elevated_relaunch_request());
-        request_elevated_relaunch().unwrap();
-        assert!(take_elevated_relaunch_request());
-        assert!(!take_elevated_relaunch_request());
+        assert_eq!(take_mode_switch_request(), None);
+        request_mode_switch(PrivilegeMode::Admin).unwrap();
+        assert_eq!(take_mode_switch_request(), Some(PrivilegeMode::Admin));
+        assert_eq!(take_mode_switch_request(), None);
+        request_mode_switch(PrivilegeMode::Normal).unwrap();
+        assert_eq!(take_mode_switch_request(), Some(PrivilegeMode::Normal));
+        assert_eq!(take_mode_switch_request(), None);
     }
 
     #[test]

@@ -1146,6 +1146,11 @@ impl App {
                 app.dialog = Some(Dialog::Manual(state));
             } else if which == "donate" {
                 app.dialog = Some(Dialog::Donate);
+            } else if which == "fastsearch" {
+                let root = app.panes[app.active].tab().path.clone();
+                app.tool = Some(crate::tools::ToolWindow::FastSearch(
+                    crate::fast_search_ui::FastSearchDialog::new(app.fast_index.clone(), root),
+                ));
             } else if which == "recycle" {
                 app.dialog = Some(Dialog::Recycle {
                     entries: crate::recycle::entries(),
@@ -2466,24 +2471,20 @@ impl App {
             Action::Donate => {
                 self.dialog = Some(Dialog::Donate);
             }
-            Action::RestartAsAdmin => {
-                if crate::elevate::is_elevated() {
-                    self.toast(
-                        ctx,
-                        lang::bi(
-                            "已以管理员身份运行，NTFS USN 实时索引已启用",
-                            "Already running as administrator; NTFS USN index is active",
-                        )
-                        .to_string(),
-                    );
-                } else if crate::elevate::request_elevated_relaunch().is_ok() {
+            Action::TogglePrivilegeMode => {
+                let target = if crate::elevate::is_elevated() {
+                    crate::elevate::PrivilegeMode::Normal
+                } else {
+                    crate::elevate::PrivilegeMode::Admin
+                };
+                if crate::elevate::request_mode_switch(target).is_ok() {
                     // Close first so the single-instance port is released and
-                    // the elevated copy does not forward back to us.
+                    // the new copy does not forward back to us.
                     ctx.send_viewport_cmd(egui::ViewportCommand::Close);
                 } else {
                     self.toast(
                         ctx,
-                        lang::bi("无法请求管理员重启", "Could not request elevated restart")
+                        lang::bi("无法切换运行模式", "Could not switch privilege mode")
                             .to_string(),
                     );
                 }
@@ -3610,23 +3611,23 @@ impl App {
                                 actions.push(Action::Donate);
                             }
                             ui.separator();
-                            // Restart elevated to enable NTFS USN live indexing
-                            // for full-disk search.
+                            // Toggle between administrator (NTFS USN live
+                            // indexing) and normal (directory mtime) mode.
                             let admin = crate::elevate::is_elevated();
                             let label = if admin {
-                                lang::bi("✓ 管理员模式", "✓ Admin mode")
+                                lang::bi("⬇ 切回普通模式", "⬇ Normal mode")
                             } else {
-                                lang::bi("⬆ 管理员运行", "⬆ Run as admin")
+                                lang::bi("⬆ 管理员模式", "⬆ Admin mode")
                             };
                             let tip = if admin {
                                 lang::bi(
-                                    "已以管理员身份运行，NTFS USN 实时索引已启用",
-                                    "Running as administrator; NTFS USN live indexing is active",
+                                    "当前为管理员模式（NTFS USN 实时索引）；点击重启为普通模式",
+                                    "Currently admin mode (NTFS USN live indexing); click to restart as normal user",
                                 )
                             } else {
                                 lang::bi(
-                                    "重启为管理员权限，启用 NTFS USN 实时全盘索引（弹出 UAC 确认）",
-                                    "Restart with administrator rights to enable NTFS USN live indexing (UAC prompt)",
+                                    "当前为普通模式（目录时间戳增量索引）；点击重启为管理员模式，启用 NTFS USN 实时全盘索引（UAC 确认）",
+                                    "Currently normal mode (directory mtime indexing); click to restart as admin for NTFS USN live indexing (UAC prompt)",
                                 )
                             };
                             if ui
@@ -3634,7 +3635,7 @@ impl App {
                                 .on_hover_text(tip)
                                 .clicked()
                             {
-                                actions.push(Action::RestartAsAdmin);
+                                actions.push(Action::TogglePrivilegeMode);
                             }
                         },
                     );
@@ -5403,6 +5404,9 @@ if std::env::var_os("FILEPILOT_EXTRACT_MENU_DEMO").is_some() {
         }
         if let Some(items) = out.properties {
             actions.push(Action::Properties(items));
+        }
+        if out.switch_privilege_mode {
+            actions.push(Action::TogglePrivilegeMode);
         }
         if out.close {
             self.tool = None;
