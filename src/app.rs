@@ -1092,6 +1092,7 @@ impl App {
                 }
             }
         }
+        crate::ime::register_context(&cc.egui_ctx);
         let opts = Options::default();
         // Restore where the person left off. Each pane has its own folder;
         // a command-line folder still wins for both, and a vanished drive or
@@ -2972,9 +2973,11 @@ impl App {
         if composing || committed {
             return;
         }
-        let (pressed, cut) = ctx.input(|i| {
+        let (pressed, cut, copy, paste) = ctx.input(|i| {
             let mut v = Vec::new();
             let mut cut = false;
+            let mut copy = false;
+            let mut paste = false;
             for e in &i.events {
                 match e {
                     egui::Event::Key {
@@ -2988,12 +2991,16 @@ impl App {
                     // ever pushes the corresponding `Event::Key`. Without
                     // this the shortcut is swallowed whole.
                     egui::Event::Cut => cut = true,
+                    // Likewise Ctrl+C and Ctrl+X/V arrive as Copy / Cut /
+                    // Paste with no Key event at all.
+                    egui::Event::Copy => copy = true,
+                    egui::Event::Paste(_) => paste = true,
                     _ => {}
                 }
             }
-            (v, cut)
+            (v, cut, copy, paste)
         });
-        if pressed.is_empty() && !cut {
+        if pressed.is_empty() && !cut && !copy && !paste {
             return;
         }
         if diag_enabled() {
@@ -3125,6 +3132,28 @@ impl App {
         // so only the file list turns it into a permanent delete.
         if cut_is_shift_delete && !typing {
             actions.push(Action::DeletePermanent(Vec::new()));
+        }
+        // Fallback for the clipboard events egui-winit emits on Windows: it
+        // returns before pushing an Event::Key for Ctrl+C/X/V, so a file
+        // manager that only watches Key events sees nothing. Normally the
+        // native subclass captures those keys first, but handling these events
+        // as well keeps the shortcuts working if the subclass is unavailable.
+        if !typing {
+            let ctrl_now = ev_mods.ctrl || live_mods.ctrl || win_mods.ctrl;
+            let shift_now = ev_mods.shift || live_mods.shift || win_mods.shift;
+            if copy && ctrl_now {
+                actions.push(Action::Copy);
+            }
+            if cut && ctrl_now && !cut_is_shift_delete {
+                actions.push(Action::Cut);
+            }
+            if paste && (ctrl_now || shift_now) {
+                if ctrl_now && shift_now {
+                    actions.push(Action::PasteToOther);
+                } else {
+                    actions.push(Action::Paste);
+                }
+            }
         }
         for (key, _) in pressed {
             use egui::Key as K;
@@ -6433,6 +6462,22 @@ impl eframe::App for App {
         // 这样目录树、工具栏、键盘、批量取项都读到与鼠标点击一致的窗格，
         // 不会出现“点左窗格、树却定位到右窗格”的错位。
         self.sync_active_from_pointer(ctx);
+        // Let the native subclass know whether a text field owns the keyboard:
+        // Ctrl+C/X/V on the file list are captured before egui-winit swallows
+        // them, while text boxes keep their normal text clipboard shortcuts.
+        let text_focus = self.dialog.is_some()
+            || self
+                .panes
+                .iter()
+                .any(|p| p.tab().renaming.is_some() || p.tab().path_editing)
+            || self.text_field_has_focus(ctx)
+            || match &self.tool {
+                Some(crate::tools::ToolWindow::FastSearch(d)) => d.text_field_focused(ctx),
+                Some(_) => true,
+                None => false,
+            };
+        crate::ime::set_text_focus(text_focus);
+        crate::ime::inject_shortcuts(ctx);
         self.keyboard(ctx, &mut actions);
         self.menu_bar(ctx, &mut actions);
         self.toolbar(ctx, &mut actions);
@@ -7250,6 +7295,94 @@ mod pane_tests {
                 .iter()
                 .any(|a| matches!(a, Action::DeletePermanent(_) | Action::DeleteDialog(_))),
             "Ctrl+X must not be mistaken for Shift+Delete, got {actions:?}"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// egui-winit 0.31 swallows Ctrl+C/X/V and only emits Cut/Copy/Paste (or
+    /// nothing at all for Paste when the clipboard holds a CF_HDROP file list).
+    /// The native subclass replays them as Key events; verify those and the
+    /// clipboard-event fallback all reach the file commands.
+    #[test]
+    fn ctrl_c_x_v_shortcuts_copy_cut_and_paste() {
+        fn has_action(actions: &[Action], expected: &str) -> bool {
+            match expected {
+                "copy" => actions.iter().any(|a| matches!(a, Action::Copy)),
+                "cut" => actions.iter().any(|a| matches!(a, Action::Cut)),
+                "paste" => actions.iter().any(|a| matches!(a, Action::Paste)),
+                "paste_other" => actions.iter().any(|a| matches!(a, Action::PasteToOther)),
+                _ => false,
+            }
+        }
+
+        let dir = temp_folder("ctrl-c-x-v");
+        let mut app = app_with(dir.clone(), dir.clone());
+
+        let cases: Vec<(crate::ime::ClipboardShortcut, &str)> = vec![
+            (
+                crate::ime::ClipboardShortcut { key: egui::Key::C, ctrl: true, shift: false },
+                "copy",
+            ),
+            (
+                crate::ime::ClipboardShortcut { key: egui::Key::X, ctrl: true, shift: false },
+                "cut",
+            ),
+            (
+                crate::ime::ClipboardShortcut { key: egui::Key::V, ctrl: true, shift: false },
+                "paste",
+            ),
+            (
+                crate::ime::ClipboardShortcut { key: egui::Key::V, ctrl: true, shift: true },
+                "paste_other",
+            ),
+        ];
+        for (sc, expected) in cases {
+            let ctx = egui::Context::default();
+            ctx.input_mut(|i| i.events.push(sc.to_event()));
+            let mut actions = Vec::new();
+            app.keyboard(&ctx, &mut actions);
+            assert!(
+                has_action(&actions, expected),
+                "replayed {sc:?} should trigger {expected}, got {actions:?}"
+            );
+        }
+
+        // Fallback: the raw clipboard events egui-winit emits.
+        for (event, expected) in [
+            (egui::Event::Copy, "copy"),
+            (egui::Event::Cut, "cut"),
+            (egui::Event::Paste(String::new()), "paste"),
+        ] {
+            let ctx = egui::Context::default();
+            ctx.input_mut(|i| {
+                i.events.push(event.clone());
+                i.modifiers.ctrl = true;
+            });
+            let mut actions = Vec::new();
+            app.keyboard(&ctx, &mut actions);
+            assert!(
+                has_action(&actions, expected),
+                "clipboard event {event:?} should trigger {expected}, got {actions:?}"
+            );
+        }
+
+        // While the quick-filter box has focus, file commands must not fire.
+        let ctx2 = egui::Context::default();
+        ctx2.memory_mut(|m| {
+            m.request_focus(egui::Id::new(("filter", 0)));
+        });
+        ctx2.input_mut(|i| {
+            i.events.push(
+                crate::ime::ClipboardShortcut { key: egui::Key::C, ctrl: true, shift: false }
+                    .to_event(),
+            );
+            i.events.push(egui::Event::Copy);
+        });
+        let mut actions = Vec::new();
+        app.keyboard(&ctx2, &mut actions);
+        assert!(
+            !has_action(&actions, "copy"),
+            "Ctrl+C in the filter box belongs to the text field, got {actions:?}"
         );
         let _ = std::fs::remove_dir_all(&dir);
     }

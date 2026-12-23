@@ -39,6 +39,84 @@ pub fn ime_state_from_events(events: &[egui::Event], mut composing: bool) -> (bo
     (composing, committed)
 }
 
+/// A clipboard shortcut captured by the native Win32 subclass before
+/// egui-winit can swallow it as `Event::Copy` / `Event::Cut` / `Event::Paste`.
+///
+/// egui-winit 0.31 returns early for those keys and never pushes an
+/// `Event::Key`, so the app's file shortcuts (Ctrl+C/X/V) cannot see them.
+/// Even worse, `Event::Paste` is only emitted when the clipboard holds text,
+/// while this file manager uses the Windows file drop list (CF_HDROP).
+/// Re-injecting the original key event makes every existing shortcut work
+/// identically for files and for results in the fast-search window.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ClipboardShortcut {
+    pub key: egui::Key,
+    pub ctrl: bool,
+    pub shift: bool,
+}
+
+impl ClipboardShortcut {
+    pub fn to_event(self) -> egui::Event {
+        egui::Event::Key {
+            key: self.key,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers {
+                alt: false,
+                ctrl: self.ctrl,
+                shift: self.shift,
+                mac_cmd: false,
+                command: self.ctrl,
+            },
+        }
+    }
+}
+
+#[cfg(windows)]
+static SHORTCUTS: std::sync::Mutex<Vec<ClipboardShortcut>> = std::sync::Mutex::new(Vec::new());
+#[cfg(windows)]
+static TEXT_FOCUS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+#[cfg(windows)]
+static EGUI_CTX: std::sync::OnceLock<egui::Context> = std::sync::OnceLock::new();
+
+/// Whether a text field owns the keyboard. While true, Ctrl+C/X/V are left to
+/// egui-winit so `TextEdit` can copy, cut and paste selected text as usual.
+pub fn set_text_focus(focused: bool) {
+    #[cfg(windows)]
+    TEXT_FOCUS.store(focused, std::sync::atomic::Ordering::Relaxed);
+    #[cfg(not(windows))]
+    let _ = focused;
+}
+
+#[cfg(windows)]
+fn text_focus() -> bool {
+    TEXT_FOCUS.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+#[cfg(windows)]
+pub fn register_context(ctx: &egui::Context) {
+    let _ = EGUI_CTX.set(ctx.clone());
+}
+
+/// Move shortcuts captured by the native subclass into this frame's egui
+/// input. Call before the app's keyboard handler.
+pub fn inject_shortcuts(ctx: &egui::Context) {
+    #[cfg(windows)]
+    {
+        let mut queue = SHORTCUTS.lock().unwrap_or_else(|e| e.into_inner());
+        if queue.is_empty() {
+            return;
+        }
+        for sc in queue.drain(..) {
+            ctx.input_mut(|i| i.events.push(sc.to_event()));
+        }
+        ctx.request_repaint();
+    }
+    #[cfg(not(windows))]
+    let _ = ctx;
+}
+
 #[cfg(windows)]
 pub fn install_for_window(cc: &eframe::CreationContext<'_>) {
     use raw_window_handle::{HasWindowHandle, RawWindowHandle};
@@ -73,6 +151,10 @@ mod win {
     pub const VK_CONTROL: usize = 0x11;
     pub const VK_CAPITAL: usize = 0x14;
     pub const VK_SPACE: usize = 0x20;
+    pub const VK_INSERT: usize = 0x2D;
+    pub const VK_C: usize = 0x43;
+    pub const VK_V: usize = 0x56;
+    pub const VK_X: usize = 0x58;
     pub const VK_LSHIFT: usize = 0xA0;
     pub const VK_RSHIFT: usize = 0xA1;
     pub const SM_IMMENABLED: i32 = 82;
@@ -118,6 +200,28 @@ mod win {
         pub fn ImmReleaseContext(hwnd: Hwnd, himc: Himc) -> i32;
         pub fn ImmAssociateContextEx(hwnd: Hwnd, himc: Himc, flags: u32) -> i32;
     }
+
+    /// Recognise the clipboard keys egui-winit turns into Cut/Copy/Paste.
+    /// Shift+Delete is deliberately left alone: it already flows through
+    /// `Event::Cut` and the app's permanent-delete handler.
+    pub unsafe fn clipboard_shortcut(wparam: Wparam) -> Option<super::ClipboardShortcut> {
+        let ctrl = (GetKeyState(VK_CONTROL as i32) as u16) & 0x8000 != 0;
+        let shift = (GetKeyState(VK_SHIFT as i32) as u16) & 0x8000 != 0;
+        let key = match wparam {
+            VK_C => egui::Key::C,
+            VK_X => egui::Key::X,
+            VK_V => egui::Key::V,
+            VK_INSERT if ctrl => egui::Key::C,
+            VK_INSERT if shift => egui::Key::V,
+            _ => return None,
+        };
+        let valid = match key {
+            egui::Key::C | egui::Key::X => ctrl,
+            egui::Key::V => ctrl || shift,
+            _ => false,
+        };
+        valid.then_some(super::ClipboardShortcut { key, ctrl, shift })
+    }
 }
 
 #[cfg(windows)]
@@ -148,6 +252,26 @@ unsafe extern "system" fn ime_subclass(
             RemoveWindowSubclass(hwnd, ime_subclass, SUBCLASS_ID);
         }
         WM_KEYDOWN | WM_SYSKEYDOWN | WM_KEYUP | WM_SYSKEYUP => {
+            // egui-winit returns early on Ctrl+C/X/V and emits only
+            // Cut/Copy/Paste, which the file manager cannot use (and Paste
+            // never arrives for a CF_HDROP file clipboard). Capture the key
+            // before winit sees it and replay it as a normal Key event.
+            // While a text field is focused, leave it alone so TextEdit keeps
+            // its native copy/cut/paste behaviour.
+            if msg == WM_KEYDOWN
+                && !text_focus()
+                && (lparam & (1isize << 30)) == 0
+            {
+                if let Some(sc) = clipboard_shortcut(wparam) {
+                    if let Ok(mut q) = SHORTCUTS.lock() {
+                        q.push(sc);
+                    }
+                    if let Some(ctx) = EGUI_CTX.get() {
+                        ctx.request_repaint();
+                    }
+                    return 0;
+                }
+            }
             if GetSystemMetrics(SM_IMMENABLED) != 0 {
                 let mut himc = ImmGetContext(hwnd);
                 if himc.is_null() {
@@ -307,6 +431,155 @@ mod tests {
             let himc = ImmGetContext(hwnd);
             assert!(!himc.is_null(), "default IMC was not attached");
             ImmReleaseContext(hwnd, himc);
+            DestroyWindow(hwnd);
+        }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn win32_subclass_captures_ctrl_c_when_not_typing() {
+        use std::ffi::c_void;
+        use std::ptr::{null, null_mut};
+        use super::win::*;
+
+        #[repr(C)]
+        struct WndClassExW {
+            cb_size: u32,
+            style: u32,
+            lpfn_wnd_proc: usize,
+            cb_cls_extra: i32,
+            cb_wnd_extra: i32,
+            h_instance: *mut c_void,
+            h_icon: *mut c_void,
+            h_cursor: *mut c_void,
+            hbr_background: *mut c_void,
+            lpsz_menu_name: *const u16,
+            lpsz_class_name: *const u16,
+            h_icon_sm: *mut c_void,
+        }
+
+        #[repr(C)]
+        struct Msg {
+            hwnd: Hwnd,
+            message: u32,
+            w_param: Wparam,
+            l_param: Lparam,
+            time: u32,
+            pt_x: i32,
+            pt_y: i32,
+            l_private: usize,
+        }
+
+        #[link(name = "user32")]
+        extern "system" {
+            fn RegisterClassExW(wcx: *const WndClassExW) -> u16;
+            fn CreateWindowExW(
+                ex_style: u32,
+                class_name: *const u16,
+                window_name: *const u16,
+                style: u32,
+                x: i32,
+                y: i32,
+                width: i32,
+                height: i32,
+                parent: Hwnd,
+                menu: *mut c_void,
+                instance: *mut c_void,
+                param: *mut c_void,
+            ) -> Hwnd;
+            fn DestroyWindow(hwnd: Hwnd) -> i32;
+            fn GetModuleHandleW(module_name: *const u16) -> *mut c_void;
+            fn PostMessageW(hwnd: Hwnd, msg: u32, wparam: Wparam, lparam: Lparam) -> i32;
+            fn PeekMessageW(msg: *mut Msg, hwnd: Hwnd, min: u32, max: u32, remove: u32) -> i32;
+            fn TranslateMessage(msg: *const Msg) -> i32;
+            fn DispatchMessageW(msg: *const Msg) -> Lresult;
+            fn keybd_event(vk: u8, scan: u8, flags: u32, extra: usize);
+        }
+
+        unsafe extern "system" fn test_wndproc(
+            hwnd: Hwnd,
+            msg: u32,
+            wparam: Wparam,
+            lparam: Lparam,
+        ) -> Lresult {
+            DefWindowProcW(hwnd, msg, wparam, lparam)
+        }
+
+        unsafe fn pump(hwnd: Hwnd) {
+            let mut msg: Msg = std::mem::zeroed();
+            while PeekMessageW(&mut msg, hwnd, 0, 0, 1) != 0 {
+                TranslateMessage(&msg);
+                DispatchMessageW(&msg);
+            }
+        }
+
+        let class: Vec<u16> = "DFClipboardGuardTest\0".encode_utf16().collect();
+        let wcx = WndClassExW {
+            cb_size: std::mem::size_of::<WndClassExW>() as u32,
+            style: 0,
+            lpfn_wnd_proc: test_wndproc as usize,
+            cb_cls_extra: 0,
+            cb_wnd_extra: 0,
+            h_instance: null_mut(),
+            h_icon: null_mut(),
+            h_cursor: null_mut(),
+            hbr_background: null_mut(),
+            lpsz_menu_name: null(),
+            lpsz_class_name: class.as_ptr(),
+            h_icon_sm: null_mut(),
+        };
+        super::set_text_focus(false);
+        if let Ok(mut q) = super::SHORTCUTS.lock() {
+            q.clear();
+        }
+        unsafe {
+            let atom = RegisterClassExW(&wcx);
+            assert_ne!(atom, 0, "RegisterClassExW failed");
+            let hwnd = CreateWindowExW(
+                0,
+                class.as_ptr(),
+                null(),
+                0,
+                0,
+                0,
+                16,
+                16,
+                null_mut(),
+                null_mut(),
+                GetModuleHandleW(null()),
+                null_mut(),
+            );
+            assert!(!hwnd.is_null(), "CreateWindowExW failed");
+            super::install(hwnd);
+
+            keybd_event(VK_CONTROL as u8, 0, 0, 0);
+            pump(null_mut());
+            let ctrl_held = (GetKeyState(VK_CONTROL as i32) as u16) & 0x8000 != 0;
+            if ctrl_held {
+                PostMessageW(hwnd, WM_KEYDOWN, VK_C, 1);
+                pump(hwnd);
+                let captured = super::SHORTCUTS
+                    .lock()
+                    .unwrap()
+                    .iter()
+                    .any(|s| s.key == egui::Key::C && s.ctrl);
+                assert!(captured, "Ctrl+C was not captured by the subclass");
+
+                // While a text field has focus, the key is left to egui-winit.
+                super::set_text_focus(true);
+                PostMessageW(hwnd, WM_KEYDOWN, VK_C, 1);
+                pump(hwnd);
+                assert_eq!(
+                    super::SHORTCUTS.lock().unwrap().len(),
+                    1,
+                    "Ctrl+C must not be captured while typing"
+                );
+            }
+            keybd_event(VK_CONTROL as u8, 0, 2, 0);
+            pump(null_mut());
+            if let Ok(mut q) = super::SHORTCUTS.lock() {
+                q.clear();
+            }
             DestroyWindow(hwnd);
         }
     }

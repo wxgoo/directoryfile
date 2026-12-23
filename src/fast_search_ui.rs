@@ -118,6 +118,7 @@ fn should_recompute(
 }
 
 const RESULTS_FOCUS_ID: &str = "fast_search_results_focus";
+const CUSTOM_FOLDER_FOCUS_ID: &str = "fast_search_custom_folder";
 
 /// Search scope is independent of the index update scope: the index itself is
 /// a full-disk snapshot, while a query can be narrowed to a drive, an explicit
@@ -443,6 +444,15 @@ impl FastSearchDialog {
         let _ = alt;
     }
 
+    /// Whether a text field inside this window owns the keyboard. Used by the
+    /// native shortcut guard so Ctrl+C/X/V still copy text inside the search
+    /// and custom-folder boxes while working on result rows.
+    pub fn text_field_focused(&self, ctx: &egui::Context) -> bool {
+        self.search_focused
+            || ctx.memory(|m| m.focused())
+                == Some(egui::Id::new(CUSTOM_FOLDER_FOCUS_ID))
+    }
+
     /// Set the initial query (used by the built-in `--screenshot` self-check).
     pub fn set_query(&mut self, query: String) {
         self.input = query;
@@ -666,6 +676,7 @@ impl FastSearchDialog {
                         ui.add_sized(
                             [w, 20.0],
                             egui::TextEdit::singleline(&mut self.custom_folder)
+                                .id(egui::Id::new(CUSTOM_FOLDER_FOCUS_ID))
                                 .hint_text(bi("输入完整目录路径，如 D:\\图书", "Enter a full folder path, e.g. D:\\Books")),
                         );
                         if ui.button(bi("取活动窗格", "Use active pane")).clicked() {
