@@ -83,7 +83,10 @@ pub fn run(
     eframe::run_native(
         APP_TITLE,
         native,
-        Box::new(move |cc| Ok(Box::new(App::new(cc, screenshot, start, lang_choice, instance)))),
+        Box::new(move |cc| {
+            crate::ime::install_for_window(cc);
+            Ok(Box::new(App::new(cc, screenshot, start, lang_choice, instance)))
+        }),
     )
 }
 
@@ -440,6 +443,9 @@ pub struct App {
     /// double-click window has passed. A second click in time cancels it and
     /// opens the file instead.
     pending_rename: Option<(usize, PathBuf, std::time::Instant)>,
+    /// Whether an IME is currently composing a candidate in the main window.
+    /// Shortcuts must never act while the user is confirming a Chinese word.
+    ime_composing: bool,
     /// The folder a finished job produced; it is opened in the active pane
     /// so an extraction lands the person in the new files.
     reveal_after_job: Option<PathBuf>,
@@ -1151,6 +1157,7 @@ impl App {
             cjk_font: None,
             lang: lang_choice.unwrap_or(lang::Lang::Zh),
             pending_rename: None,
+            ime_composing: false,
             reveal_after_job: None,
             transfer: None,
             elevated: None,
@@ -2954,6 +2961,15 @@ impl App {
         // working while it is open - otherwise every key silently does
         // nothing.
         if self.dialog.is_some() || self.tool.is_some() {
+            return;
+        }
+        // An IME composing a candidate owns the keyboard: Enter confirms the
+        // candidate, and Delete / F2 / F5 must never fire mid-composition.
+        let (composing, committed) = ctx.input(|i| {
+            crate::ime::ime_state_from_events(&i.events, self.ime_composing)
+        });
+        self.ime_composing = composing;
+        if composing || committed {
             return;
         }
         let (pressed, cut) = ctx.input(|i| {
@@ -7383,6 +7399,7 @@ mod pane_tests {
             cjk_font: None,
             lang: lang::Lang::Zh,
             pending_rename: None,
+            ime_composing: false,
             reveal_after_job: None,
             transfer: None,
             elevated: None,

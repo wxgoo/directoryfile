@@ -162,26 +162,6 @@ impl SearchScope {
     }
 }
 
-/// Track IME composition from egui events. While composing, keyboard
-/// shortcuts (especially Enter, which confirms a Chinese candidate) must not
-/// be handled by the window, otherwise the text edit loses focus and the IME
-/// is disabled mid-sentence.
-fn ime_state_from_events(events: &[egui::Event], mut composing: bool) -> (bool, bool) {
-    let mut committed = false;
-    for event in events {
-        if let egui::Event::Ime(ime) = event {
-            match ime {
-                egui::ImeEvent::Enabled | egui::ImeEvent::Preedit(_) => composing = true,
-                egui::ImeEvent::Commit(_) | egui::ImeEvent::Disabled => {
-                    composing = false;
-                    committed = true;
-                }
-            }
-        }
-    }
-    (composing, committed)
-}
-
 pub struct FastSearchDialog {
     store: FastIndexStore,
     input: String,
@@ -492,7 +472,7 @@ impl FastSearchDialog {
         // Track IME composition so shortcuts never steal the caret while a
         // Chinese candidate is being confirmed.
         let (composing, ime_committed) = ctx.input(|i| {
-            ime_state_from_events(&i.events, self.ime_composing)
+            crate::ime::ime_state_from_events(&i.events, self.ime_composing)
         });
         self.ime_composing = composing;
         if ime_committed && sig != self.recomputed_for {
@@ -663,17 +643,20 @@ impl FastSearchDialog {
                     self.choose_scope(scope);
                     ui.checkbox(&mut self.include_dirs, bi("包含文件夹", "Include folders"));
                     ui.checkbox(&mut self.case_sensitive, bi("区分大小写", "Match case"));
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        ui.label(
-                            egui::RichText::new(self.active_pane.display().to_string())
-                                .small()
-                                .color(crate::ui::TEXT_DIM()),
-                        )
-                        .on_hover_text(bi(
-                            "当前活动窗格目录",
-                            "Current active pane folder",
-                        ));
-                    });
+                    ui.label(
+                        egui::RichText::new(bi("当前窗格：", "Active pane:"))
+                            .small()
+                            .color(crate::ui::TEXT_DIM()),
+                    );
+                    ui.label(
+                        egui::RichText::new(self.active_pane.display().to_string())
+                            .small()
+                            .color(crate::ui::TEXT_DIM()),
+                    )
+                    .on_hover_text(bi(
+                        "当前活动窗格目录；“活动窗格”搜索范围与“取活动窗格”均使用此路径",
+                        "Current active pane folder, used by the Active pane scope and Use active pane",
+                    ));
                 });
                 if matches!(self.search_scope, SearchScope::Folder) {
                     ui.horizontal(|ui| {
@@ -1249,10 +1232,10 @@ mod tests {
     #[test]
     fn ime_composition_suppresses_shortcuts_until_commit() {
         let mut composing = false;
-        let (c, committed) = ime_state_from_events(&[egui::Event::Ime(egui::ImeEvent::Enabled)], composing);
+        let (c, committed) = crate::ime::ime_state_from_events(&[egui::Event::Ime(egui::ImeEvent::Enabled)], composing);
         composing = c;
         assert!(composing && !committed);
-        let (c, committed) = ime_state_from_events(
+        let (c, committed) = crate::ime::ime_state_from_events(
             &[egui::Event::Ime(egui::ImeEvent::Preedit("xiao".into()))],
             composing,
         );
@@ -1260,7 +1243,7 @@ mod tests {
         assert!(composing && !committed);
         // The frame that confirms a Chinese candidate can carry both Enter and
         // Commit; shortcuts must stay disabled for that entire frame.
-        let (c, committed) = ime_state_from_events(
+        let (c, committed) = crate::ime::ime_state_from_events(
             &[
                 egui::Event::Key {
                     key: egui::Key::Enter,

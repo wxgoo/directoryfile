@@ -20,6 +20,7 @@ mod fast_search;
 mod fast_search_ui;
 mod http;
 mod icons;
+mod ime;
 mod lang;
 mod manual;
 mod model;
