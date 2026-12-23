@@ -949,7 +949,7 @@ pub fn show_window(
             egui::pos2(full.left(), full.bottom() - 36.0),
             full.right_bottom(),
         );
-        let toc_w = 220.0_f32.min(full.width() * 0.36);
+        let toc_w = 236.0_f32.min(full.width() * 0.36);
         let toc_rect = egui::Rect::from_min_max(
             body_rect.min,
             egui::pos2(full.left() + toc_w, body_rect.bottom()),
@@ -961,7 +961,7 @@ pub fn show_window(
         let filter = state.filter.to_lowercase();
         let mut selected = state.selected.clone();
         // Left: tree-shaped table of contents.
-        ui.allocate_ui_at_rect(toc_rect, |ui| {
+        ui.allocate_new_ui(egui::UiBuilder::new().max_rect(toc_rect), |ui| {
                 egui::ScrollArea::vertical()
                     .id_salt("manual_toc")
                     .auto_shrink([false, false])
@@ -970,10 +970,12 @@ pub fn show_window(
                     ui.add(
                         egui::TextEdit::singleline(&mut state.filter)
                             .hint_text(crate::lang::bi("筛选目录…", "Filter contents..."))
-                            .desired_width(200.0),
+                            .desired_width((toc_w - 18.0).max(120.0)),
                     );
                     ui.add_space(6.0);
+                    let row_w = (toc_w - 18.0).max(120.0);
                     let mut i = 0;
+                    let mut first_chapter = true;
                     while i < book.sections.len() {
                         let sec = &book.sections[i];
                         if sec.level != 2 {
@@ -995,70 +997,154 @@ pub fn show_window(
                             i = sub_end;
                             continue;
                         }
+                        if !first_chapter {
+                            ui.add_space(7.0);
+                            ui.separator();
+                            ui.add_space(4.0);
+                        }
+                        first_chapter = false;
                         let chapter_selected = selected == sec.id;
+                        let chapter_active = book.sections[i + 1..sub_end]
+                            .iter()
+                            .any(|s| s.id == selected);
                         let is_collapsed = state.collapsed.contains(&sec.id);
-                        ui.horizontal(|ui| {
-                            let arrow = if is_collapsed { "▸" } else { "▾" };
-                            if ui
-                                .add_sized(
-                                    [16.0, 22.0],
-                                    egui::Button::new(
-                                        egui::RichText::new(arrow)
-                                            .small()
-                                            .color(crate::ui::TEXT_DIM()),
-                                    )
-                                    .frame(false),
-                                )
-                                .clicked()
-                            {
-                                if !state.collapsed.remove(&sec.id) {
-                                    state.collapsed.insert(sec.id.clone());
-                                }
+                        // Chapter header: tinted bar, bold label, collapse arrow.
+                        let (rect, resp) =
+                            ui.allocate_exact_size(egui::vec2(row_w, 26.0), egui::Sense::click());
+                        let arrow_rect =
+                            egui::Rect::from_min_size(rect.min, egui::vec2(20.0, rect.height()));
+                        let arrow_resp = ui.interact(
+                            arrow_rect,
+                            egui::Id::new(("toc_arrow", sec.id.as_str())),
+                            egui::Sense::click(),
+                        );
+                        if arrow_resp.clicked() {
+                            if !state.collapsed.remove(&sec.id) {
+                                state.collapsed.insert(sec.id.clone());
                             }
-                            let resp = ui.add_sized(
-                                [176.0, 22.0],
-                                egui::SelectableLabel::new(
-                                    chapter_selected,
+                        } else if resp.clicked() {
+                            selected = sec.id.clone();
+                        }
+                        let header_bg = if chapter_selected || chapter_active {
+                            crate::ui::HEADER_BG()
+                                .lerp_to_gamma(crate::ui::ACCENT(), 0.18)
+                        } else if resp.hovered() {
+                            crate::ui::HOVER()
+                        } else {
+                            crate::ui::HEADER_BG()
+                        };
+                        ui.painter().rect_filled(rect, crate::ui::cr(5), header_bg);
+                        if chapter_selected || chapter_active {
+                            ui.painter().rect_filled(
+                                egui::Rect::from_min_size(
+                                    rect.min,
+                                    egui::vec2(3.0, rect.height()),
+                                ),
+                                egui::CornerRadius::same(0),
+                                crate::ui::ACCENT(),
+                            );
+                        }
+                        // Draw the disclosure triangle geometrically: the
+                        // bundled font has no glyph for ▸ / ▾.
+                        let tri = egui::pos2(rect.left() + 10.0, rect.center().y);
+                        let pts = if is_collapsed {
+                            vec![
+                                egui::pos2(tri.x - 2.0, tri.y - 3.5),
+                                egui::pos2(tri.x - 2.0, tri.y + 3.5),
+                                egui::pos2(tri.x + 3.0, tri.y),
+                            ]
+                        } else {
+                            vec![
+                                egui::pos2(tri.x - 3.5, tri.y - 2.0),
+                                egui::pos2(tri.x + 3.5, tri.y - 2.0),
+                                egui::pos2(tri.x, tri.y + 3.0),
+                            ]
+                        };
+                        ui.painter().add(egui::Shape::convex_polygon(
+                            pts,
+                            crate::ui::TEXT_DIM(),
+                            egui::Stroke::NONE,
+                        ));
+                        ui.allocate_new_ui(egui::UiBuilder::new().max_rect(rect), |ui| {
+                            ui.horizontal(|ui| {
+                                ui.spacing_mut().item_spacing.x = 0.0;
+                                ui.add_space(20.0);
+                                ui.label(
                                     egui::RichText::new(sec.title.as_str())
                                         .strong()
+                                        .size(13.0)
                                         .color(if chapter_selected {
                                             crate::ui::ACCENT()
                                         } else {
                                             crate::ui::TEXT()
                                         }),
-                                ),
-                            );
-                            if resp.clicked() {
-                                selected = sec.id.clone();
-                            }
+                                );
+                            });
                         });
                         if !is_collapsed || !filter.is_empty() {
-                            ui.indent("toc_children", |ui| {
-                                for sub in &book.sections[i + 1..sub_end] {
-                                    if !filter.is_empty()
-                                        && !sub.title.to_lowercase().contains(&filter)
-                                    {
-                                        continue;
-                                    }
-                                    let is_sel = selected == sub.id;
-                                    let resp = ui.add_sized(
-                                        [178.0, 21.0],
-                                        egui::SelectableLabel::new(
-                                            is_sel,
-                                            egui::RichText::new(sub.title.as_str()).color(
-                                                if is_sel {
+                            ui.add_space(2.0);
+                            for sub in &book.sections[i + 1..sub_end] {
+                                if !filter.is_empty()
+                                    && !sub.title.to_lowercase().contains(&filter)
+                                {
+                                    continue;
+                                }
+                                let is_sel = selected == sub.id;
+                                let (srect, sresp) = ui.allocate_exact_size(
+                                    egui::vec2(row_w, 22.0),
+                                    egui::Sense::click(),
+                                );
+                                if sresp.clicked() {
+                                    selected = sub.id.clone();
+                                }
+                                if is_sel || sresp.hovered() {
+                                    ui.painter().rect_filled(
+                                        srect,
+                                        crate::ui::cr(4),
+                                        if is_sel {
+                                            crate::ui::BG_PANE()
+                                                .lerp_to_gamma(crate::ui::ACCENT(), 0.20)
+                                        } else {
+                                            crate::ui::HOVER()
+                                        },
+                                    );
+                                }
+                                let line_x = srect.left() + 15.0;
+                                let mid_y = srect.center().y;
+                                ui.painter().line_segment(
+                                    [egui::pos2(line_x, srect.top()), egui::pos2(line_x, srect.bottom())],
+                                    egui::Stroke::new(1.0_f32, crate::ui::BORDER()),
+                                );
+                                ui.painter().line_segment(
+                                    [egui::pos2(line_x, mid_y), egui::pos2(line_x + 10.0, mid_y)],
+                                    egui::Stroke::new(1.0_f32, crate::ui::BORDER()),
+                                );
+                                if is_sel {
+                                    ui.painter().rect_filled(
+                                        egui::Rect::from_min_size(
+                                            srect.min,
+                                            egui::vec2(3.0, srect.height()),
+                                        ),
+                                        egui::CornerRadius::same(0),
+                                        crate::ui::ACCENT(),
+                                    );
+                                }
+                                ui.allocate_new_ui(egui::UiBuilder::new().max_rect(srect), |ui| {
+                                    ui.horizontal(|ui| {
+                                        ui.spacing_mut().item_spacing.x = 0.0;
+                                        ui.add_space(31.0);
+                                        ui.label(
+                                            egui::RichText::new(sub.title.as_str())
+                                                .size(12.5)
+                                                .color(if is_sel {
                                                     crate::ui::ACCENT()
                                                 } else {
                                                     crate::ui::TEXT_DIM()
-                                                },
-                                            ),
-                                        ),
-                                    );
-                                    if resp.clicked() {
-                                        selected = sub.id.clone();
-                                    }
-                                }
-                            });
+                                                }),
+                                        );
+                                    });
+                                });
+                            }
                         }
                         i = sub_end;
                     }
@@ -1072,19 +1158,25 @@ pub fn show_window(
             egui::Stroke::new(1.0_f32, crate::ui::BORDER()),
         );
         // Right: HTML content of the selected section.
-        ui.allocate_ui_at_rect(content_rect, |ui| {
+        ui.allocate_new_ui(egui::UiBuilder::new().max_rect(content_rect), |ui| {
             egui::ScrollArea::vertical()
                 .id_salt("manual_content")
                 .auto_shrink([false, false])
                 .show(ui, |ui| {
-                    ui.set_min_width(content_rect.width() - 12.0);
-                    let blocks = book.blocks_for(&selected);
-                    if let Some(target) = render_blocks(ui, &blocks) {
-                        jump = Some(target);
-                    }
+                    ui.set_min_width(content_rect.width() - 40.0);
+                    ui.horizontal(|ui| {
+                        ui.add_space(18.0);
+                        ui.vertical(|ui| {
+                            ui.set_width(content_rect.width() - 48.0);
+                            let blocks = book.blocks_for(&selected);
+                            if let Some(target) = render_blocks(ui, &blocks) {
+                                jump = Some(target);
+                            }
+                        });
+                    });
                 });
         });
-        ui.allocate_ui_at_rect(footer_rect, |ui| {
+        ui.allocate_new_ui(egui::UiBuilder::new().max_rect(footer_rect), |ui| {
             ui.horizontal(|ui| {
             if let Some(idx) = book.index_of(&selected) {
                 if idx > 0 && ui.button(crate::lang::bi("← 上一节", "← Previous")).clicked() {
