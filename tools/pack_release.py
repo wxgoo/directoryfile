@@ -63,7 +63,16 @@ def pack_exe():
         for shot in sorted(os.listdir(docs)):
             if shot.endswith(".png"):
                 z.write(os.path.join(docs, shot), "docs/" + shot)
-    check(out, ["DirectoryFile.exe", "README.txt", "LICENSE", "NOTICE"])
+        for manual in ("manual_zh.html", "manual_en.html"):
+            z.write(os.path.join(docs, manual), "docs/" + manual)
+        imgs = os.path.join(docs, "manual_imgs")
+        if os.path.isdir(imgs):
+            for fn in sorted(os.listdir(imgs)):
+                z.write(os.path.join(imgs, fn), "docs/manual_imgs/" + fn)
+    check(out, [
+        "DirectoryFile.exe", "README.txt", "LICENSE", "NOTICE",
+        "docs/manual_zh.html", "docs/manual_en.html",
+    ])
     return out
 
 

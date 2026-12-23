@@ -4,8 +4,8 @@
 //! and `docs/manual_en.html`) and compiled into the executable with
 //! `include_str!`. The reader is a small, self-contained renderer for the
 //! controlled HTML subset used by those files: headings, paragraphs, lists,
-//! tables, code blocks, inline code / kbd / strong / em, links, blockquotes
-//! and rules. No WebView or third-party crate is needed, so the manual opens
+//! tables, code blocks, inline code / kbd / strong / em, links, blockquotes,
+//! rules and embedded screenshots. No WebView is needed, so the manual opens
 //! offline, follows the active egui theme, and stays in the same window.
 
 use std::sync::OnceLock;
@@ -14,6 +14,25 @@ use crate::lang::{Lang, Lang as L};
 
 const MANUAL_ZH: &str = include_str!("../docs/manual_zh.html");
 const MANUAL_EN: &str = include_str!("../docs/manual_en.html");
+
+/// Screenshots referenced by `<img src="...">` in the HTML manuals, compiled
+/// into the executable so the manual stays self-contained and offline.
+const IMAGES: &[(&str, &[u8])] = &[
+    ("main.jpg", include_bytes!("../docs/manual_imgs/main.jpg")),
+    ("fast-search.jpg", include_bytes!("../docs/manual_imgs/fast-search.jpg")),
+    ("preview.jpg", include_bytes!("../docs/manual_imgs/preview.jpg")),
+    ("theme.jpg", include_bytes!("../docs/manual_imgs/theme.jpg")),
+    ("manual.jpg", include_bytes!("../docs/manual_imgs/manual.jpg")),
+    ("donate.jpg", include_bytes!("../docs/manual_imgs/donate.jpg")),
+];
+
+fn embedded_image(src: &str) -> Option<&'static [u8]> {
+    let name = src.rsplit('/').next().unwrap_or(src);
+    IMAGES
+        .iter()
+        .find(|(key, _)| key.eq_ignore_ascii_case(name))
+        .map(|(_, bytes)| *bytes)
+}
 
 #[derive(Clone, Debug)]
 pub struct Section {
@@ -117,7 +136,7 @@ impl ManualBook {
 enum Token {
     Open(String, String),
     Close(String),
-    Void(String),
+    Void(String, String),
     Text(String),
 }
 
@@ -179,7 +198,7 @@ fn tokenize(html: &str) -> Vec<Token> {
                 None => (lower.clone(), String::new()),
             };
             if matches!(tag.as_str(), "br" | "hr" | "img" | "meta" | "input") {
-                out.push(Token::Void(tag));
+                out.push(Token::Void(tag, attrs));
             } else {
                 out.push(Token::Open(tag, attrs));
             }
@@ -215,6 +234,11 @@ pub enum Block {
     Code(String),
     Table { header: Vec<Vec<Span>>, rows: Vec<Vec<Vec<Span>>> },
     Quote(Vec<Vec<Span>>),
+    Image {
+        src: String,
+        alt: String,
+        caption: String,
+    },
     Rule,
 }
 
@@ -287,7 +311,7 @@ pub fn parse_blocks(html: &str) -> Vec<Block> {
                             Token::Open(t, _) if t == "pre" => depth += 1,
                             Token::Close(t) if t == "pre" => depth -= 1,
                             Token::Text(s) if depth == 1 => text.push_str(s),
-                            Token::Void(t) if t == "br" && depth == 1 => text.push('\n'),
+                            Token::Void(t, _) if t == "br" && depth == 1 => text.push('\n'),
                             _ => {}
                         }
                         j += 1;
@@ -327,9 +351,53 @@ pub fn parse_blocks(html: &str) -> Vec<Block> {
                     blocks.push(Block::Quote(paras));
                     i = j;
                 }
+                "figure" => {
+                    let mut src = String::new();
+                    let mut alt = String::new();
+                    let mut caption = String::new();
+                    let mut j = i + 1;
+                    let mut depth = 1usize;
+                    while j < tokens.len() && depth > 0 {
+                        match &tokens[j] {
+                            Token::Open(t, _) if t == "figure" => depth += 1,
+                            Token::Close(t) if t == "figure" => depth -= 1,
+                            Token::Void(t, attrs) if t == "img" && depth == 1 => {
+                                src = extract_attr(attrs, "src").unwrap_or("").to_string();
+                                alt = extract_attr(attrs, "alt").unwrap_or("").to_string();
+                            }
+                            Token::Open(t, _) if t == "figcaption" && depth == 1 => {
+                                let (text, next) = collect_plain(&tokens, j + 1, "figcaption");
+                                caption = decode_entities(&text).trim().to_string();
+                                j = next;
+                                continue;
+                            }
+                            _ => {}
+                        }
+                        j += 1;
+                    }
+                    if !src.is_empty() {
+                        blocks.push(Block::Image {
+                            src,
+                            alt,
+                            caption,
+                        });
+                    }
+                    i = j;
+                }
                 _ => i += 1,
             },
-            Token::Void(tag) if tag == "hr" => {
+            Token::Void(tag, attrs) if tag == "img" => {
+                if let Some(src) = extract_attr(attrs, "src") {
+                    let alt = extract_attr(attrs, "alt").unwrap_or("").to_string();
+                    blocks.push(Block::Image {
+                        src: src.to_string(),
+                        alt,
+                        caption: String::new(),
+                    });
+                }
+                i += 1;
+            }
+            Token::Void(tag, _) if tag == "hr" => {
                 blocks.push(Block::Rule);
                 i += 1;
             }
@@ -357,7 +425,7 @@ fn collect_plain(tokens: &[Token], start: usize, close: &str) -> (String, usize)
             Token::Open(t, _) if t == close => depth += 1,
             Token::Close(t) if t == close => depth -= 1,
             Token::Text(s) if depth == 1 => out.push_str(s),
-            Token::Void(t) if t == "br" && depth == 1 => out.push(' '),
+            Token::Void(t, _) if t == "br" && depth == 1 => out.push(' '),
             _ => {}
         }
         j += 1;
@@ -415,7 +483,7 @@ fn collect_spans(tokens: &[Token], start: usize, close: &str) -> (Vec<Span>, usi
                     _ => {}
                 }
             }
-            Token::Void(t) if t == "br" && depth == 1 => {
+            Token::Void(t, _) if t == "br" && depth == 1 => {
                 cur.text.push(' ');
             }
             Token::Text(s) if depth == 1 => {
@@ -562,6 +630,27 @@ fn decode_entities(s: &str) -> String {
 
 /// Render parsed blocks into `ui`. Returns the target id of the first clicked
 /// internal anchor link, if any.
+/// Load (and cache) an embedded manual screenshot as an egui texture.
+fn manual_texture(ctx: &egui::Context, src: &str) -> Option<egui::TextureHandle> {
+    let id = egui::Id::new(("manual-image", src));
+    if let Some(hit) = ctx.data(|d| d.get_temp::<Option<egui::TextureHandle>>(id)) {
+        return hit;
+    }
+    let tex = embedded_image(src).and_then(|bytes| {
+        let img = image::load_from_memory(bytes).ok()?.to_rgba8();
+        let (w, h) = img.dimensions();
+        let color =
+            egui::ColorImage::from_rgba_unmultiplied([w as usize, h as usize], img.as_raw());
+        Some(ctx.load_texture(
+            format!("manual-image:{src}"),
+            color,
+            egui::TextureOptions::LINEAR,
+        ))
+    });
+    ctx.data_mut(|d| d.insert_temp(id, tex.clone()));
+    tex
+}
+
 pub fn render_blocks(ui: &mut egui::Ui, blocks: &[Block]) -> Option<String> {
     let mut clicked = None;
     let code_bg = crate::ui::ROW_ALT();
@@ -722,6 +811,31 @@ pub fn render_blocks(ui: &mut egui::Ui, blocks: &[Block]) -> Option<String> {
                         }
                     });
                 ui.add_space(9.0);
+            }
+            Block::Image { src, alt, caption } => {
+                let frame = egui::Frame::default()
+                    .fill(code_bg)
+                    .stroke(egui::Stroke::new(1.0_f32, border))
+                    .corner_radius(crate::ui::cr(8))
+                    .inner_margin(egui::Margin::symmetric(8, 8));
+                frame.show(ui, |ui| {
+                    ui.vertical_centered(|ui| {
+                        if let Some(tex) = manual_texture(ui.ctx(), src) {
+                            let [w, h] = tex.size();
+                            let max_w = ui.available_width().min(700.0);
+                            let scale = (max_w / w.max(1) as f32).min(1.0);
+                            let size = egui::vec2(w as f32 * scale, h as f32 * scale);
+                            ui.add(egui::Image::from_texture(&tex).fit_to_exact_size(size));
+                        } else if !alt.is_empty() {
+                            ui.label(egui::RichText::new(alt.as_str()).color(dim));
+                        }
+                        if !caption.is_empty() {
+                            ui.add_space(4.0);
+                            ui.label(egui::RichText::new(caption.as_str()).small().color(dim));
+                        }
+                    });
+                });
+                ui.add_space(10.0);
             }
             Block::Rule => {
                 ui.add_space(4.0);
@@ -1074,5 +1188,32 @@ line 2</pre>
             panic!("expected paragraph");
         };
         assert_eq!(spans[0].text, "Visible");
+    }
+
+    #[test]
+    fn figures_parse_and_reference_embedded_images() {
+        let html = r#"<h2 id="s">S</h2><figure><img src="main.jpg" alt="App"><figcaption>Main &amp; view</figcaption></figure>"#;
+        let book = ManualBook::parse(html, Lang::Zh);
+        let blocks = book.blocks_for("s");
+        assert!(
+            matches!(&blocks[1], Block::Image { src, alt, caption }
+                if src == "main.jpg" && alt == "App" && caption == "Main & view"),
+            "figure was not parsed: {:?}",
+            blocks
+        );
+        for (name, bytes) in IMAGES {
+            assert_eq!(embedded_image(name), Some(*bytes));
+            assert!(image::load_from_memory(bytes).is_ok(), "bad image: {name}");
+        }
+        for lang in [Lang::Zh, Lang::En] {
+            let book = ManualBook::new(lang);
+            for section in &book.sections {
+                for block in parse_blocks(&section.html) {
+                    if let Block::Image { src, .. } = block {
+                        assert!(embedded_image(&src).is_some(), "missing image: {src}");
+                    }
+                }
+            }
+        }
     }
 }

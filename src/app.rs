@@ -1134,7 +1134,16 @@ impl App {
             if which == "about" {
                 app.dialog = Some(Dialog::About);
             } else if which == "manual" {
-                app.dialog = Some(Dialog::Manual(crate::manual::ManualState::new(app.lang)));
+                let mut state = crate::manual::ManualState::new(app.lang);
+                if let Ok(section) = std::env::var("FILEPILOT_MANUAL_SECTION") {
+                    if crate::manual::ManualBook::new(app.lang)
+                        .index_of(&section)
+                        .is_some()
+                    {
+                        state.selected = section;
+                    }
+                }
+                app.dialog = Some(Dialog::Manual(state));
             } else if which == "donate" {
                 app.dialog = Some(Dialog::Donate);
             } else if which == "recycle" {

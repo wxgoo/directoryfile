@@ -10,11 +10,14 @@ h3 { font-size: 17px; margin-top: 1.5em; }
 table { border-collapse: collapse; width: 100%; } th, td { border: 1px solid #ddd; padding: 6px 10px; text-align: left; }
 th { background: #f5f7f8; } code, kbd { background: #f2f4f6; padding: 1px 5px; border-radius: 3px; }
 blockquote { border-left: 3px solid #4a90d9; margin: 1em 0; padding: 6px 14px; background: #f7fafc; }
+figure { margin: 1.2em 0; padding: 8px; border: 1px solid #e3e7eb; border-radius: 8px; text-align: center; background: #fafbfc; }
+figure img { max-width: 100%; height: auto; border-radius: 4px; }
+figcaption { margin-top: 8px; font-size: 13px; color: #667; }
 </style>
 </head>
 <body>
 <h1>Directory File 使用手册</h1>
-<p>版本 0.1.29 · 一个用 Rust + eframe/egui 编写的 Windows 双栏文件管理器。窗口、列表与图标均由程序自绘，不依赖 Windows 资源管理器，也不需要额外安装任何运行库。</p>
+<p>版本 0.1.30 · 一个用 Rust + eframe/egui 编写的 Windows 双栏文件管理器。窗口、列表与图标均由程序自绘，不依赖 Windows 资源管理器，也不需要额外安装任何运行库。</p>
 
 <h2 id="start">快速开始</h2>
 
@@ -36,6 +39,10 @@ blockquote { border-left: 3px solid #4a90d9; margin: 1em 0; padding: 6px 14px; b
 <li><b>中间命令栏</b>：显示当前窗格的常用操作入口；鼠标停在哪个窗格，命令栏与工具栏就作用在哪个窗格上。</li>
 <li><b>右侧双窗格</b>：两个独立的标签页文件列表，支持详细信息、列表、图标、平铺等视图。</li>
 </ul>
+<figure>
+<img src="main.jpg" alt="Directory File 主界面">
+<figcaption>默认「苹果现代」主题下的主界面：左侧文件夹树、中间命令栏、右侧两个独立文件窗格，顶部菜单右侧并列「打赏」与「自动更新」</figcaption>
+</figure>
 
 <h2 id="panes">双栏与导航</h2>
 
@@ -108,7 +115,7 @@ blockquote { border-left: 3px solid #4a90d9; margin: 1em 0; padding: 6px 14px; b
 <p><kbd>Alt+F7</kbd> 按名字、大小、时间过滤当前目录；结果可批量重命名或复制。</p>
 
 <h3 id="fast-search">全盘极速搜索</h3>
-<p>按 <kbd>Ctrl+F</kbd> 打开（也可从「关于 → 使用手册」之外的「工具 → 全盘极速搜索…」、工具栏「全盘搜索」、命令面板打开）。这是类似 Everything 的<b>全盘文件名索引</b>，但采用简单关键字，没有复杂查询语法。</p>
+<p>按 <kbd>Ctrl+F</kbd> 打开（也可从「工具 → 全盘极速搜索…」、工具栏「全盘搜索」、命令面板打开）。这是类似 Everything 的<b>全盘文件名索引</b>，但采用简单关键字，没有复杂查询语法。</p>
 <ul>
 <li><b>后台索引与缓存</b>：并行枚举所有固定磁盘，缓存到 <code>%APPDATA%\DirectoryFile\fast_index\index.dat</code>，重启后立即可搜。普通权限使用并行目录枚举 + 目录时间戳增量刷新；以管理员身份运行时自动启用 NTFS USN 变更日志加速。</li>
 <li><b>即时过滤</b>：输入一个关键字，70ms 防抖，不区分大小写，匹配文件名或完整路径；可勾选「包含文件夹」「区分大小写」「仅当前窗格目录」，或点击「重建索引」手动刷新。</li>
@@ -116,12 +123,20 @@ blockquote { border-left: 3px solid #4a90d9; margin: 1em 0; padding: 6px 14px; b
 <li><b>批量选择</b>：复选框、<kbd>Ctrl</kbd>+单击、<kbd>Shift</kbd>+单击连选、<kbd>Ctrl+A</kbd> 全选、<kbd>Ctrl+I</kbd> 反选。</li>
 <li><b>结果操作</b>：打开（<kbd>Enter</kbd>）、定位到窗格、在资源管理器中显示、复制到另一窗格（<kbd>F5</kbd>）、移动到另一窗格（<kbd>F6</kbd>）、删除进回收站（<kbd>Del</kbd>，可 <kbd>Ctrl+Z</kbd> 撤销）/永久删除（<kbd>Shift+Del</kbd>）、复制路径（<kbd>Ctrl+C</kbd>）、属性。全部复用主程序的删除、冲突处理与复制/移动作业链路，行为与主列表一致。</li>
 </ul>
+<figure>
+<img src="fast-search.jpg" alt="全盘极速搜索结果窗口">
+<figcaption>Ctrl+F 全盘极速搜索：输入关键字即时过滤，按名称 / 目录 / 修改时间 / 类型 / 大小排序，勾选后批量复制、移动或删除</figcaption>
+</figure>
 <blockquote class="note">首次启动会在后台建立索引，此时搜索结果可能尚不完整，等待索引完成即可。索引排除 <code>$Recycle.Bin</code>、<code>System Volume Information</code> 等系统目录，且不跟随符号链接 / 重解析点。</blockquote>
 
 <h2 id="preview">预览与工具</h2>
 
 <h3 id="preview-pane">内置预览窗格（F3）</h3>
 <p>按 <kbd>F3</kbd> 在右侧停靠一个可调宽度的预览窗，跟随当前选中文件。支持文本、Markdown、代码（UTF-8 自动识别 GBK，二进制回退十六进制转储）、图片、EPUB / DOCX / CBZ / PDF、音频（播放与标签编辑）、MP4 等视频、SWF 说明。扫描版 PDF 直接显示页面图像并支持翻页。</p>
+<figure>
+<img src="preview.jpg" alt="F3 内置预览窗格">
+<figcaption>按 F3 在右侧停靠预览窗格，跟随选中文件显示图片、尺寸、路径，并可用系统程序打开</figcaption>
+</figure>
 
 <h3 id="audio">音频标签与媒体库</h3>
 <p><kbd>Ctrl+Shift+A</kbd> 打开批量音频标签编辑，可一次修改多个文件的标题、艺术家、专辑等元数据；另有媒体库与书签功能。</p>
@@ -133,6 +148,10 @@ blockquote { border-left: 3px solid #4a90d9; margin: 1em 0; padding: 6px 14px; b
 
 <h3 id="theme">主题</h3>
 <p>五种内置风格：<b>苹果现代</b>（默认，macOS Sequoia 浅色）、<b>Win11 云母</b>、<b>明亮青绿半透明</b>、<b>现代暖灰</b>、<b>暗夜</b>。另有「跟随系统」与「按时间切换」（19:00 至次日 07:00 自动变暗）两种自动模式。在「查看 → 主题风格」中切换，选择会被记住。</p>
+<figure>
+<img src="theme.jpg" alt="Win11 云母主题">
+<figcaption>「Win11 云母」主题效果；左侧树同步高亮当前目录的祖先链，文件名按类型着色</figcaption>
+</figure>
 
 <h3 id="trace-color">路径追踪与类型着色</h3>
 <p>借鉴 XYplorer 与 Q-Dir。文件名按扩展名着色：图片紫、视频玫红、音频青、压缩包橙、文档蓝、代码绿、可执行红、数据靛蓝；文件夹保持中性色。深色主题下着色自动压暗，清晰但不刺眼。工具栏「路径追踪」「类型着色」两个按钮可分别开关。</p>
@@ -165,7 +184,18 @@ blockquote { border-left: 3px solid #4a90d9; margin: 1em 0; padding: 6px 14px; b
 <h3 id="permissions">管理员权限与 Shell 兼容</h3>
 <p>复制/移动/覆盖遇到需要管理员权限的位置（如 Program Files）时会提示并以管理员身份重试（UAC），在隐藏的管理员进程中完成。交给系统的一切路径都是普通 Windows 路径：去掉 <code>canonicalize()</code> 带来的 <code>\\?\</code> 前缀并正确加引号，因此「在文件管理器中显示」「打开」「在此处打开命令行」「用外部程序解压」都能真正生效。</p>
 
+<h3 id="manual-window">使用手册</h3>
+<p>「关于 → 使用手册…」或命令面板输入 <code>manual</code> 打开本手册。左侧是按章节组织的树形目录，支持展开/折叠与关键字筛选；右侧直接渲染内嵌 HTML 内容，可点击文内链接跳转，也可用「上一节 / 下一节」顺序阅读。手册文件为 <code>docs/manual_zh.html</code> 与 <code>docs/manual_en.html</code>，随程序语言自动切换，完全离线可用。</p>
+<figure>
+<img src="manual.jpg" alt="树形目录使用手册窗口">
+<figcaption>左侧树形章节目录 + 右侧内嵌 HTML 内容，随主题配色，无需浏览器或 WebView</figcaption>
+</figure>
+
 <h3 id="support">打赏与技术支持</h3>
 <p>顶部菜单栏的「打赏」按钮与「关于」并列，打开支付宝与微信收款码。打赏完全自愿，感谢支持。发现问题或提交建议，可通过项目仓库的 Issue 反馈；源码与发布地址见 GitHub 与 Gitee 的 <code>wxgoo/directoryfile</code>。</p>
+<figure>
+<img src="donate.jpg" alt="打赏窗口">
+<figcaption>顶部菜单「打赏」按钮弹出的独立收款码窗口，与「关于」并列</figcaption>
+</figure>
 </body>
 </html>

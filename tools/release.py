@@ -290,26 +290,36 @@ def gitee():
 
 
 def release_body(tag, exe):
-    return f"""{tag}
+    """Build the release notes, always with an up-to-date EXE SHA256 line.
 
-“关于”窗口加入版权信息与打赏支持，菜单栏入口同步改为“关于”。
-
-## 新增
-- 关于窗口显示版权：© 2026 南京众晨管理服务有限公司 版权所有。
-- 新增“打赏支持”区域：支付宝收款码与微信收款码并排显示，下方注明
-  “感谢支持，打赏完全自愿”。二维码已内置进 exe，离线也能显示。
-- 菜单栏“帮助”改为“关于”；F1 仍可直接打开关于窗口。
-- exe 版本资源中的 LegalCopyright 同步改为公司版权信息。
-
-## 验证
-- 279 项测试通过（2 项联网实测以 --ignored 标记），含新增的版权与二维码回归测试。
-
-EXE SHA256: {sha256(exe)}
-"""
+    The human-readable notes are read from ``dist/RELEASE_NOTES.md`` when
+    present; otherwise a generic note for this version is generated. The
+    SHA-256 of ``dist/DirectoryFile.exe`` is authoritative and any stale
+    ``EXE SHA256:`` line in the notes is replaced, so the in-app updater can
+    never verify a new executable against the previous release's digest.
+    """
+    notes_path = os.path.join(DIST, "RELEASE_NOTES.md")
+    if os.path.isfile(notes_path):
+        with open(notes_path, encoding="utf-8") as f:
+            notes = f.read().strip()
+    else:
+        notes = f"{tag}\n\n发布版本 {tag}，详见仓库提交记录。"
+    lines = [
+        line
+        for line in notes.splitlines()
+        if not line.strip().lower().startswith("exe sha256:")
+    ]
+    return "\n".join(lines).rstrip() + f"\n\nEXE SHA256: {sha256(exe)}\n"
 
 
 if __name__ == "__main__":
     print("version", version())
-    github()
-    gitee()
+    only = set(sys.argv[1:])
+    if "--github-only" in only:
+        github()
+    elif "--gitee-only" in only:
+        gitee()
+    else:
+        github()
+        gitee()
     print("done")

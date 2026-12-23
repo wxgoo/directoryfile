@@ -10,11 +10,14 @@ h3 { font-size: 17px; margin-top: 1.5em; }
 table { border-collapse: collapse; width: 100%; } th, td { border: 1px solid #ddd; padding: 6px 10px; text-align: left; }
 th { background: #f5f7f8; } code, kbd { background: #f2f4f6; padding: 1px 5px; border-radius: 3px; }
 blockquote { border-left: 3px solid #4a90d9; margin: 1em 0; padding: 6px 14px; background: #f7fafc; }
+figure { margin: 1.2em 0; padding: 8px; border: 1px solid #e3e7eb; border-radius: 8px; text-align: center; background: #fafbfc; }
+figure img { max-width: 100%; height: auto; border-radius: 4px; }
+figcaption { margin-top: 8px; font-size: 13px; color: #667; }
 </style>
 </head>
 <body>
 <h1>Directory File User Manual</h1>
-<p>Version 0.1.29 · A Windows two-pane file manager written in Rust with eframe/egui. The window, lists and icons are drawn by the program itself; it does not rely on Windows Explorer or any external runtime.</p>
+<p>Version 0.1.30 · A Windows two-pane file manager written in Rust with eframe/egui. The window, lists and icons are drawn by the program itself; it does not rely on Windows Explorer or any external runtime.</p>
 
 <h2 id="start">Getting started</h2>
 
@@ -36,6 +39,10 @@ blockquote { border-left: 3px solid #4a90d9; margin: 1em 0; padding: 6px 14px; b
 <li><b>Middle command column</b>: shortcuts for the pane under the mouse.</li>
 <li><b>Right panes</b>: two tabbed file lists with Details, List, Icons and Tiles views.</li>
 </ul>
+<figure>
+<img src="main.jpg" alt="Directory File main window">
+<figcaption>Default macOS Sequoia light theme: folder tree on the left, command column in the middle, two independent file panes on the right, with Donate and Auto update side by side in the top bar</figcaption>
+</figure>
 
 <h2 id="panes">Panes and navigation</h2>
 
@@ -116,12 +123,20 @@ blockquote { border-left: 3px solid #4a90d9; margin: 1em 0; padding: 6px 14px; b
 <li><b>Selection</b>: checkboxes, <kbd>Ctrl</kbd>+click, <kbd>Shift</kbd>+click range, <kbd>Ctrl+A</kbd> select all, <kbd>Ctrl+I</kbd> invert.</li>
 <li><b>Result operations</b>: Open (<kbd>Enter</kbd>), Reveal in pane, Show in File Explorer, Copy to other pane (<kbd>F5</kbd>), Move to other pane (<kbd>F6</kbd>), Delete to Recycle Bin (<kbd>Del</kbd>, undo with <kbd>Ctrl+Z</kbd>) / Permanent delete (<kbd>Shift+Del</kbd>), Copy path (<kbd>Ctrl+C</kbd>) and Properties. All reuse the main program's delete, conflict and transfer pipelines.</li>
 </ul>
+<figure>
+<img src="fast-search.jpg" alt="Instant full-disk search results">
+<figcaption>Ctrl+F instant full-disk search: type a keyword to filter, sort by Name / Directory / Modified / Type / Size, and batch copy, move or delete checked results</figcaption>
+</figure>
 <blockquote class="note">The index is built in the background on first launch, so results may be incomplete until it finishes. System directories such as <code>$Recycle.Bin</code> and <code>System Volume Information</code> are excluded, and symlinks / reparse points are not followed.</blockquote>
 
 <h2 id="preview">Preview and tools</h2>
 
 <h3 id="preview-pane">Built-in preview (F3)</h3>
 <p><kbd>F3</kbd> docks a resizable preview pane on the right that follows the selection. It handles text, Markdown, code (UTF-8 with GBK fallback, hex dump for binary), images, EPUB / DOCX / CBZ / PDF, audio (playback and tag editing), MP4 and other video, and SWF notes. Scanned PDFs show page images with page turning.</p>
+<figure>
+<img src="preview.jpg" alt="Built-in preview dock (F3)">
+<figcaption>F3 preview dock follows the selected file, showing images, dimensions, path and an option to open with the system program</figcaption>
+</figure>
 
 <h3 id="audio">Audio tags and media library</h3>
 <p><kbd>Ctrl+Shift+A</kbd> opens batch audio tag editing for title, artist, album and more, alongside a media library and bookmarks.</p>
@@ -133,6 +148,10 @@ blockquote { border-left: 3px solid #4a90d9; margin: 1em 0; padding: 6px 14px; b
 
 <h3 id="theme">Themes</h3>
 <p>Five built-in styles: <b>macOS Sequoia light</b> (default), <b>Windows 11 Mica</b>, <b>Bright light</b> (bright teal on a translucent surface), <b>Modern warm grey</b> and <b>Dark night</b>, plus two automatic modes following Windows or the clock (dark from 19:00 until 07:00). Switch under View &gt; Theme; the choice is remembered.</p>
+<figure>
+<img src="theme.jpg" alt="Windows 11 Mica theme">
+<figcaption>Windows 11 Mica theme, with the folder tree tracing the active ancestor chain and file names tinted by type</figcaption>
+</figure>
 
 <h3 id="trace-color">Path tracing and colour by type</h3>
 <p>Borrowed from XYplorer and Q-Dir. File names are tinted by extension: images orchid, video crimson, audio teal, archives amber, documents blue, code green, executables red, data indigo; folders stay neutral. Dark themes dim the tints so they stay legible. Two toolbar toggles control path tracing and colouring independently.</p>
@@ -165,7 +184,18 @@ blockquote { border-left: 3px solid #4a90d9; margin: 1em 0; padding: 6px 14px; b
 <h3 id="permissions">Administrator rights and Shell compatibility</h3>
 <p>When a copy, move or overwrite needs administrator rights (such as Program Files), the program offers to retry elevated via UAC in a hidden helper process. Every path handed to the system is a plain Windows path: the <code>\\?\</code> prefix added by <code>canonicalize()</code> is stripped and paths are quoted, so "Show in File Explorer", "Open", "Open terminal here" and external extraction all work reliably.</p>
 
+<h3 id="manual-window">User manual</h3>
+<p>Open <b>About &gt; User manual...</b> or type <code>manual</code> in the command palette. A collapsible chapter tree with keyword filtering sits on the left, while the right pane renders the embedded HTML content with in-document links and Previous / Next section navigation. The sources are <code>docs/manual_zh.html</code> and <code>docs/manual_en.html</code>, selected automatically by the program language and available fully offline.</p>
+<figure>
+<img src="manual.jpg" alt="Tree-shaped user manual window">
+<figcaption>Chapter tree on the left, embedded HTML content on the right, theme-aware and requiring no browser or WebView</figcaption>
+</figure>
+
 <h3 id="support">Donate and support</h3>
 <p>The <b>Donate</b> button sits next to <b>About</b> in the top menu bar and shows Alipay and WeChat Pay QR codes. Donations are entirely optional — thank you for your support. Bugs and suggestions can be filed in the issue tracker at <code>wxgoo/directoryfile</code> on GitHub and Gitee.</p>
+<figure>
+<img src="donate.jpg" alt="Donate window">
+<figcaption>The standalone Donate window opened from the top menu bar, next to About</figcaption>
+</figure>
 </body>
 </html>
