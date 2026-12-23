@@ -119,13 +119,78 @@ fn should_recompute(
 
 const RESULTS_FOCUS_ID: &str = "fast_search_results_focus";
 
+/// Search scope is independent of the index update scope: the index itself is
+/// a full-disk snapshot, while a query can be narrowed to a drive, an explicit
+/// folder, or the active pane.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum SearchScope {
+    AllDrives,
+    Drive(String),
+    Folder,
+    ActivePane,
+}
+
+fn normalize_prefix(raw: &str) -> Option<String> {
+    let s = raw.trim();
+    if s.is_empty() {
+        return None;
+    }
+    let s = s.trim_end_matches('\\');
+    if s.is_empty() {
+        return None;
+    }
+    Some(format!("{}\\", s.to_ascii_lowercase()))
+}
+
+impl SearchScope {
+    fn prefix(&self, active_pane: &PathBuf, custom_folder: &str) -> Option<String> {
+        match self {
+            Self::AllDrives => None,
+            Self::Drive(d) => normalize_prefix(d),
+            Self::Folder => normalize_prefix(custom_folder),
+            Self::ActivePane => normalize_prefix(&active_pane.to_string_lossy()),
+        }
+    }
+
+    fn label(&self) -> String {
+        match self {
+            Self::AllDrives => bi("全部磁盘", "All drives").to_string(),
+            Self::Drive(d) => format!("{} {}", bi("指定盘", "Drive"), d),
+            Self::Folder => bi("指定目录", "Custom folder").to_string(),
+            Self::ActivePane => bi("活动窗格", "Active pane").to_string(),
+        }
+    }
+}
+
+/// Track IME composition from egui events. While composing, keyboard
+/// shortcuts (especially Enter, which confirms a Chinese candidate) must not
+/// be handled by the window, otherwise the text edit loses focus and the IME
+/// is disabled mid-sentence.
+fn ime_state_from_events(events: &[egui::Event], mut composing: bool) -> (bool, bool) {
+    let mut committed = false;
+    for event in events {
+        if let egui::Event::Ime(ime) = event {
+            match ime {
+                egui::ImeEvent::Enabled | egui::ImeEvent::Preedit(_) => composing = true,
+                egui::ImeEvent::Commit(_) | egui::ImeEvent::Disabled => {
+                    composing = false;
+                    committed = true;
+                }
+            }
+        }
+    }
+    (composing, committed)
+}
+
 pub struct FastSearchDialog {
     store: FastIndexStore,
     input: String,
     case_sensitive: bool,
     include_dirs: bool,
-    scope_to_pane: bool,
-    scope_root: PathBuf,
+    /// Independent search scope (all drives / one drive / custom folder / active pane).
+    search_scope: SearchScope,
+    custom_folder: String,
+    active_pane: PathBuf,
     results: Vec<SearchResult>,
     selected: HashSet<String>,
     cursor: Option<usize>,
@@ -133,6 +198,7 @@ pub struct FastSearchDialog {
     asc: bool,
     focus_search: bool,
     search_focused: bool,
+    ime_composing: bool,
     last_gen: u64,
     last_input_at: Instant,
     last_seen_input: String,
@@ -155,8 +221,9 @@ impl FastSearchDialog {
             input: String::new(),
             case_sensitive: false,
             include_dirs: false,
-            scope_to_pane: false,
-            scope_root: pane_path,
+            search_scope: SearchScope::AllDrives,
+            custom_folder: String::new(),
+            active_pane: pane_path,
             results: Vec::new(),
             selected: HashSet::new(),
             cursor: None,
@@ -164,6 +231,7 @@ impl FastSearchDialog {
             asc: true,
             focus_search: true,
             search_focused: false,
+            ime_composing: false,
             last_gen: u64::MAX,
             last_input_at: Instant::now(),
             last_seen_input: String::new(),
@@ -174,13 +242,18 @@ impl FastSearchDialog {
         }
     }
 
+    /// Keep the "Active pane" scope in sync with the main window.
+    pub fn set_active_pane(&mut self, path: PathBuf) {
+        if self.active_pane != path {
+            self.active_pane = path;
+            self.last_input_at = Instant::now() - Duration::from_millis(70);
+        }
+    }
+
     fn query_object(&self) -> FastQuery {
-        let scope = if self.scope_to_pane {
-            let s = self.scope_root.to_string_lossy().to_ascii_lowercase();
-            Some(if s.ends_with('\\') { s } else { format!("{s}\\") })
-        } else {
-            None
-        };
+        let scope = self
+            .search_scope
+            .prefix(&self.active_pane, &self.custom_folder);
         FastQuery::new(
             self.input.clone(),
             self.case_sensitive,
@@ -189,17 +262,30 @@ impl FastSearchDialog {
         )
     }
 
-    /// All inputs that affect the result set, so toggling a filter also
-    /// invalidates the cached results (not just typing in the search box).
+    /// All inputs that affect the result set, so toggling a filter or changing
+    /// the search scope also invalidates the cached results.
     fn query_signature(&self) -> String {
+        let folder = match self.search_scope {
+            SearchScope::Folder => self.custom_folder.as_str(),
+            _ => "",
+        };
         format!(
             "{}\x1f{}\x1f{}\x1f{}\x1f{}",
             self.input,
             self.case_sensitive,
             self.include_dirs,
-            self.scope_to_pane,
-            self.scope_root.display()
+            self.search_scope
+                .prefix(&self.active_pane, &self.custom_folder)
+                .unwrap_or_default(),
+            folder
         )
+    }
+
+    fn choose_scope(&mut self, scope: SearchScope) {
+        if self.search_scope != scope {
+            self.search_scope = scope;
+            self.last_input_at = Instant::now() - Duration::from_millis(70);
+        }
     }
 
     fn recompute(&mut self) {
@@ -270,7 +356,12 @@ impl FastSearchDialog {
         self.cursor = Some(next);
     }
 
-    fn handle_shortcuts(&mut self, ctx: &egui::Context, out: &mut ToolOutput) {
+    fn handle_shortcuts(&mut self, ctx: &egui::Context, out: &mut ToolOutput, ime_active: bool) {
+        // Never intercept keys while an IME is composing: Enter confirms the
+        // candidate, and stealing focus here kills Chinese input.
+        if ime_active {
+            return;
+        }
         if self.search_focused {
             // In the search box, Ctrl+A / arrows / Delete belong to the text edit.
             let ctrl_a = ctx.input(|i| {
@@ -279,15 +370,15 @@ impl FastSearchDialog {
             if ctrl_a {
                 return;
             }
-            // Enter commits the keyword immediately instead of waiting for the
-            // debounce, then hands keyboard focus to the results so Arrow keys
-            // and Enter can navigate / open.
+            // Enter commits the keyword immediately without changing focus, so
+            // the user can keep typing Chinese in the same box. Tab moves focus
+            // to the result list for Arrow / Enter navigation.
             if ctx.input(|i| i.key_pressed(egui::Key::Enter)) {
                 self.recompute();
-                if !self.results.is_empty() {
-                    self.cursor = Some(0);
-                    ctx.memory_mut(|m| m.request_focus(egui::Id::new(RESULTS_FOCUS_ID)));
-                }
+                return;
+            }
+            if ctx.input(|i| i.key_pressed(egui::Key::Tab)) {
+                ctx.memory_mut(|m| m.request_focus(egui::Id::new(RESULTS_FOCUS_ID)));
                 return;
             }
         }
@@ -377,6 +468,16 @@ impl FastSearchDialog {
         self.input = query;
     }
 
+    /// Set the initial scope (used by the built-in `--screenshot` self-check).
+    pub fn set_scope(&mut self, scope: SearchScope) {
+        self.choose_scope(scope);
+    }
+
+    pub fn set_custom_folder(&mut self, folder: String) {
+        self.custom_folder = folder;
+        self.last_input_at = Instant::now() - Duration::from_millis(70);
+    }
+
     pub fn show(&mut self, ctx: &egui::Context, out: &mut ToolOutput) {
         // Load the persisted snapshot only when the window is actually opened.
         self.store.ensure_loaded();
@@ -388,13 +489,12 @@ impl FastSearchDialog {
             self.last_seen_input = self.input.clone();
             self.last_input_at = Instant::now();
         }
-        // Chinese IME commits the phrase with CompositionEnd rather than a key
-        // event; treat that as an immediate query commit.
-        let ime_committed = ctx.input(|i| {
-            i.events
-                .iter()
-                .any(|e| matches!(e, egui::Event::Ime(egui::ImeEvent::Commit(_))))
+        // Track IME composition so shortcuts never steal the caret while a
+        // Chinese candidate is being confirmed.
+        let (composing, ime_committed) = ctx.input(|i| {
+            ime_state_from_events(&i.events, self.ime_composing)
         });
+        self.ime_composing = composing;
         if ime_committed && sig != self.recomputed_for {
             self.last_input_at = Instant::now() - Duration::from_millis(70);
         }
@@ -407,12 +507,12 @@ impl FastSearchDialog {
         ) {
             self.recompute();
         }
-        self.handle_shortcuts(ctx, out);
+        self.handle_shortcuts(ctx, out, composing || ime_committed);
 
         let status = self.store.status();
         let mut open = true;
         let (default, minimum, available) =
-            crate::tools::dialog_size(ctx, [1000.0, 630.0], [640.0, 420.0]);
+            crate::tools::dialog_size(ctx, [1040.0, 680.0], [680.0, 460.0]);
         let en = crate::lang::cur() == crate::lang::Lang::En;
         let admin = crate::elevate::is_elevated();
         let auto = self.store.auto_update();
@@ -440,26 +540,71 @@ impl FastSearchDialog {
             available,
         )
         .show(ctx, |ui| {
+            // Long notes or paths must never stretch the resizable window.
+            ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Truncate);
             let full = ui.max_rect();
-            let header_rect = Rect::from_min_max(
+            let search_h = if matches!(self.search_scope, SearchScope::Folder) {
+                128.0
+            } else {
+                98.0
+            };
+            let index_h = 62.0;
+            let action_h = 30.0;
+            let status_h = 22.0;
+            let footer_h = 28.0;
+
+            let search_rect = Rect::from_min_max(
                 full.min,
-                egui::pos2(full.right(), full.top() + 132.0),
+                egui::pos2(full.right(), full.top() + search_h),
+            );
+            let index_rect = Rect::from_min_max(
+                egui::pos2(full.left(), search_rect.bottom() + 3.0),
+                egui::pos2(full.right(), search_rect.bottom() + 3.0 + index_h),
+            );
+            let action_rect = Rect::from_min_max(
+                egui::pos2(full.left(), index_rect.bottom() + 3.0),
+                egui::pos2(full.right(), index_rect.bottom() + 3.0 + action_h),
             );
             let status_rect = Rect::from_min_max(
-                egui::pos2(full.left(), header_rect.bottom() + 2.0),
-                egui::pos2(full.right(), header_rect.bottom() + 24.0),
+                egui::pos2(full.left(), action_rect.bottom() + 2.0),
+                egui::pos2(full.right(), action_rect.bottom() + 2.0 + status_h),
             );
             let table_rect = Rect::from_min_max(
                 egui::pos2(full.left(), status_rect.bottom() + 2.0),
-                egui::pos2(full.right(), full.bottom() - 30.0),
+                egui::pos2(full.right(), full.bottom() - footer_h - 2.0),
             );
             let footer_rect = Rect::from_min_max(
-                egui::pos2(full.left(), full.bottom() - 28.0),
+                egui::pos2(full.left(), full.bottom() - footer_h),
                 full.right_bottom(),
             );
 
-            ui.allocate_ui_at_rect(header_rect, |ui| {
+            // ---- Search scope section -------------------------------------
+            ui.allocate_ui_at_rect(search_rect, |ui| {
+                ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Truncate);
+                let bar = Rect::from_min_size(search_rect.min, Vec2::new(search_rect.width(), 20.0));
+                ui.painter().rect_filled(bar, crate::ui::cr(0), crate::theme::current().dialog_bar);
+                ui.allocate_ui_at_rect(bar, |ui| {
+                    ui.horizontal(|ui| {
+                        ui.add_space(6.0);
+                        ui.label(
+                            egui::RichText::new(bi("搜索范围区", "Search scope"))
+                                .small()
+                                .strong()
+                                .color(crate::ui::ACCENT()),
+                        );
+                        ui.label(
+                            egui::RichText::new(bi(
+                                "决定结果显示范围，不改变已建立的索引",
+                                "Narrows results without changing the saved index",
+                            ))
+                            .small()
+                            .color(crate::ui::TEXT_DIM()),
+                        );
+                    });
+                });
+                ui.add_space(22.0);
                 ui.horizontal(|ui| {
+                    ui.add_space(6.0);
                     let resp = ui.add(
                         egui::TextEdit::singleline(&mut self.input)
                             .hint_text(bi("输入文件名或路径中的关键字，回车立即搜索…", "Type a keyword in the name or path, press Enter to search..."))
@@ -475,31 +620,106 @@ impl FastSearchDialog {
                         self.input.clear();
                         self.focus_search = true;
                     }
-                    if status.phase == IndexPhase::Scanning || status.phase == IndexPhase::LoadingCache {
+                    if busy {
                         ui.add(egui::Spinner::new().size(16.0));
                     }
                 });
-                ui.horizontal_wrapped(|ui| {
+                ui.horizontal(|ui| {
+                    ui.add_space(6.0);
+                    ui.label(egui::RichText::new(bi("搜索范围：", "Search in:")).small().strong());
+                    let mut scope = self.search_scope.clone();
+                    egui::ComboBox::from_id_salt("fast_search_scope")
+                        .selected_text(scope.label())
+                        .width(150.0)
+                        .show_ui(ui, |ui| {
+                            ui.selectable_value(
+                                &mut scope,
+                                SearchScope::AllDrives,
+                                bi("全部磁盘", "All drives"),
+                            );
+                            for root in &self.available_roots {
+                                ui.selectable_value(
+                                    &mut scope,
+                                    SearchScope::Drive(root.clone()),
+                                    format!("{} {}", bi("指定盘", "Drive"), root),
+                                );
+                            }
+                            ui.selectable_value(
+                                &mut scope,
+                                SearchScope::Folder,
+                                bi("指定目录", "Custom folder"),
+                            );
+                            ui.selectable_value(
+                                &mut scope,
+                                SearchScope::ActivePane,
+                                bi("活动窗格", "Active pane"),
+                            );
+                        })
+                        .response
+                        .on_hover_text(bi(
+                            "限定搜索结果所在范围；与下方「更新范围」相互独立",
+                            "Limits result locations; independent of the index update scope below",
+                        ));
+                    self.choose_scope(scope);
                     ui.checkbox(&mut self.include_dirs, bi("包含文件夹", "Include folders"));
                     ui.checkbox(&mut self.case_sensitive, bi("区分大小写", "Match case"));
-                    ui.checkbox(
-                        &mut self.scope_to_pane,
-                        bi("仅当前窗格目录", "Current folder only"),
-                    )
-                    .on_hover_text(bi("限定在活动窗格当前文件夹及其子目录中搜索", "Search inside the active pane's folder and subfolders"));
-                    ui.separator();
-                    let mut auto = self.store.auto_update();
-                    if ui
-                        .checkbox(&mut auto, bi("自动更新索引", "Auto-update index"))
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        ui.label(
+                            egui::RichText::new(self.active_pane.display().to_string())
+                                .small()
+                                .color(crate::ui::TEXT_DIM()),
+                        )
                         .on_hover_text(bi(
-                            "默认关闭，不后台扫盘；开启后低频增量更新（USN 10 秒 / 目录 120 秒）",
-                            "Off by default: no background disk I/O. When on, low-frequency deltas (USN 10 s / directory 120 s)",
-                        ))
-                        .clicked()
-                    {
-                        self.store.set_auto_update(auto);
-                    }
-                    ui.separator();
+                            "当前活动窗格目录",
+                            "Current active pane folder",
+                        ));
+                    });
+                });
+                if matches!(self.search_scope, SearchScope::Folder) {
+                    ui.horizontal(|ui| {
+                        ui.add_space(6.0);
+                        ui.label(egui::RichText::new(bi("指定目录：", "Folder:")).small().strong());
+                        let w = (ui.available_width() - 110.0).max(120.0);
+                        ui.add_sized(
+                            [w, 20.0],
+                            egui::TextEdit::singleline(&mut self.custom_folder)
+                                .hint_text(bi("输入完整目录路径，如 D:\\图书", "Enter a full folder path, e.g. D:\\Books")),
+                        );
+                        if ui.button(bi("取活动窗格", "Use active pane")).clicked() {
+                            self.custom_folder = self.active_pane.to_string_lossy().into_owned();
+                            self.last_input_at = Instant::now() - Duration::from_millis(70);
+                        }
+                    });
+                }
+            });
+
+            // ---- Index scope section --------------------------------------
+            ui.allocate_ui_at_rect(index_rect, |ui| {
+                ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Truncate);
+                let bar = Rect::from_min_size(index_rect.min, Vec2::new(index_rect.width(), 20.0));
+                ui.painter().rect_filled(bar, crate::ui::cr(0), crate::theme::current().dialog_bar);
+                ui.allocate_ui_at_rect(bar, |ui| {
+                    ui.horizontal(|ui| {
+                        ui.add_space(6.0);
+                        ui.label(
+                            egui::RichText::new(bi("索引范围区", "Index scope"))
+                                .small()
+                                .strong()
+                                .color(crate::ui::ACCENT()),
+                        );
+                        ui.label(
+                            egui::RichText::new(bi(
+                                "索引为全盘快照；「更新范围」只决定本次刷新哪些盘，不影响搜索范围",
+                                "Full-disk snapshot; update scope only chooses which drives to refresh, not the search scope",
+                            ))
+                            .small()
+                            .color(crate::ui::TEXT_DIM()),
+                        );
+                    });
+                });
+                ui.add_space(22.0);
+                ui.horizontal(|ui| {
+                    ui.add_space(6.0);
                     if busy {
                         if ui.button(bi("停止更新", "Stop update")).clicked() {
                             self.store.stop();
@@ -508,14 +728,15 @@ impl FastSearchDialog {
                     } else if ui
                         .button(bi("更新索引", "Update index"))
                         .on_hover_text(bi(
-                            "增量扫描所选磁盘并保存快照；不自动后台运行",
-                            "Incrementally scan the selected drive(s) and save a snapshot; never runs in the background",
+                            "增量扫描所选磁盘并合并进全盘快照；不自动后台运行",
+                            "Incrementally refresh the selected drive(s) and merge into the full-disk snapshot",
                         ))
                         .clicked()
                     {
                         let roots = self.update_root.clone().map(|r| vec![r]);
                         self.store.request_refresh(false, roots);
                     }
+                    ui.label(egui::RichText::new(bi("更新范围：", "Update:")).small().strong());
                     let chosen = self
                         .update_root
                         .clone()
@@ -539,6 +760,18 @@ impl FastSearchDialog {
                         })
                         .response
                         .on_hover_text(bi("选择「更新索引」要扫描的磁盘", "Drive(s) scanned by Update index"));
+                    ui.separator();
+                    let mut auto = self.store.auto_update();
+                    if ui
+                        .checkbox(&mut auto, bi("自动更新索引", "Auto-update index"))
+                        .on_hover_text(bi(
+                            "默认关闭，不后台扫盘；开启后低频增量更新（USN 10 秒 / 目录 120 秒）",
+                            "Off by default: no background disk I/O. When on, low-frequency deltas (USN 10 s / directory 120 s)",
+                        ))
+                        .clicked()
+                    {
+                        self.store.set_auto_update(auto);
+                    }
                     if ui.button(bi("重建索引", "Rebuild index")).clicked() {
                         self.rebuild_confirm = true;
                     }
@@ -552,6 +785,10 @@ impl FastSearchDialog {
                         }
                     }
                 });
+            });
+
+            ui.allocate_ui_at_rect(action_rect, |ui| {
+                ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Truncate);
                 ui.separator();
                 let sel = self.selected.len();
                 ui.horizontal_wrapped(|ui| {
@@ -614,6 +851,9 @@ impl FastSearchDialog {
             });
 
             ui.allocate_ui_at_rect(status_rect, |ui| {
+                // Single-line status bar: truncate instead of extending the
+                // window width when the index note or phase text changes.
+                ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Truncate);
                 ui.horizontal(|ui| {
                     // Visible mode indicator; clicking it toggles admin/normal
                     // mode just like the button in the top menu bar.
@@ -660,6 +900,17 @@ impl FastSearchDialog {
                         bi("个结果", "results"),
                         phase,
                     ));
+                    if !status.roots.is_empty() {
+                        let roots = status.roots.join(" ");
+                        ui.label(
+                            egui::RichText::new(bi(
+                                &format!("· 索引盘 {roots}"),
+                                &format!("· indexed drives {roots}"),
+                            ))
+                            .small()
+                            .color(crate::ui::TEXT_DIM()),
+                        );
+                    }
                     if status.usn {
                         ui.label(egui::RichText::new("USN").small().strong());
                     }
@@ -773,8 +1024,8 @@ impl FastSearchDialog {
                             ui.centered_and_justified(|ui| {
                                 ui.label(
                                     egui::RichText::new(bi(
-                                        "输入文件名或路径中的关键字，回车立即搜索（也可稍候自动显示结果）。\n默认不后台扫盘，点击「更新索引」获取最新文件；结果较多时可用鼠标滚轮或滚动条浏览，点击列标题排序，Ctrl/Shift 多选后可删除、复制或移动。",
-                                        "Type a keyword in a file name or path and press Enter to search instantly.\nNo background scan by default; click \"Update index\" to refresh. Scroll with the wheel or scrollbar, click column headers to sort, Ctrl/Shift for multi-select.",
+                                        "输入文件名或路径中的关键字，回车立即搜索（也可稍候自动显示结果）。\n上方「搜索范围区」决定结果显示在全盘、指定盘、指定目录还是活动窗格；「索引范围区」负责维护全盘快照，两者互不干扰。结果较多时可用滚轮或滚动条浏览，点击列标题排序，Ctrl/Shift 多选后可删除、复制或移动。",
+                                        "Type a keyword in a file name or path and press Enter to search instantly.\n\"Search scope\" above limits results to all drives, one drive, a custom folder or the active pane; \"Index scope\" maintains the full-disk snapshot independently. Scroll with the wheel or scrollbar, click column headers to sort, Ctrl/Shift for multi-select.",
                                     ))
                                     .color(crate::ui::TEXT_DIM()),
                                 );
@@ -785,8 +1036,8 @@ impl FastSearchDialog {
                             ui.centered_and_justified(|ui| {
                                 ui.label(
                                     egui::RichText::new(bi(
-                                        "未找到匹配项。可换个关键字，或点击「更新索引」刷新快照。",
-                                        "No matches. Try another keyword, or click \"Update index\" to refresh the snapshot.",
+                                        "未找到匹配项。可换个关键字、放宽「搜索范围」，或在「索引范围区」点击「更新索引」刷新快照。",
+                                        "No matches. Try another keyword, widen the search scope, or click \"Update index\" in the index scope section.",
                                     ))
                                     .color(crate::ui::TEXT_DIM()),
                                 );
@@ -875,11 +1126,12 @@ impl FastSearchDialog {
             });
 
             ui.allocate_ui_at_rect(footer_rect, |ui| {
+                ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Truncate);
                 ui.horizontal(|ui| {
                     ui.label(
                         egui::RichText::new(bi(
-                            "搜索框 Enter 立即搜索 · 列表 Enter 打开 · ↑↓ 选择 · Ctrl/Shift+单击多选 · Del 删除 · F5/F6 复制/移动 · Ctrl+A 全选",
-                            "Search box Enter: search · List Enter: open · ↑↓: navigate · Ctrl/Shift+click: multi-select · Del: delete · F5/F6: copy/move · Ctrl+A: select all",
+                            "搜索框 Enter 立即搜索 · Tab 切到结果列表 · 列表 Enter 打开 · ↑↓ 选择 · Ctrl/Shift+单击多选 · Del 删除 · F5/F6 复制/移动 · Ctrl+A 全选",
+                            "Search box Enter: search · Tab: focus results · List Enter: open · ↑↓: navigate · Ctrl/Shift+click: multi-select · Del: delete · F5/F6: copy/move · Ctrl+A: select all",
                         ))
                         .small()
                         .color(crate::ui::TEXT_DIM()),
@@ -936,8 +1188,8 @@ mod tests {
 
     #[test]
     fn query_recompute_waits_for_debounce_but_never_stalls() {
-        let old = "小星\x1ffalse\x1ffalse\x1ffalse\x1fC:\\";
-        let new = "小星星\x1ffalse\x1ffalse\x1ffalse\x1fC:\\";
+        let old = "小星\x1ffalse\x1ffalse\x1f\x1f";
+        let new = "小星星\x1ffalse\x1ffalse\x1f\x1f";
         assert!(!should_recompute(1, 1, new, old, Duration::from_millis(10)));
         assert!(should_recompute(1, 1, new, old, Duration::from_millis(70)));
         assert!(!should_recompute(1, 1, old, old, Duration::from_secs(10)));
@@ -946,7 +1198,7 @@ mod tests {
     }
 
     #[test]
-    fn query_signature_includes_typing_and_filters() {
+    fn query_signature_includes_typing_filters_and_search_scope() {
         let mut dlg = FastSearchDialog::new(
             FastIndexStore::new(),
             PathBuf::from(r"C:\Work"),
@@ -958,7 +1210,69 @@ mod tests {
         dlg.include_dirs = true;
         assert_ne!(dlg.query_signature(), typed);
         let with_dirs = dlg.query_signature();
-        dlg.scope_to_pane = true;
+        dlg.choose_scope(SearchScope::ActivePane);
         assert_ne!(dlg.query_signature(), with_dirs);
+        let pane = dlg.query_signature();
+        dlg.choose_scope(SearchScope::Drive(r"D:\".into()));
+        assert_ne!(dlg.query_signature(), pane);
+        dlg.choose_scope(SearchScope::Folder);
+        let empty_folder = dlg.query_signature();
+        dlg.choose_scope(SearchScope::AllDrives);
+        // An empty custom folder falls back to the whole snapshot.
+        assert_eq!(empty_folder, dlg.query_signature());
+        dlg.choose_scope(SearchScope::Folder);
+        dlg.set_custom_folder(r"D:\图书".into());
+        assert_ne!(dlg.query_signature(), empty_folder);
+    }
+
+    #[test]
+    fn search_scope_prefix_is_independent_of_index_update_scope() {
+        let pane = PathBuf::from(r"D:\图书工具集");
+        assert_eq!(SearchScope::AllDrives.prefix(&pane, ""), None);
+        assert_eq!(
+            SearchScope::Drive(r"D:\".into()).prefix(&pane, ""),
+            Some(r"d:\".into())
+        );
+        assert_eq!(
+            SearchScope::Folder.prefix(&pane, r"D:\图书"),
+            Some(r"d:\图书\".into())
+        );
+        assert_eq!(
+            SearchScope::ActivePane.prefix(&pane, ""),
+            Some(r"d:\图书工具集\".into())
+        );
+        // Drive / folder prefixes must not match similarly named siblings.
+        assert!(!r"d:\图书工具集\x.txt"
+            .starts_with(SearchScope::Folder.prefix(&pane, r"D:\图书").unwrap().as_str()));
+    }
+
+    #[test]
+    fn ime_composition_suppresses_shortcuts_until_commit() {
+        let mut composing = false;
+        let (c, committed) = ime_state_from_events(&[egui::Event::Ime(egui::ImeEvent::Enabled)], composing);
+        composing = c;
+        assert!(composing && !committed);
+        let (c, committed) = ime_state_from_events(
+            &[egui::Event::Ime(egui::ImeEvent::Preedit("xiao".into()))],
+            composing,
+        );
+        composing = c;
+        assert!(composing && !committed);
+        // The frame that confirms a Chinese candidate can carry both Enter and
+        // Commit; shortcuts must stay disabled for that entire frame.
+        let (c, committed) = ime_state_from_events(
+            &[
+                egui::Event::Key {
+                    key: egui::Key::Enter,
+                    physical_key: None,
+                    pressed: true,
+                    repeat: false,
+                    modifiers: egui::Modifiers::NONE,
+                },
+                egui::Event::Ime(egui::ImeEvent::Commit("小星星".into())),
+            ],
+            composing,
+        );
+        assert!(!c && committed);
     }
 }

@@ -1198,6 +1198,22 @@ impl App {
                 if let Ok(q) = std::env::var("FILEPILOT_FAST_QUERY") {
                     dlg.set_query(q);
                 }
+                if let Ok(scope) = std::env::var("FILEPILOT_FAST_SCOPE") {
+                    use crate::fast_search_ui::SearchScope;
+                    let s = if scope == "folder" {
+                        SearchScope::Folder
+                    } else if scope == "pane" {
+                        SearchScope::ActivePane
+                    } else if let Some(drive) = scope.strip_prefix("drive:") {
+                        SearchScope::Drive(drive.into())
+                    } else {
+                        SearchScope::AllDrives
+                    };
+                    dlg.set_scope(s);
+                }
+                if let Ok(folder) = std::env::var("FILEPILOT_FAST_FOLDER") {
+                    dlg.set_custom_folder(folder);
+                }
                 app.tool = Some(crate::tools::ToolWindow::FastSearch(dlg));
             } else if which == "recycle" {
                 app.dialog = Some(Dialog::Recycle {
@@ -5551,7 +5567,11 @@ if std::env::var_os("FILEPILOT_EXTRACT_MENU_DEMO").is_some() {
             return;
         }
         let mut out = crate::tools::ToolOutput::default();
+        let active_pane = self.panes[self.active].tab().path.clone();
         if let Some(tool) = self.tool.as_mut() {
+            if let crate::tools::ToolWindow::FastSearch(dlg) = tool {
+                dlg.set_active_pane(active_pane);
+            }
             tool.show(ctx, &mut out);
         }
         if out.changed {
