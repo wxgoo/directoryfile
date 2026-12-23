@@ -17,7 +17,7 @@ figcaption { margin-top: 8px; font-size: 13px; color: #667; }
 </head>
 <body>
 <h1>Directory File User Manual</h1>
-<p>Version 0.1.37 · A Windows two-pane file manager written in Rust with eframe/egui. The window, lists and icons are drawn by the program itself; it does not rely on Windows Explorer or any external runtime.</p>
+<p>Version 0.1.38 · A Windows two-pane file manager written in Rust with eframe/egui. The window, lists and icons are drawn by the program itself; it does not rely on Windows Explorer or any external runtime.</p>
 
 <h2 id="start">Getting started</h2>
 
@@ -122,7 +122,7 @@ figcaption { margin-top: 8px; font-size: 13px; color: #667; }
 <li><b>Optional auto-update</b>: tick <b>Auto-update index</b> to enable low-frequency background deltas (USN 10 s / directory mtime 120 s). Off by default; the choice is persisted in the registry.</li>
 <li><b>Admin acceleration and mode switch</b>: administrator mode enables NTFS USN change journal acceleration when updating all drives. Click <b>⬆ Admin mode</b> to relaunch elevated through UAC; once elevated the button reads <b>⬇ Normal mode</b> and relaunches through Explorer with a standard user token.</li>
 <li><b>Mode indicator</b>: the title and status bar show <b>Manual index</b> or <b>Low-frequency auto index</b> together with the last update time; the status-bar badge is clickable to switch privilege modes.</li>
-<li><b>Instant filtering</b>: type one keyword with a 70ms debounce, case-insensitive, matching the file name or full path. Toggles: "Include folders", "Case sensitive", "Current pane only", plus "Rebuild index" for a full rescan.</li>
+<li><b>Instant filtering</b>: type one keyword and press <kbd>Enter</kbd> to search immediately (or wait ~70ms for automatic results; IME commits search at once), case-insensitive, matching the file name or full path. Scroll the result list with the wheel or scrollbar. Toggles: "Include folders", "Case sensitive", "Current pane only", plus "Rebuild index" for a full rescan.</li>
 <li><b>Sorting</b>: click the "Name / Directory / Modified / Type / Size" column headers to toggle ascending or descending order. The virtualized list stays smooth with millions of entries.</li>
 <li><b>Selection</b>: checkboxes, <kbd>Ctrl</kbd>+click, <kbd>Shift</kbd>+click range, <kbd>Ctrl+A</kbd> select all, <kbd>Ctrl+I</kbd> invert.</li>
 <li><b>Result operations</b>: Open (<kbd>Enter</kbd>), Reveal in pane, Show in File Explorer, Copy to other pane (<kbd>F5</kbd>), Move to other pane (<kbd>F6</kbd>), Delete to Recycle Bin (<kbd>Del</kbd>, undo with <kbd>Ctrl+Z</kbd>) / Permanent delete (<kbd>Shift+Del</kbd>), Copy path (<kbd>Ctrl+C</kbd>) and Properties. All reuse the main program's delete, conflict and transfer pipelines.</li>

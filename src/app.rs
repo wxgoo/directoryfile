@@ -1194,9 +1194,11 @@ impl App {
                 });
             } else if which == "fastsearch" {
                 let root = app.panes[app.active].tab().path.clone();
-                app.tool = Some(crate::tools::ToolWindow::FastSearch(
-                    crate::fast_search_ui::FastSearchDialog::new(app.fast_index.clone(), root),
-                ));
+                let mut dlg = crate::fast_search_ui::FastSearchDialog::new(app.fast_index.clone(), root);
+                if let Ok(q) = std::env::var("FILEPILOT_FAST_QUERY") {
+                    dlg.set_query(q);
+                }
+                app.tool = Some(crate::tools::ToolWindow::FastSearch(dlg));
             } else if which == "recycle" {
                 app.dialog = Some(Dialog::Recycle {
                     entries: crate::recycle::entries(),

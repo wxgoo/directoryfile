@@ -104,6 +104,21 @@ fn path_key(p: &str) -> String {
     p.to_ascii_lowercase()
 }
 
+/// Decide whether the result list must be recomputed. Any index generation
+/// change triggers immediately; query changes wait out a short debounce so a
+/// million-entry index is not searched on every keystroke.
+fn should_recompute(
+    gen: u64,
+    last_gen: u64,
+    sig: &str,
+    last_sig: &str,
+    since_input: Duration,
+) -> bool {
+    gen != last_gen || (sig != last_sig && since_input >= Duration::from_millis(70))
+}
+
+const RESULTS_FOCUS_ID: &str = "fast_search_results_focus";
+
 pub struct FastSearchDialog {
     store: FastIndexStore,
     input: String,
@@ -120,6 +135,7 @@ pub struct FastSearchDialog {
     search_focused: bool,
     last_gen: u64,
     last_input_at: Instant,
+    last_seen_input: String,
     recomputed_for: String,
     rebuild_confirm: bool,
     /// `None` means all fixed drives; `Some` updates only that drive.
@@ -150,6 +166,7 @@ impl FastSearchDialog {
             search_focused: false,
             last_gen: u64::MAX,
             last_input_at: Instant::now(),
+            last_seen_input: String::new(),
             recomputed_for: String::new(),
             rebuild_confirm: false,
             update_root: None,
@@ -172,6 +189,19 @@ impl FastSearchDialog {
         )
     }
 
+    /// All inputs that affect the result set, so toggling a filter also
+    /// invalidates the cached results (not just typing in the search box).
+    fn query_signature(&self) -> String {
+        format!(
+            "{}\x1f{}\x1f{}\x1f{}\x1f{}",
+            self.input,
+            self.case_sensitive,
+            self.include_dirs,
+            self.scope_to_pane,
+            self.scope_root.display()
+        )
+    }
+
     fn recompute(&mut self) {
         let q = self.query_object();
         self.results = if q.is_empty() {
@@ -188,7 +218,7 @@ impl FastSearchDialog {
             let valid: HashSet<String> = self.results.iter().map(|r| path_key(&r.path)).collect();
             self.selected.retain(|k| valid.contains(k));
         }
-        self.recomputed_for = self.input.clone();
+        self.recomputed_for = self.query_signature();
         self.last_gen = self.store.generation();
     }
 
@@ -247,6 +277,17 @@ impl FastSearchDialog {
                 i.key_pressed(egui::Key::A) && (i.modifiers.ctrl || i.modifiers.command)
             });
             if ctrl_a {
+                return;
+            }
+            // Enter commits the keyword immediately instead of waiting for the
+            // debounce, then hands keyboard focus to the results so Arrow keys
+            // and Enter can navigate / open.
+            if ctx.input(|i| i.key_pressed(egui::Key::Enter)) {
+                self.recompute();
+                if !self.results.is_empty() {
+                    self.cursor = Some(0);
+                    ctx.memory_mut(|m| m.request_focus(egui::Id::new(RESULTS_FOCUS_ID)));
+                }
                 return;
             }
         }
@@ -340,14 +381,30 @@ impl FastSearchDialog {
         // Load the persisted snapshot only when the window is actually opened.
         self.store.ensure_loaded();
         let gen = self.store.generation();
-        let input_changed = self.recomputed_for != self.input;
-        if input_changed {
+        let sig = self.query_signature();
+        // Only reset the debounce clock when the text actually changes, not on
+        // every frame while waiting for the debounce to expire.
+        if self.input != self.last_seen_input {
+            self.last_seen_input = self.input.clone();
             self.last_input_at = Instant::now();
         }
-        // Debounce typing slightly so very large indices never lag the caret.
-        if gen != self.last_gen
-            || (!input_changed && self.recomputed_for != self.input && self.last_input_at.elapsed() >= Duration::from_millis(70))
-        {
+        // Chinese IME commits the phrase with CompositionEnd rather than a key
+        // event; treat that as an immediate query commit.
+        let ime_committed = ctx.input(|i| {
+            i.events
+                .iter()
+                .any(|e| matches!(e, egui::Event::Ime(egui::ImeEvent::Commit(_))))
+        });
+        if ime_committed && sig != self.recomputed_for {
+            self.last_input_at = Instant::now() - Duration::from_millis(70);
+        }
+        if should_recompute(
+            gen,
+            self.last_gen,
+            &sig,
+            &self.recomputed_for,
+            self.last_input_at.elapsed(),
+        ) {
             self.recompute();
         }
         self.handle_shortcuts(ctx, out);
@@ -405,7 +462,7 @@ impl FastSearchDialog {
                 ui.horizontal(|ui| {
                     let resp = ui.add(
                         egui::TextEdit::singleline(&mut self.input)
-                            .hint_text(bi("输入文件名或路径中的关键字，即刻显示结果…", "Type part of a file name or path..."))
+                            .hint_text(bi("输入文件名或路径中的关键字，回车立即搜索…", "Type a keyword in the name or path, press Enter to search..."))
                             .desired_width(ui.available_width() - 76.0)
                             .font(egui::TextStyle::Heading),
                     );
@@ -704,25 +761,48 @@ impl FastSearchDialog {
                         egui::pos2(inner.left(), header.bottom()),
                         inner.right_bottom(),
                     );
+                    // Focus target for keyboard navigation once Enter commits
+                    // a keyword from the search box.
+                    ui.interact(
+                        Rect::from_min_size(body.min, Vec2::ZERO),
+                        egui::Id::new(RESULTS_FOCUS_ID),
+                        Sense::click(),
+                    );
                     if self.input.trim().is_empty() {
                         ui.allocate_ui_at_rect(body, |ui| {
-                            ui.vertical_centered(|ui| {
-                                ui.add_space(40.0);
+                            ui.centered_and_justified(|ui| {
                                 ui.label(
                                     egui::RichText::new(bi(
-                                        "输入关键字即可在上次更新的索引快照中即时查找；默认不后台扫盘，点击「更新索引」获取最新文件。点击列标题排序，Ctrl/Shift 多选后可删除、复制或移动。",
-                                        "Type a keyword to search the last saved snapshot instantly. No background scan by default; click \"Update index\" to refresh. Click column headers to sort; Ctrl/Shift for multi-select.",
+                                        "输入文件名或路径中的关键字，回车立即搜索（也可稍候自动显示结果）。\n默认不后台扫盘，点击「更新索引」获取最新文件；结果较多时可用鼠标滚轮或滚动条浏览，点击列标题排序，Ctrl/Shift 多选后可删除、复制或移动。",
+                                        "Type a keyword in a file name or path and press Enter to search instantly.\nNo background scan by default; click \"Update index\" to refresh. Scroll with the wheel or scrollbar, click column headers to sort, Ctrl/Shift for multi-select.",
+                                    ))
+                                    .color(crate::ui::TEXT_DIM()),
+                                );
+                            });
+                        });
+                    } else if self.results.is_empty() && !busy {
+                        ui.allocate_ui_at_rect(body, |ui| {
+                            ui.centered_and_justified(|ui| {
+                                ui.label(
+                                    egui::RichText::new(bi(
+                                        "未找到匹配项。可换个关键字，或点击「更新索引」刷新快照。",
+                                        "No matches. Try another keyword, or click \"Update index\" to refresh the snapshot.",
                                     ))
                                     .color(crate::ui::TEXT_DIM()),
                                 );
                             });
                         });
                     } else {
+                        // show_rows uses `item_spacing.y` as part of its row
+                        // pitch; keep it zero so virtualized rows stay exactly
+                        // ROW_H tall and the scrollbar maps 1:1 to the list.
+                        let old_spacing = ui.spacing().item_spacing;
+                        ui.spacing_mut().item_spacing.y = 0.0;
                         egui::ScrollArea::vertical()
                             .id_salt("fast_search_results")
                             .auto_shrink([false, false])
                             .show_rows(ui, ROW_H, self.results.len(), |ui, range| {
-                                let mut row_top = body.min.y;
+                                let mut row_top = ui.max_rect().top();
                                 for i in range {
                                     let r = self.results[i].clone();
                                     let key = path_key(&r.path);
@@ -789,6 +869,7 @@ impl FastSearchDialog {
                                     });
                                 }
                             });
+                        ui.spacing_mut().item_spacing = old_spacing;
                     }
                 });
             });
@@ -797,8 +878,8 @@ impl FastSearchDialog {
                 ui.horizontal(|ui| {
                     ui.label(
                         egui::RichText::new(bi(
-                            "Ctrl+单击多选 · Shift+单击连选 · Enter 打开 · Del 删除 · F5/F6 复制/移动到另一窗格 · Ctrl+A 全选",
-                            "Ctrl+click multi-select · Shift+click range · Enter open · Del delete · F5/F6 copy/move to other pane · Ctrl+A select all",
+                            "搜索框 Enter 立即搜索 · 列表 Enter 打开 · ↑↓ 选择 · Ctrl/Shift+单击多选 · Del 删除 · F5/F6 复制/移动 · Ctrl+A 全选",
+                            "Search box Enter: search · List Enter: open · ↑↓: navigate · Ctrl/Shift+click: multi-select · Del: delete · F5/F6: copy/move · Ctrl+A: select all",
                         ))
                         .small()
                         .color(crate::ui::TEXT_DIM()),
@@ -851,5 +932,33 @@ mod tests {
         assert_eq!(v[0].modified, 10);
         sort_results(&mut v, SortColumn::Type, true);
         assert_eq!(v[0].name, "a.pdf");
+    }
+
+    #[test]
+    fn query_recompute_waits_for_debounce_but_never_stalls() {
+        let old = "小星\x1ffalse\x1ffalse\x1ffalse\x1fC:\\";
+        let new = "小星星\x1ffalse\x1ffalse\x1ffalse\x1fC:\\";
+        assert!(!should_recompute(1, 1, new, old, Duration::from_millis(10)));
+        assert!(should_recompute(1, 1, new, old, Duration::from_millis(70)));
+        assert!(!should_recompute(1, 1, old, old, Duration::from_secs(10)));
+        // Index generation changes always recompute immediately.
+        assert!(should_recompute(2, 1, old, old, Duration::ZERO));
+    }
+
+    #[test]
+    fn query_signature_includes_typing_and_filters() {
+        let mut dlg = FastSearchDialog::new(
+            FastIndexStore::new(),
+            PathBuf::from(r"C:\Work"),
+        );
+        let base = dlg.query_signature();
+        dlg.input = "小星星".into();
+        assert_ne!(dlg.query_signature(), base);
+        let typed = dlg.query_signature();
+        dlg.include_dirs = true;
+        assert_ne!(dlg.query_signature(), typed);
+        let with_dirs = dlg.query_signature();
+        dlg.scope_to_pane = true;
+        assert_ne!(dlg.query_signature(), with_dirs);
     }
 }
