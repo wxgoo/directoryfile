@@ -88,8 +88,14 @@ pub(crate) fn quote_arg(arg: &str) -> String {
 /// Without elevation an "access denied" copy may succeed once Windows hands
 /// out an elevated token; if we already have one, retrying the same way
 /// cannot help.
-#[cfg(windows)]
+/// Cached elevation state: the process token does not change while running.
 pub fn is_elevated() -> bool {
+    static CACHED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *CACHED.get_or_init(is_elevated_once)
+}
+
+#[cfg(windows)]
+fn is_elevated_once() -> bool {
     #[repr(C)]
     struct TokenElevation {
         token_is_elevated: u32,
@@ -134,8 +140,32 @@ pub fn is_elevated() -> bool {
 }
 
 #[cfg(not(windows))]
-pub fn is_elevated() -> bool {
+fn is_elevated_once() -> bool {
     false
+}
+
+/// Marker left behind when the user asks to restart with administrator rights.
+/// The unelevated instance writes it and closes first so the single-instance
+/// loopback port is released; otherwise the elevated copy would simply forward
+/// its launch to the old unelevated window and never gain elevation.
+fn relaunch_marker() -> PathBuf {
+    std::env::temp_dir().join("directoryfile-relaunch-elevated.flag")
+}
+
+/// Record an elevated restart request, to be consumed by the next startup.
+pub fn request_elevated_relaunch() -> std::io::Result<()> {
+    std::fs::write(relaunch_marker(), b"1")
+}
+
+/// Consume a pending elevated restart request, if any.
+pub fn take_elevated_relaunch_request() -> bool {
+    let marker = relaunch_marker();
+    if marker.exists() {
+        let _ = std::fs::remove_file(&marker);
+        true
+    } else {
+        false
+    }
 }
 
 #[cfg(windows)]
@@ -165,10 +195,18 @@ fn shell_execute_runas_start(
     program: &std::path::Path,
     parameters: &str,
 ) -> Result<*mut std::ffi::c_void, ElevationError> {
+    shell_execute_runas_start_with_show(program, parameters, 0)
+}
+
+#[cfg(windows)]
+fn shell_execute_runas_start_with_show(
+    program: &std::path::Path,
+    parameters: &str,
+    n_show: i32,
+) -> Result<*mut std::ffi::c_void, ElevationError> {
     use std::os::windows::ffi::OsStrExt;
     const SEE_MASK_NOCLOSEPROCESS: u32 = 0x0000_0040;
     const SEE_MASK_FLAG_NO_UI: u32 = 0x0000_0400;
-    const SW_HIDE: i32 = 0;
     const ERROR_CANCELLED: i32 = 1223;
     const COINIT_APARTMENTTHREADED: u32 = 0x2;
     const COINIT_DISABLE_OLE1DDE: u32 = 0x4;
@@ -209,7 +247,7 @@ fn shell_execute_runas_start(
     info.lp_verb = verb_w.as_ptr();
     info.lp_file = file_w.as_ptr();
     info.lp_parameters = params_w.as_ptr();
-    info.n_show = SW_HIDE;
+    info.n_show = n_show;
 
     // SAFETY: every string is NUL-terminated UTF-16 and outlives the call;
     // the returned process handle is owned by the caller.
@@ -250,6 +288,34 @@ pub fn shell_execute_runas_now(
     unsafe {
         CloseHandle(handle);
     }
+    Ok(())
+}
+
+/// Start `program` elevated with `runas` as a normal visible window.
+/// Used when the user explicitly asks to restart the whole app as admin.
+#[cfg(windows)]
+pub fn shell_execute_runas_visible_now(
+    program: &std::path::Path,
+    parameters: &str,
+) -> Result<(), ElevationError> {
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn CloseHandle(handle: *mut std::ffi::c_void) -> i32;
+    }
+    const SW_SHOWNORMAL: i32 = 1;
+    let handle = shell_execute_runas_start_with_show(program, parameters, SW_SHOWNORMAL)?;
+    // SAFETY: the handle came from ShellExecuteExW and is not used again.
+    unsafe {
+        CloseHandle(handle);
+    }
+    Ok(())
+}
+
+#[cfg(not(windows))]
+pub fn shell_execute_runas_visible_now(
+    _program: &std::path::Path,
+    _parameters: &str,
+) -> Result<(), ElevationError> {
     Ok(())
 }
 
@@ -398,6 +464,15 @@ mod tests {
         assert_eq!(quote_arg(r"C:\with space\"), r#""C:\with space\\""#);
         assert_eq!(quote_arg(r"C:\with space\\"), r#""C:\with space\\\\""#);
         assert_eq!(quote_arg(""), r#""""#);
+    }
+
+    #[test]
+    fn elevated_relaunch_request_is_consumed_once() {
+        let _ = std::fs::remove_file(relaunch_marker());
+        assert!(!take_elevated_relaunch_request());
+        request_elevated_relaunch().unwrap();
+        assert!(take_elevated_relaunch_request());
+        assert!(!take_elevated_relaunch_request());
     }
 
     #[test]

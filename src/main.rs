@@ -149,6 +149,18 @@ fn main() -> eframe::Result<()> {
     if let Some(t) = theme {
         theme::set_for_session(t);
     }
+    // A top-bar "Run as administrator" request closes the unelevated instance
+    // first and leaves this marker. Now that no old instance owns the
+    // single-instance port, relaunch through UAC with a visible window;
+    // otherwise the elevated copy would just forward to the old window.
+    if screenshot.is_none() && elevate::take_elevated_relaunch_request() {
+        if let Ok(exe) = std::env::current_exe() {
+            match elevate::shell_execute_runas_visible_now(&exe, "") {
+                Ok(()) => return Ok(()),
+                Err(e) => eprintln!("elevated relaunch failed: {e:?}"),
+            }
+        }
+    }
     // Screenshots run several processes concurrently in CI; they must each
     // draw their own window, so they opt out of single-instance detection.
     if screenshot.is_none() {

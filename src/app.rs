@@ -2466,6 +2466,28 @@ impl App {
             Action::Donate => {
                 self.dialog = Some(Dialog::Donate);
             }
+            Action::RestartAsAdmin => {
+                if crate::elevate::is_elevated() {
+                    self.toast(
+                        ctx,
+                        lang::bi(
+                            "已以管理员身份运行，NTFS USN 实时索引已启用",
+                            "Already running as administrator; NTFS USN index is active",
+                        )
+                        .to_string(),
+                    );
+                } else if crate::elevate::request_elevated_relaunch().is_ok() {
+                    // Close first so the single-instance port is released and
+                    // the elevated copy does not forward back to us.
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                } else {
+                    self.toast(
+                        ctx,
+                        lang::bi("无法请求管理员重启", "Could not request elevated restart")
+                            .to_string(),
+                    );
+                }
+            }
             Action::CheckUpdate => {
                 self.start_update(ctx);
             }
@@ -3197,6 +3219,9 @@ impl App {
                     Stroke::new(1.0_f32, ui::BORDER()),
                 );
                 egui::menu::bar(ui, |ui| {
+                    // Spread the menu items a little so the bar breathes instead
+                    // of bunching every label into the left corner.
+                    ui.spacing_mut().item_spacing.x = 10.0;
                     ui.menu_button(lang::t(lang::Key::MenuFile), |ui| {
                         if ui
                             .button(format!("{}    F7", lang::t(lang::Key::NewFolder)))
@@ -3550,35 +3575,69 @@ impl App {
                             ui.close_menu();
                         }
                     });
-                    // Donate sits next to About in the top bar; its QR codes
-                    // no longer clutter the About window.
-                    if ui
-                        .add(egui::Button::new(
-                            egui::RichText::new(lang::bi("打赏", "Donate")).strong(),
-                        ))
-                        .on_hover_text(lang::bi(
-                            "支付宝 / 微信收款码，打赏完全自愿",
-                            "Alipay / WeChat Pay QR codes — donations are entirely optional",
-                        ))
-                        .clicked()
-                    {
-                        actions.push(Action::Donate);
-                    }
-                    // One-click update: checks GitHub and Gitee, downloads the
-                    // new build, replaces this one and restarts.
-                    ui.separator();
-                    if ui
-                        .add(egui::Button::new(
-                            egui::RichText::new(lang::bi("⟳ 自动更新", "⟳ Auto update")).strong(),
-                        ))
-                        .on_hover_text(lang::bi(
-                            "连接 GitHub 或 Gitee 检查最新版本，自动下载并替换当前程序",
-                            "Check GitHub and Gitee for the newest version, download it and replace this program",
-                        ))
-                        .clicked()
-                    {
-                        actions.push(Action::CheckUpdate);
-                    }
+                    // Right-aligned action group: admin restart, donate and
+                    // one-click update occupy the far edge of the top bar.
+                    ui.with_layout(
+                        egui::Layout::right_to_left(egui::Align::Center),
+                        |ui| {
+                            // One-click update: checks GitHub and Gitee, downloads
+                            // the new build, replaces this one and restarts.
+                            if ui
+                                .add(egui::Button::new(
+                                    egui::RichText::new(lang::bi("⟳ 自动更新", "⟳ Auto update"))
+                                        .strong(),
+                                ))
+                                .on_hover_text(lang::bi(
+                                    "连接 GitHub 或 Gitee 检查最新版本，自动下载并替换当前程序",
+                                    "Check GitHub and Gitee for the newest version, download it and replace this program",
+                                ))
+                                .clicked()
+                            {
+                                actions.push(Action::CheckUpdate);
+                            }
+                            // Donate sits next to About; its QR codes no longer
+                            // clutter the About window.
+                            if ui
+                                .add(egui::Button::new(
+                                    egui::RichText::new(lang::bi("打赏", "Donate")).strong(),
+                                ))
+                                .on_hover_text(lang::bi(
+                                    "支付宝 / 微信收款码，打赏完全自愿",
+                                    "Alipay / WeChat Pay QR codes — donations are entirely optional",
+                                ))
+                                .clicked()
+                            {
+                                actions.push(Action::Donate);
+                            }
+                            ui.separator();
+                            // Restart elevated to enable NTFS USN live indexing
+                            // for full-disk search.
+                            let admin = crate::elevate::is_elevated();
+                            let label = if admin {
+                                lang::bi("✓ 管理员模式", "✓ Admin mode")
+                            } else {
+                                lang::bi("⬆ 管理员运行", "⬆ Run as admin")
+                            };
+                            let tip = if admin {
+                                lang::bi(
+                                    "已以管理员身份运行，NTFS USN 实时索引已启用",
+                                    "Running as administrator; NTFS USN live indexing is active",
+                                )
+                            } else {
+                                lang::bi(
+                                    "重启为管理员权限，启用 NTFS USN 实时全盘索引（弹出 UAC 确认）",
+                                    "Restart with administrator rights to enable NTFS USN live indexing (UAC prompt)",
+                                )
+                            };
+                            if ui
+                                .add(egui::Button::new(egui::RichText::new(label).strong()))
+                                .on_hover_text(tip)
+                                .clicked()
+                            {
+                                actions.push(Action::RestartAsAdmin);
+                            }
+                        },
+                    );
                 });
             });
         // Self-test only: a stand-in "view menu" built from the very same

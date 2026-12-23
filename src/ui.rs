@@ -237,6 +237,8 @@ pub enum Action {
     Manual,
     /// Open the donation QR codes with the About button alongside.
     Donate,
+    /// Restart the program with administrator rights (enables NTFS USN search).
+    RestartAsAdmin,
     Quit,
     Message(String, String),
     Focus(usize),
