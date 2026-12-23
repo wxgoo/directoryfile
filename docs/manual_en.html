@@ -1,0 +1,171 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Directory File User Manual</title>
+<style>
+body { font-family: "Segoe UI", sans-serif; line-height: 1.7; color: #222; max-width: 860px; margin: 2em auto; padding: 0 1.5em; }
+h1 { font-size: 26px; } h2 { font-size: 21px; margin-top: 2em; border-bottom: 1px solid #ddd; }
+h3 { font-size: 17px; margin-top: 1.5em; }
+table { border-collapse: collapse; width: 100%; } th, td { border: 1px solid #ddd; padding: 6px 10px; text-align: left; }
+th { background: #f5f7f8; } code, kbd { background: #f2f4f6; padding: 1px 5px; border-radius: 3px; }
+blockquote { border-left: 3px solid #4a90d9; margin: 1em 0; padding: 6px 14px; background: #f7fafc; }
+</style>
+</head>
+<body>
+<h1>Directory File User Manual</h1>
+<p>Version 0.1.29 · A Windows two-pane file manager written in Rust with eframe/egui. The window, lists and icons are drawn by the program itself; it does not rely on Windows Explorer or any external runtime.</p>
+
+<h2 id="start">Getting started</h2>
+
+<h3 id="what">What this is</h3>
+<p>Directory File (internally FilePilot) rebuilds the useful details of the classic Windows file manager: a clickable address bar, Recycle Bin deletes with undo, batch renaming with live preview, a paging preview dock, built-in archiving/extraction, and instant full-disk filename search. A folder tree sits on the left, a command column in the middle, and two independent file panes on the right.</p>
+<blockquote class="note">Core features are built in: ZIP/TAR/TAR.GZ extraction, EPUB/DOCX/PDF/CBZ reading, hash calculation, audio tag editing, batch renaming and CSV listing export. No 7-Zip or WinRAR is required except for 7Z/RAR/ISO extraction.</blockquote>
+
+<h3 id="launch">Launch and command line</h3>
+<p>Double-click <code>DirectoryFile.exe</code> to start. Optional arguments:</p>
+<pre>DirectoryFile.exe [folder] [--theme mac|win11|bright|warm|dark|system|time]
+                          [--lang zh|en] [--screenshot output.png]</pre>
+<p>Without a folder argument, the left and right panes restore their own last folders from <code>%APPDATA%\DirectoryFile\last_dir_left.txt</code> and <code>last_dir_right.txt</code>. Upgrades still read the older <code>last_dir.txt</code>. Delete those files to clear the memory. <code>--theme cool</code> and <code>--theme opus</code> are accepted as legacy aliases for Bright light.</p>
+
+<h3 id="layout">Screen layout</h3>
+<ul>
+<li><b>Top menu bar</b>: File, Edit, View, Go, Tools, Options, Language, About, with <b>Donate</b> and <b>⟳ Auto update</b> buttons side by side at the right.</li>
+<li><b>Toolbar</b>: common actions, customizable via "Customize...".</li>
+<li><b>Left navigation tree</b>: This PC as root, with Quick Access, Desktop/Documents/Downloads/Pictures, drives, Recycle Bin and Network.</li>
+<li><b>Middle command column</b>: shortcuts for the pane under the mouse.</li>
+<li><b>Right panes</b>: two tabbed file lists with Details, List, Icons and Tiles views.</li>
+</ul>
+
+<h2 id="panes">Panes and navigation</h2>
+
+<h3 id="two-panes">Two independent panes</h3>
+<p>Each pane has its own path, tabs, sort order, view mode and expansion state. The toolbar and middle command column act on the pane under the mouse; the active pane has a highlighted border.</p>
+
+<h3 id="address">Address bar and folder tree</h3>
+<ul>
+<li>Every segment of the address bar is a button that jumps to that folder; the small arrow beside it lists the subfolders below.</li>
+<li>Double-click a tree node to expand and open it; clicking a drive expands only that drive and collapses the others.</li>
+<li><b>Quick Access</b> at the top of the tree pins the 4 most recently visited folders at startup for the whole session; it does not jump around while the program runs.</li>
+<li><b>Path tracing</b> highlights the full ancestor chain of the active folder and expands it automatically, matching whole path components so "UsersX" is never treated as under "Users".</li>
+</ul>
+
+<h3 id="tabs">Tabs, mirroring and swap</h3>
+<p>Each pane supports multiple tabs with their own path and view. Panes can also be linked:</p>
+<table>
+<tr><th>Key</th><th>Action</th></tr>
+<tr><td><kbd>Ctrl+Shift+L</kbd></td><td>Mirror the right folder into the left pane</td></tr>
+<tr><td><kbd>Ctrl+Shift+R</kbd></td><td>Mirror the left folder into the right pane</td></tr>
+<tr><td><kbd>Ctrl+Shift+S</kbd></td><td>Swap the two panes including all tabs</td></tr>
+</table>
+<p>Mirroring keeps each pane's own view, sort order and selection. These commands are also in View &gt; Pane actions, the pane context menu, the command palette and the toolbar.</p>
+
+<h3 id="memory">Single instance and folder memory</h3>
+<p>Launching the program again or opening a folder from Explorer does not create a second window: the existing window is activated and follows that folder. The left and right panes remember their own last folder and restore it separately; if a folder is deleted or a drive disappears, only that pane falls back to Downloads.</p>
+
+<h2 id="files">File operations</h2>
+
+<h3 id="select">Selecting</h3>
+<p>Click to select, <kbd>Ctrl</kbd>+click to add, <kbd>Shift</kbd>+click for a range, drag on blank space for a selection rectangle. Files inside an expanded folder in the list are part of the selection too. <kbd>Ctrl+A</kbd> selects all, <kbd>Ctrl+I</kbd> inverts. Shortcuts keep working with the preview dock open; click the file list to give the keyboard back to it when a filter box has focus.</p>
+
+<h3 id="copy-move">Copy, move and drag and drop</h3>
+<ul>
+<li><kbd>F5</kbd> copies the selection to the other pane, <kbd>F6</kbd> moves it; <kbd>Ctrl+C</kbd>/<kbd>Ctrl+X</kbd>/<kbd>Ctrl+V</kbd> use the system clipboard.</li>
+<li>Drag selected files onto another pane's list, a folder row, or a folder in the left tree: <b>same volume moves, across volumes copies</b>, with no modifier key. Files dragged in from Explorer or the desktop follow the same rule. A small label follows the pointer showing the count and whether it is a move or copy.</li>
+<li>Conflicts are resolved in a dialog offering rename, replace or skip.</li>
+</ul>
+
+<h3 id="delete">Delete, Recycle Bin and undo</h3>
+<p><kbd>Delete</kbd> sends items to the Recycle Bin; <kbd>Shift+Delete</kbd> deletes permanently. Shift state is also queried from Windows (<code>GetAsyncKeyState</code>) so permanent delete never silently degrades to a normal delete. Press <kbd>Ctrl+Z</kbd> to restore the last deletion to its original location without opening the Recycle Bin; permanent deletes report that they cannot be undone. The Recycle Bin node in the left tree lists all volumes and supports restore, purge and empty.</p>
+
+<h3 id="rename">In-place and batch rename</h3>
+<p><kbd>F2</kbd> renames in the list without a dialog. With multiple items selected it opens batch renaming with 20+ sortable rules (numbering, case, extension, find and replace, prefixes/suffixes). Rule chains can be saved as named presets; preview and execution share one engine, and conflicting names are highlighted in red. <kbd>Ctrl+M</kbd> also opens the batch rename tool.</p>
+
+<h3 id="clipboard">Clipboard interoperability</h3>
+<p>Copy and cut write to the system clipboard with the cut flag, so files can be exchanged with Windows Explorer and other programs in both directions.</p>
+
+<h3 id="context">Context menu and Open with</h3>
+<p>File rows and blank space share one self-drawn context menu: Open, Open with, Copy/Cut/Paste, Copy/Move to the other pane, Rename, Delete, Permanent delete, Copy path, Invert selection, Compress to ZIP, Extract, Open terminal, Show in File Explorer and Properties (<kbd>Alt+Enter</kbd>).</p>
+<ul>
+<li>Executables (exe / com / bat / cmd / msi) get "Run as administrator".</li>
+<li>"Open terminal" starts cmd or PowerShell in the current folder, each normally and as administrator (with a UAC prompt).</li>
+<li>"Open with" lists registered programs and launches them directly, without the Windows "Choose an app" dialog.</li>
+<li>Context actions apply to the whole selection; right-clicking an unselected item selects it first.</li>
+</ul>
+
+<h3 id="archive">Archives</h3>
+<p>Right-click "Compress to ZIP..." packs the selection while preserving folder structure. Right-click an archive for "Extract here", "Extract to &lt;name&gt;" and "Extract with an external program". <code>ZIP / JAR / TAR / TAR.GZ / TGZ / .gz</code> are unpacked internally; <code>7Z / RAR / ISO</code> are handed to 7-Zip, WinRAR or the tar bundled with Windows.</p>
+
+<h3 id="compare">Compare and sync</h3>
+<p><kbd>Ctrl+Shift+D</kbd> compares the two panes by relative path, listing "Same / Different / Left only / Right only". Compare by name, size, time, size+time or <b>file content</b> (streaming hash). Check the rows to sync left→right or right→left with copy/overwrite and recycle-bin deletes.</p>
+
+<h3 id="export">Export listing and properties</h3>
+<p>Export the current folder to a CSV listing for Excel or other tools. <kbd>Alt+Enter</kbd> opens properties with built-in MD5/SHA hash calculation; <kbd>Ctrl+E</kbd> computes folder sizes.</p>
+
+<h2 id="search">Find and full-disk search</h2>
+
+<h3 id="filter">Filter current folder</h3>
+<p><kbd>Alt+F7</kbd> filters the current folder by name, size and time; results can be batch renamed or copied.</p>
+
+<h3 id="fast-search">Instant full-disk search</h3>
+<p>Press <kbd>Ctrl+F</kbd> (also Tools &gt; Fast full-disk search, the toolbar "Fast search" button, or the command palette). It is an <b>Everything-like full-disk filename index</b> using a simple keyword — no complex query syntax.</p>
+<ul>
+<li><b>Background index and cache</b>: enumerates all fixed drives in parallel and caches to <code>%APPDATA%\DirectoryFile\fast_index\index.dat</code> so search is ready immediately after restart. Normal rights use parallel directory enumeration plus directory mtime incremental refresh; running as administrator automatically enables the NTFS USN change journal.</li>
+<li><b>Instant filtering</b>: type one keyword with a 70ms debounce, case-insensitive, matching the file name or full path. Toggles: "Include folders", "Case sensitive", "Current pane only", plus "Rebuild index".</li>
+<li><b>Sorting</b>: click the "Name / Directory / Modified / Type / Size" column headers to toggle ascending or descending order. The virtualized list stays smooth with millions of entries.</li>
+<li><b>Selection</b>: checkboxes, <kbd>Ctrl</kbd>+click, <kbd>Shift</kbd>+click range, <kbd>Ctrl+A</kbd> select all, <kbd>Ctrl+I</kbd> invert.</li>
+<li><b>Result operations</b>: Open (<kbd>Enter</kbd>), Reveal in pane, Show in File Explorer, Copy to other pane (<kbd>F5</kbd>), Move to other pane (<kbd>F6</kbd>), Delete to Recycle Bin (<kbd>Del</kbd>, undo with <kbd>Ctrl+Z</kbd>) / Permanent delete (<kbd>Shift+Del</kbd>), Copy path (<kbd>Ctrl+C</kbd>) and Properties. All reuse the main program's delete, conflict and transfer pipelines.</li>
+</ul>
+<blockquote class="note">The index is built in the background on first launch, so results may be incomplete until it finishes. System directories such as <code>$Recycle.Bin</code> and <code>System Volume Information</code> are excluded, and symlinks / reparse points are not followed.</blockquote>
+
+<h2 id="preview">Preview and tools</h2>
+
+<h3 id="preview-pane">Built-in preview (F3)</h3>
+<p><kbd>F3</kbd> docks a resizable preview pane on the right that follows the selection. It handles text, Markdown, code (UTF-8 with GBK fallback, hex dump for binary), images, EPUB / DOCX / CBZ / PDF, audio (playback and tag editing), MP4 and other video, and SWF notes. Scanned PDFs show page images with page turning.</p>
+
+<h3 id="audio">Audio tags and media library</h3>
+<p><kbd>Ctrl+Shift+A</kbd> opens batch audio tag editing for title, artist, album and more, alongside a media library and bookmarks.</p>
+
+<h3 id="cmd">Command palette (Ctrl+P)</h3>
+<p><kbd>Ctrl+P</kbd> opens a fuzzy command search in both Chinese and English: <kbd>↑</kbd><kbd>↓</kbd> to choose, <kbd>Enter</kbd> to run, <kbd>Esc</kbd> to close. It covers every command in File, Edit, View, Go, Tools and Options.</p>
+
+<h2 id="ui">Interface and personalization</h2>
+
+<h3 id="theme">Themes</h3>
+<p>Five built-in styles: <b>macOS Sequoia light</b> (default), <b>Windows 11 Mica</b>, <b>Bright light</b> (bright teal on a translucent surface), <b>Modern warm grey</b> and <b>Dark night</b>, plus two automatic modes following Windows or the clock (dark from 19:00 until 07:00). Switch under View &gt; Theme; the choice is remembered.</p>
+
+<h3 id="trace-color">Path tracing and colour by type</h3>
+<p>Borrowed from XYplorer and Q-Dir. File names are tinted by extension: images orchid, video crimson, audio teal, archives amber, documents blue, code green, executables red, data indigo; folders stay neutral. Dark themes dim the tints so they stay legible. Two toolbar toggles control path tracing and colouring independently.</p>
+
+<h3 id="toolbar">Customizable toolbar and columns</h3>
+<p>Toolbar "Customize..." lets you show/hide buttons, reorder them with ↑↓ and restore defaults; the layout is saved. In Details view you can show/hide Size, Type and Modified columns; column widths can be dragged and double-click to reset.</p>
+
+<h3 id="shortcuts">Keyboard shortcuts</h3>
+<table>
+<tr><th>Key</th><th>Action</th><th>Key</th><th>Action</th></tr>
+<tr><td><kbd>F1</kbd></td><td>About Directory File</td><td><kbd>F2</kbd></td><td>Rename in place</td></tr>
+<tr><td><kbd>F3</kbd></td><td>Toggle preview dock</td><td><kbd>F5 / F6</kbd></td><td>Copy / Move to other pane</td></tr>
+<tr><td><kbd>F7</kbd></td><td>New folder</td><td><kbd>Alt+Enter</kbd></td><td>Properties</td></tr>
+<tr><td><kbd>Ctrl+A</kbd></td><td>Select all</td><td><kbd>Ctrl+I</kbd></td><td>Invert selection</td></tr>
+<tr><td><kbd>Ctrl+C / X</kbd></td><td>Copy / Cut</td><td><kbd>Ctrl+V</kbd></td><td>Paste</td></tr>
+<tr><td><kbd>Delete</kbd></td><td>Delete to Recycle Bin</td><td><kbd>Shift+Delete</kbd></td><td>Permanent delete</td></tr>
+<tr><td><kbd>Ctrl+Z</kbd></td><td>Undo last delete</td><td><kbd>Backspace</kbd></td><td>Go up one folder</td></tr>
+<tr><td><kbd>Alt+← / →</kbd></td><td>Back / Forward</td><td><kbd>Ctrl+R</kbd></td><td>Refresh</td></tr>
+<tr><td><kbd>Ctrl+E</kbd></td><td>Calculate folder sizes</td><td><kbd>Ctrl+F</kbd></td><td>Instant full-disk search</td></tr>
+<tr><td><kbd>Ctrl+P</kbd></td><td>Command palette</td><td><kbd>Ctrl+M</kbd></td><td>Batch rename</td></tr>
+<tr><td><kbd>Alt+F7</kbd></td><td>Filter current folder</td><td><kbd>Ctrl+Shift+A</kbd></td><td>Batch audio tags</td></tr>
+<tr><td><kbd>Ctrl+Shift+D</kbd></td><td>Compare and sync</td><td><kbd>Ctrl+Shift+L / R / S</kbd></td><td>Mirror / Swap panes</td></tr>
+</table>
+
+<h2 id="system">System and safety</h2>
+
+<h3 id="update">Automatic update</h3>
+<p>The "⟳ Auto update" button in the top bar (also About &gt; Check for updates and the command palette) queries both GitHub and Gitee for the latest release, picks the newer one, downloads <code>DirectoryFile.exe</code> via WinHTTP and verifies its SHA-256 against the release notes. A hidden helper waits for the window to exit, renames the old program to <code>.old</code>, installs the new build and restarts it (cleaning <code>.old</code> on the next start). Protected locations such as Program Files trigger a UAC prompt. Failures are explained in a dialog with a retry button; when already up to date a single line says so.</p>
+
+<h3 id="permissions">Administrator rights and Shell compatibility</h3>
+<p>When a copy, move or overwrite needs administrator rights (such as Program Files), the program offers to retry elevated via UAC in a hidden helper process. Every path handed to the system is a plain Windows path: the <code>\\?\</code> prefix added by <code>canonicalize()</code> is stripped and paths are quoted, so "Show in File Explorer", "Open", "Open terminal here" and external extraction all work reliably.</p>
+
+<h3 id="support">Donate and support</h3>
+<p>The <b>Donate</b> button sits next to <b>About</b> in the top menu bar and shows Alipay and WeChat Pay QR codes. Donations are entirely optional — thank you for your support. Bugs and suggestions can be filed in the issue tracker at <code>wxgoo/directoryfile</code> on GitHub and Gitee.</p>
+</body>
+</html>

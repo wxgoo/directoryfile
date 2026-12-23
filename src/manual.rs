@@ -1,0 +1,1078 @@
+//! Embedded HTML user manual with a tree-shaped table of contents.
+//!
+//! The manual is authored as two standalone HTML files (`docs/manual_zh.html`
+//! and `docs/manual_en.html`) and compiled into the executable with
+//! `include_str!`. The reader is a small, self-contained renderer for the
+//! controlled HTML subset used by those files: headings, paragraphs, lists,
+//! tables, code blocks, inline code / kbd / strong / em, links, blockquotes
+//! and rules. No WebView or third-party crate is needed, so the manual opens
+//! offline, follows the active egui theme, and stays in the same window.
+
+use std::sync::OnceLock;
+
+use crate::lang::{Lang, Lang as L};
+
+const MANUAL_ZH: &str = include_str!("../docs/manual_zh.html");
+const MANUAL_EN: &str = include_str!("../docs/manual_en.html");
+
+#[derive(Clone, Debug)]
+pub struct Section {
+    pub id: String,
+    pub title: String,
+    /// 2 for a top-level chapter, 3 for a subsection.
+    pub level: u8,
+    /// Index of the parent chapter in `ManualBook::sections`, if any.
+    pub parent: Option<usize>,
+    /// Complete HTML fragment of this section, including its heading.
+    pub html: String,
+}
+
+#[derive(Clone, Debug)]
+pub struct ManualBook {
+    #[allow(dead_code)]
+    pub lang: Lang,
+    pub sections: Vec<Section>,
+}
+
+impl ManualBook {
+    pub fn new(lang: Lang) -> Self {
+        let html = match lang {
+            L::Zh => MANUAL_ZH,
+            L::En => MANUAL_EN,
+        };
+        Self::parse(html, lang)
+    }
+
+    /// Split the HTML document into sections at `<h2 id="...">` and
+    /// `<h3 id="...">` boundaries, preserving chapter/subsection hierarchy.
+    pub fn parse(html: &str, lang: Lang) -> Self {
+        static HEADING: OnceLock<regex::Regex> = OnceLock::new();
+        let re = HEADING.get_or_init(|| {
+            regex::Regex::new(r#"(?is)<h([23])\s+id="([^"]+)"[^>]*>(.*?)</h[23]>"#).unwrap()
+        });
+        let matches: Vec<_> = re.captures_iter(html).collect();
+        let mut sections = Vec::with_capacity(matches.len());
+        let mut last_top: Option<usize> = None;
+        for (i, cap) in matches.iter().enumerate() {
+            let level = cap[1].parse::<u8>().unwrap_or(2);
+            let id = cap[2].to_string();
+            let title = decode_entities(&strip_tags(&cap[3])).trim().to_string();
+            let from = cap.get(0).unwrap().start();
+            let to = matches
+                .get(i + 1)
+                .map(|c| c.get(0).unwrap().start())
+                .unwrap_or(html.len());
+            let parent = if level == 3 { last_top } else { None };
+            if level == 2 {
+                last_top = Some(i);
+            }
+            sections.push(Section {
+                id,
+                title,
+                level,
+                parent,
+                html: html[from..to].to_string(),
+            });
+        }
+        Self { lang, sections }
+    }
+
+    /// The id shown when the manual is first opened.
+    pub fn first_id(&self) -> String {
+        self.sections
+            .first()
+            .map(|s| s.id.clone())
+            .unwrap_or_default()
+    }
+
+    pub fn index_of(&self, id: &str) -> Option<usize> {
+        self.sections.iter().position(|s| s.id == id)
+    }
+
+    /// HTML blocks for a chapter: a top-level chapter shows its own content
+    /// followed by all of its subsections, so clicking a chapter in the tree
+    /// never lands on an empty heading.
+    pub fn blocks_for(&self, id: &str) -> Vec<Block> {
+        let Some(idx) = self.index_of(id) else {
+            return Vec::new();
+        };
+        let mut html = self.sections[idx].html.clone();
+        if self.sections[idx].level == 2 {
+            for sub in &self.sections[idx + 1..] {
+                if sub.level < 3 {
+                    break;
+                }
+                html.push_str(&sub.html);
+            }
+        }
+        parse_blocks(&html)
+    }
+}
+
+// ---------------------------------------------------------------------------
+// HTML tokenization
+// ---------------------------------------------------------------------------
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Token {
+    Open(String, String),
+    Close(String),
+    Void(String),
+    Text(String),
+}
+
+/// Turn a small HTML fragment into a flat token stream. Content inside
+/// `<style>`, `<script>` and comments is dropped.
+fn tokenize(html: &str) -> Vec<Token> {
+    let bytes = html.as_bytes();
+    let mut out = Vec::new();
+    let mut i = 0;
+    let mut text_start = 0;
+    let mut skip_tag: Option<String> = None;
+    while i < bytes.len() {
+        if bytes[i] != b'<' || i + 1 >= bytes.len() {
+            i += 1;
+            continue;
+        }
+        if bytes[i + 1] == b'!' && html[i..].starts_with("<!--") {
+            let end = html[i..].find("-->").map(|p| i + p + 3).unwrap_or(bytes.len());
+            if i > text_start {
+                out.push(Token::Text(html[text_start..i].to_string()));
+            }
+            i = end;
+            text_start = i;
+            continue;
+        }
+        let gt = html[i..].find('>').map(|p| i + p).unwrap_or(bytes.len());
+        let raw = html[i + 1..gt].trim();
+        let lower = raw.to_ascii_lowercase();
+        if let Some(tag) = &skip_tag {
+            if lower == format!("/{tag}") {
+                skip_tag = None;
+                if gt + 1 > text_start {
+                    text_start = gt + 1;
+                }
+                i = gt + 1;
+                continue;
+            }
+            i = gt + 1;
+            continue;
+        }
+        if lower == "style" || lower == "script" {
+            if i > text_start {
+                out.push(Token::Text(html[text_start..i].to_string()));
+            }
+            skip_tag = Some(lower);
+            i = gt + 1;
+            text_start = i;
+            continue;
+        }
+        if i > text_start {
+            out.push(Token::Text(html[text_start..i].to_string()));
+        }
+        if let Some(rest) = lower.strip_prefix('/') {
+            let tag = rest.split_whitespace().next().unwrap_or("").to_string();
+            out.push(Token::Close(tag));
+        } else {
+            let (tag, attrs) = match lower.find(|c: char| c.is_whitespace()) {
+                Some(p) => (lower[..p].to_string(), raw[p..].to_string()),
+                None => (lower.clone(), String::new()),
+            };
+            if matches!(tag.as_str(), "br" | "hr" | "img" | "meta" | "input") {
+                out.push(Token::Void(tag));
+            } else {
+                out.push(Token::Open(tag, attrs));
+            }
+        }
+        i = gt + 1;
+        text_start = i;
+    }
+    if text_start < bytes.len() {
+        out.push(Token::Text(html[text_start..].to_string()));
+    }
+    out
+}
+
+// ---------------------------------------------------------------------------
+// Block-level parsed representation
+// ---------------------------------------------------------------------------
+
+#[derive(Clone, Debug, Default)]
+pub struct Span {
+    pub text: String,
+    pub strong: bool,
+    pub em: bool,
+    pub code: bool,
+    pub kbd: bool,
+    pub link: Option<String>,
+}
+
+#[derive(Clone, Debug)]
+pub enum Block {
+    Heading { level: u8, text: String },
+    Paragraph(Vec<Span>),
+    List { ordered: bool, items: Vec<Vec<Span>> },
+    Code(String),
+    Table { header: Vec<Vec<Span>>, rows: Vec<Vec<Vec<Span>>> },
+    Quote(Vec<Vec<Span>>),
+    Rule,
+}
+
+fn strip_tags(s: &str) -> String {
+    let mut out = String::new();
+    let mut in_tag = false;
+    for c in s.chars() {
+        match c {
+            '<' => in_tag = true,
+            '>' => in_tag = false,
+            _ if !in_tag => out.push(c),
+            _ => {}
+        }
+    }
+    out
+}
+
+/// Parse the token stream into blocks. Text inside `<pre>` keeps whitespace.
+pub fn parse_blocks(html: &str) -> Vec<Block> {
+    let tokens = tokenize(html);
+    let mut blocks = Vec::new();
+    let mut i = 0;
+    while i < tokens.len() {
+        match &tokens[i] {
+            Token::Open(tag, _attrs) => match tag.as_str() {
+                "h1" | "h2" | "h3" | "h4" => {
+                    let level = tag.as_bytes()[1] - b'0';
+                    let (text, next) = collect_plain(&tokens, i + 1, tag);
+                    blocks.push(Block::Heading {
+                        level,
+                        text: decode_entities(&text).trim().to_string(),
+                    });
+                    i = next;
+                }
+                "p" => {
+                    let (spans, next) = collect_spans(&tokens, i + 1, tag);
+                    if !spans.is_empty() {
+                        blocks.push(Block::Paragraph(spans));
+                    }
+                    i = next;
+                }
+                "ul" | "ol" => {
+                    let ordered = tag == "ol";
+                    let mut items = Vec::new();
+                    let mut j = i + 1;
+                    let mut depth = 1usize;
+                    while j < tokens.len() && depth > 0 {
+                        match &tokens[j] {
+                            Token::Open(t, _) if t == tag => depth += 1,
+                            Token::Close(t) if t == tag => depth -= 1,
+                            Token::Open(t, _) if t == "li" && depth == 1 => {
+                                let (spans, next) = collect_spans(&tokens, j + 1, "li");
+                                items.push(spans);
+                                j = next;
+                                continue;
+                            }
+                            _ => {}
+                        }
+                        j += 1;
+                    }
+                    blocks.push(Block::List { ordered, items });
+                    i = j;
+                }
+                "pre" => {
+                    let mut text = String::new();
+                    let mut j = i + 1;
+                    let mut depth = 1usize;
+                    while j < tokens.len() && depth > 0 {
+                        match &tokens[j] {
+                            Token::Open(t, _) if t == "pre" => depth += 1,
+                            Token::Close(t) if t == "pre" => depth -= 1,
+                            Token::Text(s) if depth == 1 => text.push_str(s),
+                            Token::Void(t) if t == "br" && depth == 1 => text.push('\n'),
+                            _ => {}
+                        }
+                        j += 1;
+                    }
+                    blocks.push(Block::Code(text.trim().to_string()));
+                    i = j;
+                }
+                "table" => {
+                    let (header, rows, next) = parse_table(&tokens, i + 1);
+                    blocks.push(Block::Table { header, rows });
+                    i = next;
+                }
+                "blockquote" => {
+                    let mut paras = Vec::new();
+                    let mut j = i + 1;
+                    let mut depth = 1usize;
+                    while j < tokens.len() && depth > 0 {
+                        match &tokens[j] {
+                            Token::Open(t, _) if t == "blockquote" => depth += 1,
+                            Token::Close(t) if t == "blockquote" => depth -= 1,
+                            Token::Open(t, _) if t == "p" && depth == 1 => {
+                                let (spans, next) = collect_spans(&tokens, j + 1, "p");
+                                paras.push(spans);
+                                j = next;
+                                continue;
+                            }
+                            Token::Text(s) if depth == 1 && !s.trim().is_empty() => {
+                                paras.push(vec![Span {
+                                    text: decode_entities(s).trim().to_string(),
+                                    ..Span::default()
+                                }]);
+                            }
+                            _ => {}
+                        }
+                        j += 1;
+                    }
+                    blocks.push(Block::Quote(paras));
+                    i = j;
+                }
+                _ => i += 1,
+            },
+            Token::Void(tag) if tag == "hr" => {
+                blocks.push(Block::Rule);
+                i += 1;
+            }
+            Token::Text(s) if !s.trim().is_empty() => {
+                blocks.push(Block::Paragraph(vec![Span {
+                    text: collapse_ws(&decode_entities(s)).trim().to_string(),
+                    ..Span::default()
+                }]));
+                i += 1;
+            }
+            _ => i += 1,
+        }
+    }
+    blocks
+}
+
+/// Collapse whitespace outside `<pre>` and strip inline tags, stopping at the
+/// matching close tag.
+fn collect_plain(tokens: &[Token], start: usize, close: &str) -> (String, usize) {
+    let mut out = String::new();
+    let mut depth = 1usize;
+    let mut j = start;
+    while j < tokens.len() && depth > 0 {
+        match &tokens[j] {
+            Token::Open(t, _) if t == close => depth += 1,
+            Token::Close(t) if t == close => depth -= 1,
+            Token::Text(s) if depth == 1 => out.push_str(s),
+            Token::Void(t) if t == "br" && depth == 1 => out.push(' '),
+            _ => {}
+        }
+        j += 1;
+    }
+    (collapse_ws(&out), j)
+}
+
+/// Collect styled inline spans until the matching close tag.
+fn collect_spans(tokens: &[Token], start: usize, close: &str) -> (Vec<Span>, usize) {
+    let mut spans: Vec<Span> = Vec::new();
+    let mut cur = Span::default();
+    let mut bold = 0usize;
+    let mut italic = 0usize;
+    let mut code = 0usize;
+    let mut kbd = 0usize;
+    let mut link: Option<String> = None;
+    let mut depth = 1usize;
+    let mut j = start;
+    let flush = |spans: &mut Vec<Span>, cur: &mut Span| {
+        if !cur.text.is_empty() {
+            spans.push(std::mem::take(cur));
+        }
+    };
+    while j < tokens.len() && depth > 0 {
+        match &tokens[j] {
+            Token::Open(t, attrs) => {
+                if t == close {
+                    depth += 1;
+                }
+                match t.as_str() {
+                    "strong" | "b" => bold += 1,
+                    "em" | "i" => italic += 1,
+                    "code" => code += 1,
+                    "kbd" => kbd += 1,
+                    "a" => {
+                        flush(&mut spans, &mut cur);
+                        link = extract_attr(attrs, "href").map(|s| s.to_string());
+                    }
+                    _ => {}
+                }
+            }
+            Token::Close(t) => {
+                if t == close {
+                    depth -= 1;
+                }
+                match t.as_str() {
+                    "strong" | "b" => bold = bold.saturating_sub(1),
+                    "em" | "i" => italic = italic.saturating_sub(1),
+                    "code" => code = code.saturating_sub(1),
+                    "kbd" => kbd = kbd.saturating_sub(1),
+                    "a" => {
+                        flush(&mut spans, &mut cur);
+                        link = None;
+                    }
+                    _ => {}
+                }
+            }
+            Token::Void(t) if t == "br" && depth == 1 => {
+                cur.text.push(' ');
+            }
+            Token::Text(s) if depth == 1 => {
+                let text = collapse_ws(&decode_entities(s));
+                if !text.is_empty() {
+                    cur.strong = bold > 0;
+                    cur.em = italic > 0;
+                    cur.code = code > 0;
+                    cur.kbd = kbd > 0;
+                    cur.link = link.clone();
+                    cur.text.push_str(&text);
+                    flush(&mut spans, &mut cur);
+                }
+            }
+            _ => {}
+        }
+        j += 1;
+    }
+    flush(&mut spans, &mut cur);
+    (spans, j)
+}
+
+fn parse_table(tokens: &[Token], start: usize) -> (Vec<Vec<Span>>, Vec<Vec<Vec<Span>>>, usize) {
+    let mut header: Vec<Vec<Span>> = Vec::new();
+    let mut rows = Vec::new();
+    let mut in_head = false;
+    let mut depth = 1usize;
+    let mut j = start;
+    while j < tokens.len() && depth > 0 {
+        match &tokens[j] {
+            Token::Open(t, _) if t == "table" => depth += 1,
+            Token::Close(t) if t == "table" => depth -= 1,
+            Token::Open(t, _) if t == "thead" && depth == 1 => in_head = true,
+            Token::Close(t) if t == "thead" && depth == 1 => in_head = false,
+            Token::Open(t, _) if t == "tr" && depth == 1 => {
+                let mut cells = Vec::new();
+                let mut k = j + 1;
+                let mut row_depth = 1usize;
+                while k < tokens.len() && row_depth > 0 {
+                    match &tokens[k] {
+                        Token::Open(ct, _) if ct == "tr" => row_depth += 1,
+                        Token::Close(ct) if ct == "tr" => row_depth -= 1,
+                        Token::Open(ct, _) if (ct == "th" || ct == "td") && row_depth == 1 => {
+                            let (spans, next) = collect_spans(tokens, k + 1, ct);
+                            cells.push(spans);
+                            k = next;
+                            continue;
+                        }
+                        _ => {}
+                    }
+                    k += 1;
+                }
+                if in_head || header.is_empty() {
+                    header = cells;
+                } else {
+                    rows.push(cells);
+                }
+                j = k;
+                continue;
+            }
+            _ => {}
+        }
+        j += 1;
+    }
+    (header, rows, j)
+}
+
+fn extract_attr<'a>(attrs: &'a str, name: &str) -> Option<&'a str> {
+    let lower = attrs.to_ascii_lowercase();
+    let needle = format!("{name}=");
+    let pos = lower.find(&needle)?;
+    let rest = attrs[pos + needle.len()..].trim_start();
+    let quote = rest.chars().next()?;
+    if quote != '"' && quote != '\'' {
+        return Some(rest.split_whitespace().next().unwrap_or(""));
+    }
+    let end = rest[1..].find(quote)?;
+    Some(&rest[1..1 + end])
+}
+
+fn collapse_ws(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    let mut last_space = false;
+    for c in s.chars() {
+        if c.is_whitespace() {
+            if !last_space {
+                out.push(' ');
+            }
+            last_space = true;
+        } else {
+            out.push(c);
+            last_space = false;
+        }
+    }
+    out
+}
+
+fn decode_entities(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    let mut i = 0;
+    let bytes = s.as_bytes();
+    while i < bytes.len() {
+        if bytes[i] != b'&' {
+            let c = s[i..].chars().next().unwrap();
+            out.push(c);
+            i += c.len_utf8();
+            continue;
+        }
+        if let Some(semi) = s[i..].find(';') {
+            let entity = &s[i + 1..i + semi];
+            let decoded = match entity {
+                "amp" => Some('&'),
+                "lt" => Some('<'),
+                "gt" => Some('>'),
+                "quot" => Some('"'),
+                "apos" | "#39" => Some('\''),
+                "nbsp" => Some(' '),
+                "mdash" => Some('—'),
+                "ndash" => Some('–'),
+                "middot" => Some('·'),
+                _ if entity.starts_with("#x") || entity.starts_with("#X") => {
+                    u32::from_str_radix(&entity[2..], 16).ok().and_then(char::from_u32)
+                }
+                _ if entity.starts_with('#') => {
+                    entity[1..].parse::<u32>().ok().and_then(char::from_u32)
+                }
+                _ => None,
+            };
+            if let Some(c) = decoded {
+                out.push(c);
+                i += semi + 1;
+                continue;
+            }
+        }
+        out.push('&');
+        i += 1;
+    }
+    out
+}
+
+// ---------------------------------------------------------------------------
+// egui rendering
+// ---------------------------------------------------------------------------
+
+/// Render parsed blocks into `ui`. Returns the target id of the first clicked
+/// internal anchor link, if any.
+pub fn render_blocks(ui: &mut egui::Ui, blocks: &[Block]) -> Option<String> {
+    let mut clicked = None;
+    let code_bg = crate::ui::ROW_ALT();
+    let kbd_bg = crate::ui::HEADER_BG();
+    let border = crate::ui::BORDER();
+    let text = crate::ui::TEXT();
+    let dim = crate::ui::TEXT_DIM();
+    let accent = crate::ui::ACCENT();
+    let mut table_no = 0usize;
+    for block in blocks {
+        match block {
+            Block::Heading { level, text: title } => {
+                let size = match level {
+                    1 => 22.0,
+                    2 => 19.0,
+                    3 => 15.5,
+                    _ => 14.0,
+                };
+                ui.add_space(if *level <= 2 { 12.0 } else { 9.0 });
+                ui.label(
+                    egui::RichText::new(title.as_str())
+                        .font(egui::FontId::proportional(size))
+                        .strong()
+                        .color(if *level <= 2 { text } else { accent }),
+                );
+                if *level <= 2 {
+                    ui.add_space(4.0);
+                }
+            }
+            Block::Paragraph(spans) => {
+                render_spans(
+                    ui,
+                    spans,
+                    &mut clicked,
+                    code_bg,
+                    kbd_bg,
+                    border,
+                    text,
+                    dim,
+                    accent,
+                );
+                ui.add_space(7.0);
+            }
+            Block::List { ordered, items } => {
+                for (n, item) in items.iter().enumerate() {
+                    ui.horizontal(|ui| {
+                        let prefix = if *ordered {
+                            format!("{}. ", n + 1)
+                        } else {
+                            "• ".to_string()
+                        };
+                        ui.label(egui::RichText::new(prefix).color(accent).strong());
+                        render_spans(
+                            ui,
+                            item,
+                            &mut clicked,
+                            code_bg,
+                            kbd_bg,
+                            border,
+                            text,
+                            dim,
+                            accent,
+                        );
+                    });
+                    ui.add_space(2.0);
+                }
+                ui.add_space(7.0);
+            }
+            Block::Code(code) => {
+                let frame = egui::Frame::default()
+                    .fill(code_bg)
+                    .stroke(egui::Stroke::new(1.0_f32, border))
+                    .corner_radius(crate::ui::cr(6))
+                    .inner_margin(egui::Margin::symmetric(10, 8));
+                frame.show(ui, |ui| {
+                    ui.label(
+                        egui::RichText::new(code.as_str())
+                            .font(egui::FontId::monospace(12.0))
+                            .color(text),
+                    );
+                });
+                ui.add_space(9.0);
+            }
+            Block::Table { header, rows } => {
+                let ncols = header
+                    .iter()
+                    .chain(rows.iter().flatten())
+                    .map(|r| r.len())
+                    .max()
+                    .unwrap_or(1);
+                table_no += 1;
+                egui::ScrollArea::horizontal()
+                    .id_salt(("manual_table", table_no))
+                    .show(ui, |ui| {
+                        egui::Grid::new(("manual_grid", table_no))
+                            .num_columns(ncols)
+                            .striped(true)
+                            .spacing([14.0, 6.0])
+                            .show(ui, |ui| {
+                                for cell in header {
+                                    render_spans(
+                                        ui,
+                                        cell,
+                                        &mut clicked,
+                                        code_bg,
+                                        kbd_bg,
+                                        border,
+                                        text,
+                                        dim,
+                                        accent,
+                                    );
+                                }
+                                ui.end_row();
+                                for row in rows {
+                                    for cell in row {
+                                        render_spans(
+                                            ui,
+                                            cell,
+                                            &mut clicked,
+                                            code_bg,
+                                            kbd_bg,
+                                            border,
+                                            text,
+                                            dim,
+                                            accent,
+                                        );
+                                    }
+                                    ui.end_row();
+                                }
+                            });
+                    });
+                ui.add_space(9.0);
+            }
+            Block::Quote(paras) => {
+                egui::Frame::default()
+                    .fill(code_bg)
+                    .stroke(egui::Stroke::new(1.0_f32, border))
+                    .corner_radius(crate::ui::cr(6))
+                    .inner_margin(egui::Margin {
+                        left: 12,
+                        right: 10,
+                        top: 6,
+                        bottom: 6,
+                    })
+                    .show(ui, |ui| {
+                        for para in paras {
+                            render_spans(
+                                ui,
+                                para,
+                                &mut clicked,
+                                code_bg,
+                                kbd_bg,
+                                border,
+                                dim,
+                                dim,
+                                accent,
+                            );
+                        }
+                    });
+                ui.add_space(9.0);
+            }
+            Block::Rule => {
+                ui.add_space(4.0);
+                ui.separator();
+                ui.add_space(4.0);
+            }
+        }
+    }
+    clicked
+}
+
+#[allow(clippy::too_many_arguments)]
+fn render_spans(
+    ui: &mut egui::Ui,
+    spans: &[Span],
+    clicked: &mut Option<String>,
+    code_bg: egui::Color32,
+    kbd_bg: egui::Color32,
+    border: egui::Color32,
+    text: egui::Color32,
+    _dim: egui::Color32,
+    accent: egui::Color32,
+) {
+    ui.horizontal_wrapped(|ui| {
+        for span in spans {
+            let mut rt = egui::RichText::new(span.text.as_str()).color(text);
+            if span.strong {
+                rt = rt.strong();
+            }
+            if span.em {
+                rt = rt.italics();
+            }
+            if span.code {
+                rt = rt
+                    .font(egui::FontId::monospace(12.0))
+                    .background_color(code_bg)
+                    .color(accent);
+            } else if span.kbd {
+                rt = rt
+                    .font(egui::FontId::proportional(11.5))
+                    .strong()
+                    .background_color(kbd_bg)
+                    .color(text);
+            }
+            if let Some(href) = &span.link {
+                if let Some(id) = href.strip_prefix('#') {
+                    if ui.link(rt).clicked() && clicked.is_none() {
+                        *clicked = Some(id.to_string());
+                    }
+                    continue;
+                }
+            }
+            ui.label(rt);
+        }
+    });
+    let _ = border;
+}
+
+// ---------------------------------------------------------------------------
+// Manual window
+// ---------------------------------------------------------------------------
+
+/// State of the tree-shaped manual dialog.
+#[derive(Clone, Debug, Default)]
+pub struct ManualState {
+    pub selected: String,
+    pub filter: String,
+    /// Chapter ids whose subsections are collapsed in the tree.
+    pub collapsed: std::collections::HashSet<String>,
+}
+
+impl ManualState {
+    pub fn new(lang: Lang) -> Self {
+        Self {
+            selected: ManualBook::new(lang).first_id(),
+            filter: String::new(),
+            collapsed: std::collections::HashSet::new(),
+        }
+    }
+}
+
+/// Show the manual window. Returns `true` when the user closed it.
+pub fn show_window(
+    ctx: &egui::Context,
+    lang: Lang,
+    state: &mut ManualState,
+) -> bool {
+    let book = ManualBook::new(lang);
+    let mut win_open = true;
+    let mut close = false;
+    let mut jump: Option<String> = None;
+    let (default, minimum, available) =
+        crate::tools::dialog_size(ctx, [980.0, 680.0], [640.0, 420.0]);
+    crate::tools::constrain_window(
+        egui::Window::new(crate::lang::bi("使用手册 · Directory File", "User Manual · Directory File"))
+            .open(&mut win_open)
+            .collapsible(false)
+            .resizable(true),
+        ctx,
+        default,
+        minimum,
+        available,
+    )
+    .show(ctx, |ui| {
+        let full = ui.max_rect();
+        let body_rect = egui::Rect::from_min_max(
+            full.min,
+            egui::pos2(full.right(), full.bottom() - 38.0),
+        );
+        let footer_rect = egui::Rect::from_min_max(
+            egui::pos2(full.left(), full.bottom() - 36.0),
+            full.right_bottom(),
+        );
+        let toc_w = 220.0_f32.min(full.width() * 0.36);
+        let toc_rect = egui::Rect::from_min_max(
+            body_rect.min,
+            egui::pos2(full.left() + toc_w, body_rect.bottom()),
+        );
+        let content_rect = egui::Rect::from_min_max(
+            egui::pos2(toc_rect.right() + 1.0, body_rect.top()),
+            body_rect.right_bottom(),
+        );
+        let filter = state.filter.to_lowercase();
+        let mut selected = state.selected.clone();
+        // Left: tree-shaped table of contents.
+        ui.allocate_ui_at_rect(toc_rect, |ui| {
+                egui::ScrollArea::vertical()
+                    .id_salt("manual_toc")
+                    .auto_shrink([false, false])
+                    .show(ui, |ui| {
+                        ui.set_min_width(toc_w - 12.0);
+                    ui.add(
+                        egui::TextEdit::singleline(&mut state.filter)
+                            .hint_text(crate::lang::bi("筛选目录…", "Filter contents..."))
+                            .desired_width(200.0),
+                    );
+                    ui.add_space(6.0);
+                    let mut i = 0;
+                    while i < book.sections.len() {
+                        let sec = &book.sections[i];
+                        if sec.level != 2 {
+                            i += 1;
+                            continue;
+                        }
+                        // Gather this chapter's subsections.
+                        let mut sub_end = i + 1;
+                        while sub_end < book.sections.len()
+                            && book.sections[sub_end].level >= 3
+                        {
+                            sub_end += 1;
+                        }
+                        let chapter_visible = sec.title.to_lowercase().contains(&filter)
+                            || book.sections[i + 1..sub_end]
+                                .iter()
+                                .any(|s| s.title.to_lowercase().contains(&filter));
+                        if !chapter_visible {
+                            i = sub_end;
+                            continue;
+                        }
+                        let chapter_selected = selected == sec.id;
+                        let is_collapsed = state.collapsed.contains(&sec.id);
+                        ui.horizontal(|ui| {
+                            let arrow = if is_collapsed { "▸" } else { "▾" };
+                            if ui
+                                .add_sized(
+                                    [16.0, 22.0],
+                                    egui::Button::new(
+                                        egui::RichText::new(arrow)
+                                            .small()
+                                            .color(crate::ui::TEXT_DIM()),
+                                    )
+                                    .frame(false),
+                                )
+                                .clicked()
+                            {
+                                if !state.collapsed.remove(&sec.id) {
+                                    state.collapsed.insert(sec.id.clone());
+                                }
+                            }
+                            let resp = ui.add_sized(
+                                [176.0, 22.0],
+                                egui::SelectableLabel::new(
+                                    chapter_selected,
+                                    egui::RichText::new(sec.title.as_str())
+                                        .strong()
+                                        .color(if chapter_selected {
+                                            crate::ui::ACCENT()
+                                        } else {
+                                            crate::ui::TEXT()
+                                        }),
+                                ),
+                            );
+                            if resp.clicked() {
+                                selected = sec.id.clone();
+                            }
+                        });
+                        if !is_collapsed || !filter.is_empty() {
+                            ui.indent("toc_children", |ui| {
+                                for sub in &book.sections[i + 1..sub_end] {
+                                    if !filter.is_empty()
+                                        && !sub.title.to_lowercase().contains(&filter)
+                                    {
+                                        continue;
+                                    }
+                                    let is_sel = selected == sub.id;
+                                    let resp = ui.add_sized(
+                                        [178.0, 21.0],
+                                        egui::SelectableLabel::new(
+                                            is_sel,
+                                            egui::RichText::new(sub.title.as_str()).color(
+                                                if is_sel {
+                                                    crate::ui::ACCENT()
+                                                } else {
+                                                    crate::ui::TEXT_DIM()
+                                                },
+                                            ),
+                                        ),
+                                    );
+                                    if resp.clicked() {
+                                        selected = sub.id.clone();
+                                    }
+                                }
+                            });
+                        }
+                        i = sub_end;
+                    }
+                });
+        });
+        ui.painter().line_segment(
+            [
+                egui::pos2(toc_rect.right(), body_rect.top()),
+                egui::pos2(toc_rect.right(), body_rect.bottom()),
+            ],
+            egui::Stroke::new(1.0_f32, crate::ui::BORDER()),
+        );
+        // Right: HTML content of the selected section.
+        ui.allocate_ui_at_rect(content_rect, |ui| {
+            egui::ScrollArea::vertical()
+                .id_salt("manual_content")
+                .auto_shrink([false, false])
+                .show(ui, |ui| {
+                    ui.set_min_width(content_rect.width() - 12.0);
+                    let blocks = book.blocks_for(&selected);
+                    if let Some(target) = render_blocks(ui, &blocks) {
+                        jump = Some(target);
+                    }
+                });
+        });
+        ui.allocate_ui_at_rect(footer_rect, |ui| {
+            ui.horizontal(|ui| {
+            if let Some(idx) = book.index_of(&selected) {
+                if idx > 0 && ui.button(crate::lang::bi("← 上一节", "← Previous")).clicked() {
+                    jump = Some(book.sections[idx - 1].id.clone());
+                }
+                if idx + 1 < book.sections.len()
+                    && ui.button(crate::lang::bi("下一节 →", "Next →")).clicked()
+                {
+                    jump = Some(book.sections[idx + 1].id.clone());
+                }
+            }
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if ui.button(crate::lang::bi("关闭", "Close")).clicked() {
+                    close = true;
+                }
+            });
+            });
+        });
+        if let Some(target) = jump {
+            if let Some(idx) = book.index_of(&target) {
+                if let Some(parent_idx) = book.sections[idx].parent {
+                    state.collapsed.remove(&book.sections[parent_idx].id);
+                }
+                state.selected = target;
+            }
+        } else {
+            state.selected = selected;
+        }
+    });
+    if !win_open {
+        close = true;
+    }
+    close
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const SAMPLE: &str = r#"<h2 id="a">Chapter &amp; One</h2>
+<p>Hello <strong>world</strong>, press <kbd>Ctrl+F</kbd> and see <code>a.txt</code>.</p>
+<ul><li>First <em>item</em></li><li>Second</li></ul>
+<table><tr><th>Key</th><th>Action</th></tr><tr><td>F1</td><td>About</td></tr></table>
+<blockquote class="note">A &lt;note&gt;</blockquote>
+<h3 id="b">Sub &quot;Section&quot;</h3>
+<pre>line 1
+line 2</pre>
+<hr>"#;
+
+    #[test]
+    fn both_embedded_manuals_have_matching_chapter_trees() {
+        let zh = ManualBook::new(Lang::Zh);
+        let en = ManualBook::new(Lang::En);
+        assert!(zh.sections.len() >= 20, "Chinese manual has full chapters");
+        assert_eq!(zh.sections.len(), en.sections.len());
+        for (a, b) in zh.sections.iter().zip(en.sections.iter()) {
+            assert_eq!(a.id, b.id, "chapter ids must match across languages");
+            assert_eq!(a.level, b.level);
+            assert!(!a.title.is_empty());
+            assert!(!b.title.is_empty());
+        }
+        assert!(zh.sections.iter().any(|s| s.id == "fast-search"));
+        assert!(zh.sections.iter().any(|s| s.level == 3 && s.parent.is_some()));
+    }
+
+    #[test]
+    fn parser_extracts_all_block_kinds() {
+        let book = ManualBook::parse(SAMPLE, Lang::Zh);
+        assert_eq!(book.sections.len(), 2);
+        assert_eq!(book.sections[0].title, "Chapter & One");
+        assert_eq!(book.sections[1].title, "Sub \"Section\"");
+        assert_eq!(book.sections[1].parent, Some(0));
+        let blocks = book.blocks_for("a");
+        assert!(matches!(blocks[0], Block::Heading { level: 2, .. }));
+        assert!(matches!(blocks[1], Block::Paragraph(_)));
+        assert!(matches!(blocks[2], Block::List { ordered: false, .. }));
+        assert!(matches!(blocks[3], Block::Table { .. }));
+        assert!(matches!(blocks[4], Block::Quote(_)));
+        let sub = book.blocks_for("b");
+        assert!(matches!(sub[0], Block::Heading { level: 3, .. }));
+        assert!(matches!(sub[1], Block::Code(ref c) if c == "line 1\nline 2"));
+        assert!(matches!(sub[2], Block::Rule));
+    }
+
+    #[test]
+    fn inline_spans_keep_styles_and_entities() {
+        let blocks = parse_blocks(SAMPLE);
+        let Block::Paragraph(spans) = &blocks[1] else {
+            panic!("expected paragraph");
+        };
+        assert!(spans.iter().any(|s| s.strong && s.text == "world"));
+        assert!(spans.iter().any(|s| s.kbd && s.text == "Ctrl+F"));
+        assert!(spans.iter().any(|s| s.code && s.text == "a.txt"));
+    }
+
+    #[test]
+    fn style_and_script_tags_are_ignored() {
+        let blocks = parse_blocks("<style>body{color:red}</style><p>Visible</p><script>alert(1)</script>");
+        assert_eq!(blocks.len(), 1);
+        let Block::Paragraph(spans) = &blocks[0] else {
+            panic!("expected paragraph");
+        };
+        assert_eq!(spans[0].text, "Visible");
+    }
+}

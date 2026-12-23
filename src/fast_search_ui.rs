@@ -1,0 +1,719 @@
+//! Everything-inspired *results window*: instant full-disk search with a
+//! file-manager grade result list (multi-select, sorting, batch file ops).
+//!
+//! The query itself is a plain keyword; the index lives in `fast_search.rs` and
+//! is shared with the rest of the application.
+
+use std::collections::HashSet;
+use std::path::PathBuf;
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+use eframe::egui;
+use egui::{Rect, Sense, Vec2};
+
+use crate::fast_search::{cmp_ci, FastIndexStore, FastQuery, IndexPhase, SearchResult};
+use crate::lang::bi;
+use crate::model::{format_size_auto, format_time, type_for_ext};
+use crate::tools::{constrain_window, ToolOutput};
+
+const MAX_RESULTS: usize = 20_000;
+const ROW_H: f32 = 22.0;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SortColumn {
+    Name,
+    Directory,
+    Modified,
+    Type,
+    Size,
+}
+
+impl SortColumn {
+    fn label(self) -> &'static str {
+        match self {
+            Self::Name => "名称",
+            Self::Directory => "目录",
+            Self::Modified => "修改时间",
+            Self::Type => "类型",
+            Self::Size => "大小",
+        }
+    }
+    fn en_label(self) -> &'static str {
+        match self {
+            Self::Name => "Name",
+            Self::Directory => "Folder",
+            Self::Modified => "Modified",
+            Self::Type => "Type",
+            Self::Size => "Size",
+        }
+    }
+    fn weight(self) -> f32 {
+        match self {
+            Self::Name => 0.26,
+            Self::Directory => 0.34,
+            Self::Modified => 0.15,
+            Self::Type => 0.13,
+            Self::Size => 0.12,
+        }
+    }
+}
+
+fn type_label(r: &SearchResult) -> String {
+    if r.is_dir {
+        return bi("文件夹", "Folder").to_string();
+    }
+    let ext = r.name.rsplit_once('.').map(|(_, e)| e).unwrap_or("");
+    if ext.is_empty() {
+        return bi("文件", "File").to_string();
+    }
+    let desc = type_for_ext(&ext.to_ascii_lowercase());
+    if desc.eq_ignore_ascii_case(ext) {
+        format!(".{}", ext.to_ascii_lowercase())
+    } else {
+        format!("{desc} (.{})", ext.to_ascii_lowercase())
+    }
+}
+
+fn filetime_to_systemtime(ticks: u64) -> Option<SystemTime> {
+    if ticks == 0 {
+        return None;
+    }
+    let epoch_offset = Duration::from_secs(11_644_473_600);
+    UNIX_EPOCH.checked_sub(epoch_offset)?.checked_add(Duration::from_micros(ticks / 10))
+}
+
+fn sort_results(results: &mut [SearchResult], col: SortColumn, asc: bool) {
+    let cmp = |a: &SearchResult, b: &SearchResult| -> std::cmp::Ordering {
+        match col {
+            SortColumn::Name => cmp_ci(&a.name, &b.name),
+            SortColumn::Directory => cmp_ci(&a.parent, &b.parent).then_with(|| cmp_ci(&a.name, &b.name)),
+            SortColumn::Modified => a.modified.cmp(&b.modified).then_with(|| cmp_ci(&a.name, &b.name)),
+            SortColumn::Type => cmp_ci(&type_label(a), &type_label(b))
+                .then_with(|| cmp_ci(&a.name, &b.name)),
+            SortColumn::Size => a.size.cmp(&b.size).then_with(|| cmp_ci(&a.name, &b.name)),
+        }
+    };
+    if asc {
+        results.sort_by(cmp);
+    } else {
+        results.sort_by(|a, b| cmp(b, a));
+    }
+}
+
+fn path_key(p: &str) -> String {
+    p.to_ascii_lowercase()
+}
+
+pub struct FastSearchDialog {
+    store: FastIndexStore,
+    input: String,
+    case_sensitive: bool,
+    include_dirs: bool,
+    scope_to_pane: bool,
+    scope_root: PathBuf,
+    results: Vec<SearchResult>,
+    selected: HashSet<String>,
+    cursor: Option<usize>,
+    sort: SortColumn,
+    asc: bool,
+    focus_search: bool,
+    search_focused: bool,
+    last_gen: u64,
+    last_input_at: Instant,
+    recomputed_for: String,
+    rebuild_confirm: bool,
+}
+
+impl FastSearchDialog {
+    pub fn new(store: FastIndexStore, pane_path: PathBuf) -> Self {
+        Self {
+            store,
+            input: String::new(),
+            case_sensitive: false,
+            include_dirs: false,
+            scope_to_pane: false,
+            scope_root: pane_path,
+            results: Vec::new(),
+            selected: HashSet::new(),
+            cursor: None,
+            sort: SortColumn::Name,
+            asc: true,
+            focus_search: true,
+            search_focused: false,
+            last_gen: u64::MAX,
+            last_input_at: Instant::now(),
+            recomputed_for: String::new(),
+            rebuild_confirm: false,
+        }
+    }
+
+    fn query_object(&self) -> FastQuery {
+        let scope = if self.scope_to_pane {
+            let s = self.scope_root.to_string_lossy().to_ascii_lowercase();
+            Some(if s.ends_with('\\') { s } else { format!("{s}\\") })
+        } else {
+            None
+        };
+        FastQuery::new(
+            self.input.clone(),
+            self.case_sensitive,
+            self.include_dirs,
+            scope,
+        )
+    }
+
+    fn recompute(&mut self) {
+        let q = self.query_object();
+        self.results = if q.is_empty() {
+            Vec::new()
+        } else {
+            self.store.query(&q, MAX_RESULTS)
+        };
+        sort_results(&mut self.results, self.sort, self.asc);
+        if self.cursor.is_some_and(|i| i >= self.results.len()) {
+            self.cursor = if self.results.is_empty() { None } else { Some(0) };
+        }
+        // Drop selection entries that no longer exist in the current results.
+        if !self.selected.is_empty() {
+            let valid: HashSet<String> = self.results.iter().map(|r| path_key(&r.path)).collect();
+            self.selected.retain(|k| valid.contains(k));
+        }
+        self.recomputed_for = self.input.clone();
+        self.last_gen = self.store.generation();
+    }
+
+    fn selected_paths(&self) -> Vec<PathBuf> {
+        self.results
+            .iter()
+            .filter(|r| self.selected.contains(&path_key(&r.path)))
+            .map(|r| PathBuf::from(&r.path))
+            .collect()
+    }
+
+    fn set_selection(&mut self, i: usize, mode: egui::Modifiers) {
+        let key = path_key(&self.results[i].path);
+        if mode.shift && self.cursor.is_some() {
+            let from = self.cursor.unwrap().min(i);
+            let to = self.cursor.unwrap().max(i);
+            for r in &self.results[from..=to] {
+                self.selected.insert(path_key(&r.path));
+            }
+        } else if mode.command || mode.ctrl {
+            if !self.selected.insert(key.clone()) {
+                self.selected.remove(&key);
+            }
+            self.cursor = Some(i);
+        } else {
+            self.selected.clear();
+            self.selected.insert(key);
+            self.cursor = Some(i);
+        }
+    }
+
+    fn move_cursor(&mut self, delta: isize, extend: bool, toggle: bool) {
+        if self.results.is_empty() {
+            return;
+        }
+        let cur = self.cursor.unwrap_or(0) as isize;
+        let next = (cur + delta).clamp(0, self.results.len() as isize - 1) as usize;
+        if !extend && !toggle {
+            self.selected.clear();
+        }
+        if toggle {
+            let key = path_key(&self.results[next].path);
+            if !self.selected.insert(key.clone()) {
+                self.selected.remove(&key);
+            }
+        } else {
+            self.selected.insert(path_key(&self.results[next].path));
+        }
+        self.cursor = Some(next);
+    }
+
+    fn handle_shortcuts(&mut self, ctx: &egui::Context, out: &mut ToolOutput) {
+        if self.search_focused {
+            // In the search box, Ctrl+A / arrows / Delete belong to the text edit.
+            let ctrl_a = ctx.input(|i| {
+                i.key_pressed(egui::Key::A) && (i.modifiers.ctrl || i.modifiers.command)
+            });
+            if ctrl_a {
+                return;
+            }
+        }
+        let (ctrl, shift, alt) = ctx.input(|i| {
+            (i.modifiers.ctrl || i.modifiers.command, i.modifiers.shift, i.modifiers.alt)
+        });
+        let key = ctx.input(|i| {
+            for k in [
+                egui::Key::Escape,
+                egui::Key::Delete,
+                egui::Key::Enter,
+                egui::Key::ArrowUp,
+                egui::Key::ArrowDown,
+                egui::Key::A,
+                egui::Key::I,
+                egui::Key::F5,
+                egui::Key::F6,
+                egui::Key::C,
+            ] {
+                if i.key_pressed(k) {
+                    return Some(k);
+                }
+            }
+            None
+        });
+        let Some(key) = key else { return };
+        match key {
+            egui::Key::Escape => out.close = true,
+            egui::Key::ArrowUp if !self.search_focused => self.move_cursor(-1, shift, ctrl),
+            egui::Key::ArrowDown if !self.search_focused => self.move_cursor(1, shift, ctrl),
+            egui::Key::A if ctrl && !self.search_focused => {
+                for r in &self.results {
+                    self.selected.insert(path_key(&r.path));
+                }
+            }
+            egui::Key::I if ctrl && !self.search_focused => {
+                let all: Vec<String> = self.results.iter().map(|r| path_key(&r.path)).collect();
+                let old = self.selected.clone();
+                self.selected.clear();
+                for k in all {
+                    if !old.contains(&k) {
+                        self.selected.insert(k);
+                    }
+                }
+            }
+            egui::Key::Delete if !self.search_focused => {
+                let items = self.selected_paths();
+                if !items.is_empty() {
+                    out.delete = Some((items, shift));
+                }
+            }
+            egui::Key::Enter if !self.search_focused => {
+                let path = self
+                    .cursor
+                    .and_then(|i| self.results.get(i))
+                    .or_else(|| self.results.iter().find(|r| self.selected.contains(&path_key(&r.path))))
+                    .map(|r| PathBuf::from(&r.path));
+                if let Some(p) = path {
+                    out.open = Some(p);
+                }
+            }
+            egui::Key::F5 if !self.search_focused => {
+                let items = self.selected_paths();
+                if !items.is_empty() {
+                    out.transfer = Some((items, false));
+                }
+            }
+            egui::Key::F6 if !self.search_focused => {
+                let items = self.selected_paths();
+                if !items.is_empty() {
+                    out.transfer = Some((items, true));
+                }
+            }
+            egui::Key::C if ctrl && !self.search_focused => {
+                let items = self.selected_paths();
+                if !items.is_empty() {
+                    out.copy_path = Some(items);
+                }
+            }
+            _ => {}
+        }
+        let _ = alt;
+    }
+
+    /// Set the initial query (used by the built-in `--screenshot` self-check).
+    pub fn set_query(&mut self, query: String) {
+        self.input = query;
+    }
+
+    pub fn show(&mut self, ctx: &egui::Context, out: &mut ToolOutput) {
+        let gen = self.store.generation();
+        let input_changed = self.recomputed_for != self.input;
+        if input_changed {
+            self.last_input_at = Instant::now();
+        }
+        // Debounce typing slightly so very large indices never lag the caret.
+        if gen != self.last_gen
+            || (!input_changed && self.recomputed_for != self.input && self.last_input_at.elapsed() >= Duration::from_millis(70))
+        {
+            self.recompute();
+        }
+        self.handle_shortcuts(ctx, out);
+
+        let status = self.store.status();
+        let mut open = true;
+        let (default, minimum, available) =
+            crate::tools::dialog_size(ctx, [1000.0, 630.0], [640.0, 420.0]);
+        let en = crate::lang::cur() == crate::lang::Lang::En;
+        constrain_window(
+            egui::Window::new(bi("全盘极速搜索", "Fast Full-Disk Search"))
+                .open(&mut open)
+                .resizable(true)
+                .collapsible(false),
+            ctx,
+            default,
+            minimum,
+            available,
+        )
+        .show(ctx, |ui| {
+            let full = ui.max_rect();
+            let header_rect = Rect::from_min_max(
+                full.min,
+                egui::pos2(full.right(), full.top() + 116.0),
+            );
+            let status_rect = Rect::from_min_max(
+                egui::pos2(full.left(), header_rect.bottom() + 2.0),
+                egui::pos2(full.right(), header_rect.bottom() + 24.0),
+            );
+            let table_rect = Rect::from_min_max(
+                egui::pos2(full.left(), status_rect.bottom() + 2.0),
+                egui::pos2(full.right(), full.bottom() - 30.0),
+            );
+            let footer_rect = Rect::from_min_max(
+                egui::pos2(full.left(), full.bottom() - 28.0),
+                full.right_bottom(),
+            );
+
+            ui.allocate_ui_at_rect(header_rect, |ui| {
+                ui.horizontal(|ui| {
+                    let resp = ui.add(
+                        egui::TextEdit::singleline(&mut self.input)
+                            .hint_text(bi("输入文件名或路径中的关键字，即刻显示结果…", "Type part of a file name or path..."))
+                            .desired_width(ui.available_width() - 76.0)
+                            .font(egui::TextStyle::Heading),
+                    );
+                    self.search_focused = resp.has_focus();
+                    if self.focus_search {
+                        resp.request_focus();
+                        self.focus_search = false;
+                    }
+                    if ui.button(bi("清空", "Clear")).clicked() {
+                        self.input.clear();
+                        self.focus_search = true;
+                    }
+                    if status.phase == IndexPhase::Scanning || status.phase == IndexPhase::LoadingCache {
+                        ui.add(egui::Spinner::new().size(16.0));
+                    }
+                });
+                ui.horizontal_wrapped(|ui| {
+                    ui.checkbox(&mut self.include_dirs, bi("包含文件夹", "Include folders"));
+                    ui.checkbox(&mut self.case_sensitive, bi("区分大小写", "Match case"));
+                    ui.checkbox(
+                        &mut self.scope_to_pane,
+                        bi("仅当前窗格目录", "Current folder only"),
+                    )
+                    .on_hover_text(bi("限定在活动窗格当前文件夹及其子目录中搜索", "Search inside the active pane's folder and subfolders"));
+                    if ui.button(bi("重建索引", "Rebuild index")).clicked() {
+                        self.rebuild_confirm = true;
+                    }
+                    if self.rebuild_confirm {
+                        if ui.button(bi("确认重建", "Confirm")).clicked() {
+                            self.store.rebuild();
+                            self.rebuild_confirm = false;
+                        }
+                        if ui.button(bi("取消", "Cancel")).clicked() {
+                            self.rebuild_confirm = false;
+                        }
+                    }
+                });
+                ui.separator();
+                let sel = self.selected.len();
+                ui.horizontal_wrapped(|ui| {
+                    if ui.button(bi("全选", "Select all")).clicked() {
+                        for r in &self.results {
+                            self.selected.insert(path_key(&r.path));
+                        }
+                    }
+                    if ui.button(bi("反选", "Invert")).clicked() {
+                        let all: Vec<String> = self.results.iter().map(|r| path_key(&r.path)).collect();
+                        let old = self.selected.clone();
+                        self.selected.clear();
+                        for k in all {
+                            if !old.contains(&k) {
+                                self.selected.insert(k);
+                            }
+                        }
+                    }
+                    if ui.button(bi("取消选择", "Clear selection")).clicked() {
+                        self.selected.clear();
+                    }
+                    ui.label(format!("{} / {}", sel, self.results.len()));
+                    ui.separator();
+                    let enabled = sel > 0;
+                    let selected_items = self.selected_paths();
+                    if ui.add_enabled(enabled, egui::Button::new(bi("打开", "Open"))).clicked() {
+                        if let Some(p) = selected_items.first() {
+                            out.open = Some(p.clone());
+                        }
+                    }
+                    if ui.add_enabled(enabled, egui::Button::new(bi("定位到文件", "Locate in pane"))).clicked() {
+                        if let Some(p) = selected_items.first() {
+                            out.navigate = Some(p.clone());
+                        }
+                    }
+                    if ui.add_enabled(enabled, egui::Button::new(bi("资源管理器中显示", "Reveal in Explorer"))).clicked() {
+                        if let Some(p) = selected_items.first() {
+                            out.reveal = Some(p.clone());
+                        }
+                    }
+                    if ui.add_enabled(enabled, egui::Button::new(bi("复制到另一窗格", "Copy to other pane"))).clicked() {
+                        out.transfer = Some((selected_items.clone(), false));
+                    }
+                    if ui.add_enabled(enabled, egui::Button::new(bi("移动到另一窗格", "Move to other pane"))).clicked() {
+                        out.transfer = Some((selected_items.clone(), true));
+                    }
+                    if ui.add_enabled(enabled, egui::Button::new(bi("删除", "Delete"))).clicked() {
+                        out.delete = Some((selected_items.clone(), false));
+                    }
+                    if ui.add_enabled(enabled, egui::Button::new(bi("永久删除", "Delete permanently"))).clicked() {
+                        out.delete = Some((selected_items.clone(), true));
+                    }
+                    if ui.add_enabled(enabled, egui::Button::new(bi("复制路径", "Copy path"))).clicked() {
+                        out.copy_path = Some(selected_items.clone());
+                    }
+                    if ui.add_enabled(enabled, egui::Button::new(bi("属性", "Properties"))).clicked() {
+                        out.properties = Some(selected_items);
+                    }
+                });
+            });
+
+            ui.allocate_ui_at_rect(status_rect, |ui| {
+                ui.horizontal(|ui| {
+                    let phase = match status.phase {
+                        IndexPhase::Ready => bi("就绪", "Ready"),
+                        IndexPhase::Scanning => bi("正在索引", "Indexing"),
+                        IndexPhase::LoadingCache => bi("加载缓存", "Loading cache"),
+                        IndexPhase::Error => bi("索引异常", "Index error"),
+                        IndexPhase::Idle => bi("空闲", "Idle"),
+                    };
+                    ui.label(format!(
+                        "{} {} · {} {} · {}",
+                        status.entries,
+                        bi("项已索引", "indexed"),
+                        self.results.len(),
+                        bi("个结果", "results"),
+                        phase,
+                    ));
+                    if status.usn {
+                        ui.label(egui::RichText::new("USN").small().strong());
+                    }
+                    if !status.note.is_empty() {
+                        let refreshed = status
+                            .last_refresh
+                            .map(|t| format!("{}s ago", t.elapsed().as_secs()))
+                            .unwrap_or_default();
+                        let detail = format!(
+                            "{} · {} · {} MB · {}",
+                            status.roots.join(" "),
+                            status.dirs,
+                            (status.cache_bytes as f64 / 1_000_000.0).round() as u64,
+                            refreshed,
+                        );
+                        ui.label(
+                            egui::RichText::new(&status.note)
+                                .small()
+                                .color(crate::ui::TEXT_DIM()),
+                        )
+                        .on_hover_text(detail);
+                    }
+                });
+            });
+
+            ui.allocate_ui_at_rect(table_rect, |ui| {
+                egui::Frame::group(ui.style()).show(ui, |ui| {
+                    let inner = ui.available_rect_before_wrap();
+                    let check_w = 24.0;
+                    let header_h = 24.0;
+                    let cols = [SortColumn::Name, SortColumn::Directory, SortColumn::Modified, SortColumn::Type, SortColumn::Size];
+                    let text_area = (inner.width() - check_w - 8.0).max(120.0);
+                    let widths: Vec<f32> = cols.iter().map(|c| text_area * c.weight()).collect();
+
+                    // Sortable header row.
+                    let header = Rect::from_min_size(inner.min, Vec2::new(inner.width(), header_h));
+                    ui.painter().rect_filled(
+                        header,
+                        crate::ui::cr(0),
+                        crate::theme::current().dialog_bar,
+                    );
+                    ui.allocate_ui_at_rect(header, |ui| {
+                        ui.horizontal(|ui| {
+                            ui.spacing_mut().item_spacing = Vec2::ZERO;
+                            ui.add_sized([check_w, header_h], egui::Label::new(""));
+                            for (col, w) in cols.iter().zip(widths.iter()) {
+                                let active = self.sort == *col;
+                                let arrow = if active {
+                                    if self.asc { " ▲" } else { " ▼" }
+                                } else {
+                                    ""
+                                };
+                                let name = if en { col.en_label() } else { col.label() };
+                                let resp = ui.add_sized(
+                                    [*w, header_h],
+                                    egui::Button::new(format!("{name}{arrow}")).frame(false),
+                                );
+                                if resp.clicked() {
+                                    if self.sort == *col {
+                                        self.asc = !self.asc;
+                                    } else {
+                                        self.sort = *col;
+                                        self.asc = true;
+                                    }
+                                    sort_results(&mut self.results, self.sort, self.asc);
+                                }
+                            }
+                        });
+                    });
+
+                    let body = Rect::from_min_max(
+                        egui::pos2(inner.left(), header.bottom()),
+                        inner.right_bottom(),
+                    );
+                    if self.input.trim().is_empty() {
+                        ui.allocate_ui_at_rect(body, |ui| {
+                            ui.vertical_centered(|ui| {
+                                ui.add_space(40.0);
+                                ui.label(
+                                    egui::RichText::new(bi(
+                                        "输入关键字即可在全盘索引中即时查找文件；点击列标题排序，Ctrl/Shift 多选后可直接删除、复制或移动。",
+                                        "Type a keyword to search the whole-disk index instantly. Click column headers to sort; Ctrl/Shift for multi-select, then delete, copy or move.",
+                                    ))
+                                    .color(crate::ui::TEXT_DIM()),
+                                );
+                            });
+                        });
+                    } else {
+                        egui::ScrollArea::vertical()
+                            .id_salt("fast_search_results")
+                            .auto_shrink([false, false])
+                            .show_rows(ui, ROW_H, self.results.len(), |ui, range| {
+                                let mut row_top = body.min.y;
+                                for i in range {
+                                    let r = self.results[i].clone();
+                                    let key = path_key(&r.path);
+                                    let is_sel = self.selected.contains(&key);
+                                    let row_rect = Rect::from_min_max(
+                                        egui::pos2(body.left(), row_top),
+                                        egui::pos2(body.right(), row_top + ROW_H),
+                                    );
+                                    row_top += ROW_H;
+                                    let resp = ui.interact(row_rect, ui.id().with(("fs_row", i)), Sense::click());
+                                    let bg = if is_sel {
+                                        crate::theme::current().dialog_accent
+                                    } else if i % 2 == 1 {
+                                        crate::ui::BG_WINDOW()
+                                    } else {
+                                        crate::theme::current().dialog_bar
+                                    };
+                                    ui.painter().rect_filled(row_rect, crate::ui::cr(0), bg);
+                                    if resp.clicked() {
+                                        let mods = ui.input(|inp| inp.modifiers);
+                                        self.set_selection(i, mods);
+                                    }
+                                    if resp.double_clicked() {
+                                        out.open = Some(PathBuf::from(&r.path));
+                                    }
+                                    ui.allocate_ui_at_rect(row_rect, |ui| {
+                                        ui.horizontal(|ui| {
+                                            ui.spacing_mut().item_spacing = Vec2::ZERO;
+                                            let mut checked = is_sel;
+                                            if ui
+                                                .add_sized([check_w, ROW_H], egui::Checkbox::new(&mut checked, ""))
+                                                .clicked()
+                                            {
+                                                let mut mods = ui.input(|inp| inp.modifiers);
+                                                mods.ctrl = true;
+                                                self.set_selection(i, mods);
+                                            }
+                                            let ext = r.name.rsplit_once('.').map(|(_, e)| e).unwrap_or("");
+                                            let ink = crate::colorize::tint(
+                                                ext,
+                                                r.is_dir,
+                                                crate::theme::is_dark(),
+                                                true,
+                                            )
+                                            .unwrap_or_else(crate::ui::TEXT);
+                                            let cells = [
+                                                r.name.clone(),
+                                                r.parent.clone(),
+                                                format_time(filetime_to_systemtime(r.modified)),
+                                                type_label(&r),
+                                                if r.is_dir {
+                                                    "<DIR>".to_string()
+                                                } else {
+                                                    format_size_auto(r.size)
+                                                },
+                                            ];
+                                            for (cell, w) in cells.iter().zip(widths.iter()) {
+                                                ui.add_sized(
+                                                    [*w, ROW_H],
+                                                    egui::Label::new(egui::RichText::new(cell.as_str()).color(ink)).truncate(),
+                                                );
+                                            }
+                                        });
+                                    });
+                                }
+                            });
+                    }
+                });
+            });
+
+            ui.allocate_ui_at_rect(footer_rect, |ui| {
+                ui.horizontal(|ui| {
+                    ui.label(
+                        egui::RichText::new(bi(
+                            "Ctrl+单击多选 · Shift+单击连选 · Enter 打开 · Del 删除 · F5/F6 复制/移动到另一窗格 · Ctrl+A 全选",
+                            "Ctrl+click multi-select · Shift+click range · Enter open · Del delete · F5/F6 copy/move to other pane · Ctrl+A select all",
+                        ))
+                        .small()
+                        .color(crate::ui::TEXT_DIM()),
+                    );
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if ui.button(bi("关闭", "Close")).clicked() {
+                            out.close = true;
+                        }
+                    });
+                });
+            });
+        });
+        if !open {
+            out.close = true;
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn hit(path: &str, size: u64, modified: u64) -> SearchResult {
+        SearchResult::from_entry(&crate::fast_search::IndexEntry::new(
+            path.to_string(),
+            false,
+            size,
+            modified,
+        ))
+    }
+
+    #[test]
+    fn sorting_by_name_directory_size_time_and_type() {
+        let mut v = vec![
+            hit(r"C:\B\z.txt", 100, 30),
+            hit(r"C:\A\a.pdf", 900, 10),
+            hit(r"C:\A\b.txt", 20, 20),
+        ];
+        sort_results(&mut v, SortColumn::Name, true);
+        assert_eq!(v[0].name, "a.pdf");
+        sort_results(&mut v, SortColumn::Name, false);
+        assert_eq!(v[0].name, "z.txt");
+        sort_results(&mut v, SortColumn::Directory, true);
+        assert_eq!(v[2].parent, r"C:\B");
+        sort_results(&mut v, SortColumn::Size, true);
+        assert_eq!(v[0].size, 20);
+        sort_results(&mut v, SortColumn::Size, false);
+        assert_eq!(v[0].size, 900);
+        sort_results(&mut v, SortColumn::Modified, true);
+        assert_eq!(v[0].modified, 10);
+        sort_results(&mut v, SortColumn::Type, true);
+        assert_eq!(v[0].name, "a.pdf");
+    }
+}

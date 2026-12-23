@@ -2399,6 +2399,13 @@ pub struct ToolOutput {
     pub reveal: Option<PathBuf>,
     pub message: Option<String>,
     pub sync: Option<Vec<crate::compare::SyncOp>>,
+    /// (items, permanent) — delete selected files through the app's dialogs.
+    pub delete: Option<(Vec<PathBuf>, bool)>,
+    /// (items, moving) — copy or move selected files to the other pane.
+    pub transfer: Option<(Vec<PathBuf>, bool)>,
+    pub copy_path: Option<Vec<PathBuf>>,
+    pub open: Option<PathBuf>,
+    pub properties: Option<Vec<PathBuf>>,
 }
 
 pub enum ToolWindow {
@@ -2406,6 +2413,7 @@ pub enum ToolWindow {
     Audio(AudioDialog),
     Search(SearchDialog),
     Compare(CompareDialog),
+    FastSearch(crate::fast_search_ui::FastSearchDialog),
 }
 
 impl ToolWindow {
@@ -2415,6 +2423,7 @@ impl ToolWindow {
             Self::Audio(d) => d.show(ctx, out),
             Self::Search(d) => d.show(ctx, out),
             Self::Compare(d) => d.show(ctx, out),
+            Self::FastSearch(d) => d.show(ctx, out),
         }
     }
 }

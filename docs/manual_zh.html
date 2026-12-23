@@ -1,0 +1,171 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>Directory File 使用手册</title>
+<style>
+body { font-family: "Microsoft YaHei", sans-serif; line-height: 1.7; color: #222; max-width: 860px; margin: 2em auto; padding: 0 1.5em; }
+h1 { font-size: 26px; } h2 { font-size: 21px; margin-top: 2em; border-bottom: 1px solid #ddd; }
+h3 { font-size: 17px; margin-top: 1.5em; }
+table { border-collapse: collapse; width: 100%; } th, td { border: 1px solid #ddd; padding: 6px 10px; text-align: left; }
+th { background: #f5f7f8; } code, kbd { background: #f2f4f6; padding: 1px 5px; border-radius: 3px; }
+blockquote { border-left: 3px solid #4a90d9; margin: 1em 0; padding: 6px 14px; background: #f7fafc; }
+</style>
+</head>
+<body>
+<h1>Directory File 使用手册</h1>
+<p>版本 0.1.29 · 一个用 Rust + eframe/egui 编写的 Windows 双栏文件管理器。窗口、列表与图标均由程序自绘，不依赖 Windows 资源管理器，也不需要额外安装任何运行库。</p>
+
+<h2 id="start">快速开始</h2>
+
+<h3 id="what">这是什么</h3>
+<p>Directory File（内部代号 FilePilot）把经典 Windows 文件管理器里最好用的细节重新实现了一遍：地址栏每一段都能点击跳转、删除可进回收站并还原、批量改名带实时预览、预览区能翻页、内置压缩与解压、全盘文件名秒级检索。界面左侧是文件夹树，中间是命令栏，右侧是两个并排的文件窗格。</p>
+<blockquote class="note">所有核心功能都内置实现：解压 ZIP/TAR/TAR.GZ、阅读 EPUB/DOCX/PDF/CBZ、计算哈希、编辑音频标签、批量重命名、导出 CSV 清单，不依赖 7-Zip 或 WinRAR 等第三方程序（仅 7Z/RAR/ISO 解压会调用外部工具）。</blockquote>
+
+<h3 id="launch">启动与命令行</h3>
+<p>直接双击 <code>DirectoryFile.exe</code> 即可启动。也支持以下参数：</p>
+<pre>DirectoryFile.exe [文件夹] [--theme mac|win11|bright|warm|dark|system|time]
+                          [--lang zh|en] [--screenshot 输出.png]</pre>
+<p>不带文件夹参数时，左右窗格分别读取 <code>%APPDATA%\DirectoryFile\last_dir_left.txt</code> 与 <code>last_dir_right.txt</code> 恢复各自上次停留的位置；从旧版升级时仍会兼容原来的 <code>last_dir.txt</code>。想清空记忆，删除这两个文件即可。命令行仍接受 <code>--theme cool</code>、<code>--theme opus</code> 作为「明亮青绿」的旧别名。</p>
+
+<h3 id="layout">界面布局</h3>
+<ul>
+<li><b>顶部菜单栏</b>：文件、编辑、查看、转到、工具、选项、语言、关于，右侧并列「打赏」与「⟳ 自动更新」按钮。</li>
+<li><b>工具栏</b>：常用操作按钮，可在「自定义…」中增删、排序。</li>
+<li><b>左侧导航树</b>：以「此电脑」为根，包含快速访问、桌面/文档/下载/图片、各磁盘、回收站、网络。</li>
+<li><b>中间命令栏</b>：显示当前窗格的常用操作入口；鼠标停在哪个窗格，命令栏与工具栏就作用在哪个窗格上。</li>
+<li><b>右侧双窗格</b>：两个独立的标签页文件列表，支持详细信息、列表、图标、平铺等视图。</li>
+</ul>
+
+<h2 id="panes">双栏与导航</h2>
+
+<h3 id="two-panes">两个窗格</h3>
+<p>每个窗格都有独立的路径、标签页、排序方式、视图模式和展开状态，互不干扰。鼠标悬停在哪个窗格，工具栏和中间命令栏的按钮就作用于哪个窗格；当前活动窗格以高亮边框标识。</p>
+
+<h3 id="address">地址栏与文件夹树</h3>
+<ul>
+<li>地址栏每一段都是可点击按钮，点击直接跳到该级目录；段旁边的小箭头展开下拉列表，列出它的直接子目录。</li>
+<li>左侧树双击节点展开并打开；点击某个磁盘只展开它，其余磁盘及其已展开子目录自动收起。</li>
+<li>树最上方的「快速访问」在启动时读取最近访问的 4 个目录并在整个会话中固定，运行中不跳动，重启后重新读取；点击只在文件窗格打开内容，左侧树不跳动。</li>
+<li><b>路径追踪</b>：左侧树高亮当前目录的完整祖先链并自动展开，按目录组件匹配，不会把 <code>UsersX</code> 当成 <code>Users</code> 的子目录。</li>
+</ul>
+
+<h3 id="tabs">标签页、镜像与对调</h3>
+<p>每个窗格可开多个标签页，各自保留路径与视图。窗格之间还可以一键联动：</p>
+<table>
+<tr><th>快捷键</th><th>作用</th></tr>
+<tr><td><kbd>Ctrl+Shift+L</kbd></td><td>左窗格跟随右窗格（同步目录）</td></tr>
+<tr><td><kbd>Ctrl+Shift+R</kbd></td><td>右窗格跟随左窗格（同步目录）</td></tr>
+<tr><td><kbd>Ctrl+Shift+S</kbd></td><td>左右窗格整体对调（连同全部标签页，焦点跟随内容）</td></tr>
+</table>
+<p>镜像时各窗格保留自己的视图、排序与选中状态。这些操作也见于「查看 → 窗格操作」、窗格右键菜单、命令面板和工具栏「左→右 / 右→左 / 对调」按钮。</p>
+
+<h3 id="memory">单实例与目录记忆</h3>
+<p>再次双击 exe，或从资源管理器打开文件夹时，不会开出第二个窗口：已有窗口会被激活并跳转到该文件夹，与 Windows 资源管理器一致。左右窗格分别记住各自最后停留的目录，下次启动分别恢复；某个目录被删除或盘符消失时，只有对应窗格退回「下载」目录，不会互相覆盖。</p>
+
+<h2 id="files">文件操作</h2>
+
+<h3 id="select">选择</h3>
+<p>单击选中，<kbd>Ctrl</kbd>+单击加选，<kbd>Shift</kbd>+单击选一段，在空白处拖动框选。展开的文件夹里的文件同样算在选区里，复制和移动会带上它们。<kbd>Ctrl+A</kbd> 全选，<kbd>Ctrl+I</kbd> 反选。预览窗打开时快捷键照常可用；焦点停在过滤框时点一下文件列表即可把键盘还给列表。</p>
+
+<h3 id="copy-move">复制、移动与拖放</h3>
+<ul>
+<li><kbd>F5</kbd> 复制选中项到另一窗格，<kbd>F6</kbd> 移动到另一窗格；<kbd>Ctrl+C</kbd>/<kbd>Ctrl+X</kbd>/<kbd>Ctrl+V</kbd> 走系统剪贴板。</li>
+<li>把选中的文件拖到另一窗格、文件夹行或左侧树的文件夹：<b>同一磁盘内是移动，跨磁盘是复制</b>，不需要按任何键。从资源管理器或桌面拖进来的文件也按同样规则处理；空白处拖动仍是框选。鼠标旁的小标签实时显示「移动」或「复制」以及项目数量。</li>
+<li>覆盖前弹出冲突处理对话框，可选择重命名、替换或跳过。</li>
+</ul>
+
+<h3 id="delete">删除、回收站与撤销</h3>
+<p><kbd>Delete</kbd> 默认把文件送进回收站；<kbd>Shift+Delete</kbd> 永久删除。Shift 状态同时向 Windows 查询（<code>GetAsyncKeyState</code>），确保永久删除不会退化成普通删除。删除后按 <kbd>Ctrl+Z</kbd> 可直接把最近一次删除的项目还原到原位置，无需打开回收站；永久删除会提示无法撤销。左侧树中的「回收站」汇总所有磁盘的内容，可还原、永久删除、清空。确认框支持 Enter 确认、Esc 取消。</p>
+
+<h3 id="rename">就地改名与批量重命名</h3>
+<p><kbd>F2</kbd> 直接在列表里改名，不弹窗；多选时进入批量重命名，支持序号、扩展名、大小写、查找替换、前后缀等 20 余条可排序规则。规则链可保存为命名方案随时加载，预览与执行共用同一引擎，改名冲突会标红提示。也可通过 <kbd>Ctrl+M</kbd> 打开批量重命名工具窗口。</p>
+
+<h3 id="clipboard">剪贴板互通</h3>
+<p>复制/剪切写入系统剪贴板（含剪切标记），可以从 Windows 资源管理器复制、在这里粘贴，也可以反向操作，与系统里的其他程序互通文件。</p>
+
+<h3 id="context">右键菜单与打开方式</h3>
+<p>文件行与空白处的右键菜单都是自绘的，行为一致：打开、打开方式、复制/剪切/粘贴、复制到/移动到另一窗格、就地改名、删除、永久删除、复制路径、反选、压缩为 ZIP、解压、「打开终端」子菜单、在文件管理器中显示、属性（<kbd>Alt+Enter</kbd>）。</p>
+<ul>
+<li>可执行文件（exe / com / bat / cmd / msi）有「以管理员身份运行」。</li>
+<li>「打开终端」可在当前文件夹打开 cmd 或 PowerShell，各有普通与「以管理员身份」两个入口（后者弹 UAC 提示）。</li>
+<li>「打开方式」列出当前格式已注册的关联程序并直接按程序启动，不经过 Windows 的「选择应用」对话框；「选择其他应用…」打开内置的程序选择框。</li>
+<li>多选时整组生效；右键未选中项会先选中它。</li>
+</ul>
+
+<h3 id="archive">压缩包</h3>
+<p>右键「压缩为 ZIP…」把选中项打包，文件夹在压缩包内保留目录结构；已是压缩包的文件不再显示该项（多选时保留）。右键压缩包有三条解压命令：解压到当前文件夹、解压到同名文件夹、使用外部解压程序。<code>ZIP / JAR / TAR / TAR.GZ / TGZ / 单个 .gz</code> 由程序内置解压；<code>7Z / RAR / ISO</code> 交给 7-Zip、WinRAR 或系统自带的 tar。</p>
+
+<h3 id="compare">对比与同步</h3>
+<p><kbd>Ctrl+Shift+D</kbd> 把左右窗格当作两侧对比，按相对路径列出「相同 / 不同 / 仅左 / 仅右」。比较方式可选名称、大小、时间、大小+时间，或<b>文件内容</b>（流式哈希）。勾选差异行后一键左→右或右→左同步：复制覆盖、删除进回收站。</p>
+
+<h3 id="export">导出清单与属性</h3>
+<p>可把当前目录导成 CSV 清单交给 Excel 等工具处理；<kbd>Alt+Enter</kbd> 查看属性，内置 MD5/SHA 等哈希计算与文件夹大小统计（<kbd>Ctrl+E</kbd>）。</p>
+
+<h2 id="search">查找与全盘搜索</h2>
+
+<h3 id="filter">当前目录查找</h3>
+<p><kbd>Alt+F7</kbd> 按名字、大小、时间过滤当前目录；结果可批量重命名或复制。</p>
+
+<h3 id="fast-search">全盘极速搜索</h3>
+<p>按 <kbd>Ctrl+F</kbd> 打开（也可从「关于 → 使用手册」之外的「工具 → 全盘极速搜索…」、工具栏「全盘搜索」、命令面板打开）。这是类似 Everything 的<b>全盘文件名索引</b>，但采用简单关键字，没有复杂查询语法。</p>
+<ul>
+<li><b>后台索引与缓存</b>：并行枚举所有固定磁盘，缓存到 <code>%APPDATA%\DirectoryFile\fast_index\index.dat</code>，重启后立即可搜。普通权限使用并行目录枚举 + 目录时间戳增量刷新；以管理员身份运行时自动启用 NTFS USN 变更日志加速。</li>
+<li><b>即时过滤</b>：输入一个关键字，70ms 防抖，不区分大小写，匹配文件名或完整路径；可勾选「包含文件夹」「区分大小写」「仅当前窗格目录」，或点击「重建索引」手动刷新。</li>
+<li><b>排序</b>：点击「名称 / 目录 / 修改时间 / 类型 / 大小」列标题切换升降序；结果列表虚拟化滚动，百万条目依然流畅。</li>
+<li><b>批量选择</b>：复选框、<kbd>Ctrl</kbd>+单击、<kbd>Shift</kbd>+单击连选、<kbd>Ctrl+A</kbd> 全选、<kbd>Ctrl+I</kbd> 反选。</li>
+<li><b>结果操作</b>：打开（<kbd>Enter</kbd>）、定位到窗格、在资源管理器中显示、复制到另一窗格（<kbd>F5</kbd>）、移动到另一窗格（<kbd>F6</kbd>）、删除进回收站（<kbd>Del</kbd>，可 <kbd>Ctrl+Z</kbd> 撤销）/永久删除（<kbd>Shift+Del</kbd>）、复制路径（<kbd>Ctrl+C</kbd>）、属性。全部复用主程序的删除、冲突处理与复制/移动作业链路，行为与主列表一致。</li>
+</ul>
+<blockquote class="note">首次启动会在后台建立索引，此时搜索结果可能尚不完整，等待索引完成即可。索引排除 <code>$Recycle.Bin</code>、<code>System Volume Information</code> 等系统目录，且不跟随符号链接 / 重解析点。</blockquote>
+
+<h2 id="preview">预览与工具</h2>
+
+<h3 id="preview-pane">内置预览窗格（F3）</h3>
+<p>按 <kbd>F3</kbd> 在右侧停靠一个可调宽度的预览窗，跟随当前选中文件。支持文本、Markdown、代码（UTF-8 自动识别 GBK，二进制回退十六进制转储）、图片、EPUB / DOCX / CBZ / PDF、音频（播放与标签编辑）、MP4 等视频、SWF 说明。扫描版 PDF 直接显示页面图像并支持翻页。</p>
+
+<h3 id="audio">音频标签与媒体库</h3>
+<p><kbd>Ctrl+Shift+A</kbd> 打开批量音频标签编辑，可一次修改多个文件的标题、艺术家、专辑等元数据；另有媒体库与书签功能。</p>
+
+<h3 id="cmd">命令面板（Ctrl+P）</h3>
+<p>按 <kbd>Ctrl+P</kbd> 打开，输入命令名、快捷键或关键字即时模糊搜索（中英文皆可），<kbd>↑</kbd><kbd>↓</kbd> 选择、<kbd>Enter</kbd> 执行、<kbd>Esc</kbd> 关闭。覆盖文件、编辑、视图、转到、工具、选项的全部命令，例如输入 <code>fast</code> 或「全盘」即可启动全盘极速搜索。</p>
+
+<h2 id="ui">界面与个性化</h2>
+
+<h3 id="theme">主题</h3>
+<p>五种内置风格：<b>苹果现代</b>（默认，macOS Sequoia 浅色）、<b>Win11 云母</b>、<b>明亮青绿半透明</b>、<b>现代暖灰</b>、<b>暗夜</b>。另有「跟随系统」与「按时间切换」（19:00 至次日 07:00 自动变暗）两种自动模式。在「查看 → 主题风格」中切换，选择会被记住。</p>
+
+<h3 id="trace-color">路径追踪与类型着色</h3>
+<p>借鉴 XYplorer 与 Q-Dir。文件名按扩展名着色：图片紫、视频玫红、音频青、压缩包橙、文档蓝、代码绿、可执行红、数据靛蓝；文件夹保持中性色。深色主题下着色自动压暗，清晰但不刺眼。工具栏「路径追踪」「类型着色」两个按钮可分别开关。</p>
+
+<h3 id="toolbar">可配置工具栏与列</h3>
+<p>工具栏「自定义…」可勾选显示/隐藏按钮、用 ↑↓ 调整顺序、恢复默认，布局存盘。详细视图可选择显示/隐藏「大小、类型、修改时间」列，列宽可拖动、双击复位。</p>
+
+<h3 id="shortcuts">快捷键一览</h3>
+<table>
+<tr><th>快捷键</th><th>功能</th><th>快捷键</th><th>功能</th></tr>
+<tr><td><kbd>F1</kbd></td><td>关于 Directory File</td><td><kbd>F2</kbd></td><td>就地重命名</td></tr>
+<tr><td><kbd>F3</kbd></td><td>开关内置预览窗格</td><td><kbd>F5 / F6</kbd></td><td>复制 / 移动到另一窗格</td></tr>
+<tr><td><kbd>F7</kbd></td><td>新建文件夹</td><td><kbd>Alt+Enter</kbd></td><td>属性</td></tr>
+<tr><td><kbd>Ctrl+A</kbd></td><td>全选</td><td><kbd>Ctrl+I</kbd></td><td>反选</td></tr>
+<tr><td><kbd>Ctrl+C / X</kbd></td><td>复制 / 剪切</td><td><kbd>Ctrl+V</kbd></td><td>粘贴</td></tr>
+<tr><td><kbd>Delete</kbd></td><td>删除（进回收站）</td><td><kbd>Shift+Delete</kbd></td><td>永久删除</td></tr>
+<tr><td><kbd>Ctrl+Z</kbd></td><td>撤销最近一次删除</td><td><kbd>Backspace</kbd></td><td>返回上一级</td></tr>
+<tr><td><kbd>Alt+← / →</kbd></td><td>后退 / 前进</td><td><kbd>Ctrl+R</kbd></td><td>刷新</td></tr>
+<tr><td><kbd>Ctrl+E</kbd></td><td>计算文件夹大小</td><td><kbd>Ctrl+F</kbd></td><td>全盘极速搜索</td></tr>
+<tr><td><kbd>Ctrl+P</kbd></td><td>命令面板</td><td><kbd>Ctrl+M</kbd></td><td>批量重命名</td></tr>
+<tr><td><kbd>Alt+F7</kbd></td><td>当前目录查找</td><td><kbd>Ctrl+Shift+A</kbd></td><td>批量音频标签</td></tr>
+<tr><td><kbd>Ctrl+Shift+D</kbd></td><td>目录对比与同步</td><td><kbd>Ctrl+Shift+L / R / S</kbd></td><td>镜像 / 对调窗格</td></tr>
+</table>
+
+<h2 id="system">系统与安全</h2>
+
+<h3 id="update">自动更新</h3>
+<p>顶部菜单栏的「⟳ 自动更新」按钮（或「关于 → 检查更新…」、命令面板「检查更新」）同时查询 GitHub 与 Gitee 上本项目的最新发布，自动挑选较新版本，经系统自带的 WinHTTP 下载 <code>DirectoryFile.exe</code> 并按发布说明中的 SHA-256 校验。确认无误后由内置更新助手等待窗口退出、把旧程序改名为 <code>.old</code>、放入新版本并重新启动（下次启动自动清理 <code>.old</code>）。程序位于 Program Files 等需要管理员权限的目录时会弹出 UAC 提示；下载或校验失败会在对话框说明原因并可重试；已经是最新版本时只提示一句。</p>
+
+<h3 id="permissions">管理员权限与 Shell 兼容</h3>
+<p>复制/移动/覆盖遇到需要管理员权限的位置（如 Program Files）时会提示并以管理员身份重试（UAC），在隐藏的管理员进程中完成。交给系统的一切路径都是普通 Windows 路径：去掉 <code>canonicalize()</code> 带来的 <code>\\?\</code> 前缀并正确加引号，因此「在文件管理器中显示」「打开」「在此处打开命令行」「用外部程序解压」都能真正生效。</p>
+
+<h3 id="support">打赏与技术支持</h3>
+<p>顶部菜单栏的「打赏」按钮与「关于」并列，打开支付宝与微信收款码。打赏完全自愿，感谢支持。发现问题或提交建议，可通过项目仓库的 Issue 反馈；源码与发布地址见 GitHub 与 Gitee 的 <code>wxgoo/directoryfile</code>。</p>
+</body>
+</html>

@@ -214,6 +214,10 @@ pub enum Action {
     /// Unpack archives with an outside program (7-Zip / WinRAR / tar).
     ExtractArchivesExternal(Vec<PathBuf>),
     SearchFiles,
+    /// Ctrl+F: instant full-disk search with file-manager result operations.
+    FastSearch,
+    /// Copy or move an explicit list of paths to the other pane.
+    TransferItems(Vec<PathBuf>, bool),
     ViewFile(Vec<PathBuf>),
     Properties(Vec<PathBuf>),
     CopyToOther(bool),
@@ -229,6 +233,10 @@ pub enum Action {
     /// Connect to GitHub / Gitee, download a newer build and replace this one.
     CheckUpdate,
     About,
+    /// Open the tree-shaped HTML user manual.
+    Manual,
+    /// Open the donation QR codes with the About button alongside.
+    Donate,
     Quit,
     Message(String, String),
     Focus(usize),

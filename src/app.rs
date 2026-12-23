@@ -166,8 +166,12 @@ enum Dialog {
         query: String,
         focus: bool,
     },
-    /// The manual, in the language of the menu.
+    /// Application title, version, copyright and links to manual / donate.
     About,
+    /// Tree-shaped HTML user manual with a chapter tree on the left.
+    Manual(crate::manual::ManualState),
+    /// Alipay and WeChat Pay QR codes, separate from About.
+    Donate,
     /// The Recycle Bin: what is in it, and what to do with it.
     Recycle {
         entries: Vec<crate::recycle::Entry>,
@@ -448,6 +452,8 @@ pub struct App {
     /// Listener for folders sent by other Directory File processes that were
     /// started while this window was already running.
     instance: Option<crate::single_instance::Guard>,
+    /// Background full-disk filename index shared with the fast search window.
+    fast_index: crate::fast_search::FastIndexStore,
 }
 
 /// Which dragged items really need to be copied to `dest`.
@@ -1115,7 +1121,9 @@ impl App {
             transfer: None,
             elevated: None,
             instance,
+            fast_index: crate::fast_search::FastIndexStore::new(),
         };
+        app.fast_index.start();
         app.toolbar_buttons = crate::toolbar_config::load_buttons();
         app.column_cfg = crate::toolbar_config::load_columns();
         crate::toolbar_config::set_columns_global(&app.column_cfg);
@@ -1125,6 +1133,10 @@ impl App {
         if let Ok(which) = std::env::var("FILEPILOT_DIALOG_DEMO") {
             if which == "about" {
                 app.dialog = Some(Dialog::About);
+            } else if which == "manual" {
+                app.dialog = Some(Dialog::Manual(crate::manual::ManualState::new(app.lang)));
+            } else if which == "donate" {
+                app.dialog = Some(Dialog::Donate);
             } else if which == "recycle" {
                 app.dialog = Some(Dialog::Recycle {
                     entries: crate::recycle::entries(),
@@ -1224,6 +1236,16 @@ impl App {
                     }
                 }
                 "search" => app.tool = Some(crate::tools::ToolWindow::Search(crate::tools::SearchDialog::new(start_path.clone()))),
+                "fast_search" => {
+                    let mut dlg = crate::fast_search_ui::FastSearchDialog::new(
+                        app.fast_index.clone(),
+                        start_path.clone(),
+                    );
+                    if let Ok(q) = std::env::var("FILEPILOT_FAST_QUERY") {
+                        dlg.set_query(q);
+                    }
+                    app.tool = Some(crate::tools::ToolWindow::FastSearch(dlg));
+                }
                 "properties" => app.dialog = Some(Self::properties_dialog(vec![one])),
                 "viewer" => app.open_preview(&one),
                 _ => {}
@@ -1991,6 +2013,19 @@ impl App {
                     crate::tools::SearchDialog::new(root),
                 ));
             }
+            Action::FastSearch => {
+                let root = self.panes[self.active].tab().path.clone();
+                self.tool = Some(crate::tools::ToolWindow::FastSearch(
+                    crate::fast_search_ui::FastSearchDialog::new(self.fast_index.clone(), root),
+                ));
+            }
+            Action::TransferItems(items, moving) => {
+                if items.is_empty() {
+                    self.toast(ctx, lang::t(lang::Key::NothingSelected).to_string());
+                } else {
+                    self.transfer_to_other(ctx, items, moving);
+                }
+            }
             Action::ViewFile(items) => {
                 let items = self.tool_items(items);
                 if let Some(path) = items.first() {
@@ -2281,22 +2316,7 @@ impl App {
                     self.toast(ctx, lang::t(lang::Key::NothingSelected).to_string());
                     return;
                 }
-                if !self.dual {
-                    self.dual = true;
-                }
-                let other = 1 - self.active;
-                let dest = self.panes[other].tab().path.clone();
-                let conflicts = ops::find_conflicts(&items, &dest);
-                if conflicts.is_empty() {
-                    self.start_transfer(items, dest, moving);
-                } else {
-                    self.dialog = Some(Dialog::Conflict {
-                        items,
-                        dest,
-                        moving,
-                        conflicts,
-                    });
-                }
+                self.transfer_to_other(ctx, items, moving);
             }
             Action::Copy => {
                 let items = self.panes[self.active].tab().selected_paths();
@@ -2429,9 +2449,13 @@ impl App {
                 });
             }
             Action::About => {
-                // The manual is shown in the language of the menu, and it
-                // follows a language change while the window is open.
                 self.dialog = Some(Dialog::About);
+            }
+            Action::Manual => {
+                self.dialog = Some(Dialog::Manual(crate::manual::ManualState::new(self.lang)));
+            }
+            Action::Donate => {
+                self.dialog = Some(Dialog::Donate);
             }
             Action::CheckUpdate => {
                 self.start_update(ctx);
@@ -2484,6 +2508,28 @@ impl App {
         }
     }
 
+    /// Copy or move an explicit list of files into the other pane, using the
+    /// same conflict dialog and transfer job as the panes themselves.
+    fn transfer_to_other(&mut self, ctx: &egui::Context, items: Vec<PathBuf>, moving: bool) {
+        let _ = ctx;
+        if !self.dual {
+            self.dual = true;
+        }
+        let other = 1 - self.active;
+        let dest = self.panes[other].tab().path.clone();
+        let conflicts = ops::find_conflicts(&items, &dest);
+        if conflicts.is_empty() {
+            self.start_transfer(items, dest, moving);
+        } else {
+            self.dialog = Some(Dialog::Conflict {
+                items,
+                dest,
+                moving,
+                conflicts,
+            });
+        }
+    }
+
     /// Map a command-palette id back to one of the existing Actions. Keeping
     /// this in one match means the palette can never bypass the normal checks
     /// (selection emptiness, focus pane, ...) that the menus already apply.
@@ -2533,6 +2579,7 @@ impl App {
             "home" => Action::Navigate(pane, model::home_dir()),
             "recycle" => Action::OpenRecycle,
             "search" => Action::SearchFiles,
+            "fast_search" => Action::FastSearch,
             "view_file" if has_sel => Action::ViewFile(selected),
             "batch_rename" if has_sel => Action::BatchRename(selected),
             "audio_tags" if has_sel => Action::AudioTags(selected),
@@ -2574,6 +2621,8 @@ impl App {
             }
             "check_update" => Action::CheckUpdate,
             "about" => Action::About,
+            "manual" => Action::Manual,
+            "donate" => Action::Donate,
             _ => return,
         };
         self.apply(ctx, a);
@@ -3030,6 +3079,7 @@ impl App {
                 // Ctrl+Shift+D: compare the two panes. Ctrl+P: command palette.
                 K::D if ctrl && shift && !typing => actions.push(Action::CompareFolders),
                 K::P if ctrl && !typing => actions.push(Action::CommandPalette),
+                K::F if ctrl && !typing => actions.push(Action::FastSearch),
                 K::E if ctrl && !typing => actions.push(Action::CalcSizes(active)),
                 K::Num1 if ctrl => actions.push(Action::SetView(active, ViewMode::Details)),
                 K::Num2 if ctrl => actions.push(Action::SetView(active, ViewMode::List)),
@@ -3428,6 +3478,10 @@ impl App {
                         }
                     });
                     ui.menu_button(lang::t(lang::Key::MenuTools), |ui| {
+                        if ui.button(format!("{}   Ctrl+F", lang::bi("全盘极速搜索…", "Fast full-disk search..."))).clicked() {
+                            actions.push(Action::FastSearch);
+                            ui.close_menu();
+                        }
                         if ui.button(format!("{}   Ctrl+P", lang::bi("命令面板…", "Command palette..."))).clicked() {
                             actions.push(Action::CommandPalette);
                             ui.close_menu();
@@ -3458,9 +3512,8 @@ impl App {
                             }
                         }
                     });
-                    // The About menu in the top bar: check for updates and
-                    // open the About window (F1). The README lives in that
-                    // window, so there is only one place to look for it.
+                    // The About menu lists updates, the tree-shaped HTML user
+                    // manual, and the short About window (F1).
                     ui.menu_button(lang::t(lang::Key::MenuHelp), |ui| {
                         if ui
                             .button(lang::bi("检查更新…", "Check for updates..."))
@@ -3470,6 +3523,13 @@ impl App {
                             ui.close_menu();
                         }
                         ui.separator();
+                        if ui
+                            .button(lang::bi("使用手册…", "User manual..."))
+                            .clicked()
+                        {
+                            actions.push(Action::Manual);
+                            ui.close_menu();
+                        }
                         if ui
                             .button(format!(
                                 "{}    F1",
@@ -3481,6 +3541,20 @@ impl App {
                             ui.close_menu();
                         }
                     });
+                    // Donate sits next to About in the top bar; its QR codes
+                    // no longer clutter the About window.
+                    if ui
+                        .add(egui::Button::new(
+                            egui::RichText::new(lang::bi("打赏", "Donate")).strong(),
+                        ))
+                        .on_hover_text(lang::bi(
+                            "支付宝 / 微信收款码，打赏完全自愿",
+                            "Alipay / WeChat Pay QR codes — donations are entirely optional",
+                        ))
+                        .clicked()
+                    {
+                        actions.push(Action::Donate);
+                    }
                     // One-click update: checks GitHub and Gitee, downloads the
                     // new build, replaces this one and restarts.
                     ui.separator();
@@ -3600,6 +3674,7 @@ if std::env::var_os("FILEPILOT_EXTRACT_MENU_DEMO").is_some() {
                 "move" => (has_sel, false, Some(Action::CopyToOther(true))),
                 "delete" => (has_sel, false, Some(Action::DeleteDialog(Vec::new()))),
                 "search" => (true, false, Some(Action::SearchFiles)),
+                "fast_search" => (true, false, Some(Action::FastSearch)),
                 "view" => (has_sel, false, Some(Action::ViewFile(Vec::new()))),
                 "batch_rename" => (has_sel, false, Some(Action::BatchRename(Vec::new()))),
                 "audio" => (has_sel, false, Some(Action::AudioTags(Vec::new()))),
@@ -4016,6 +4091,7 @@ if std::env::var_os("FILEPILOT_EXTRACT_MENU_DEMO").is_some() {
 
     fn dialogs(&mut self, ctx: &egui::Context, actions: &mut Vec<Action>) {
         let active = self.active;
+        let cur_lang = self.lang;
         let mut close = false;
         let mut act: Option<Action> = None;
         if let Some(dlg) = self.dialog.as_mut() {
@@ -4446,16 +4522,13 @@ if std::env::var_os("FILEPILOT_EXTRACT_MENU_DEMO").is_some() {
                     }
                 }
                 Dialog::About => {
-                    let text = crate::readme::text(self.lang);
-                    let alipay = donation_texture(ctx, "alipay", DONATE_ALIPAY_JPEG);
-                    let wechat = donation_texture(ctx, "wechat", DONATE_WECHAT_JPEG);
                     let mut win_open = true;
                     Self::dialog_window(
                         lang::t(lang::Key::About),
                         &mut win_open,
                         ctx,
-                        [720.0, 760.0],
-                        [420.0, 360.0],
+                        [480.0, 280.0],
+                        [360.0, 220.0],
                     )
                         .show(ctx, |ui| {
                             ui.horizontal(|ui| {
@@ -4463,13 +4536,42 @@ if std::env::var_os("FILEPILOT_EXTRACT_MENU_DEMO").is_some() {
                                 ui.label(egui::RichText::new(VERSION).color(ui::TEXT_DIM()));
                             });
                             ui.label(egui::RichText::new(COPYRIGHT).strong());
-                            ui.separator();
-
-                            ui.label(
-                                egui::RichText::new(lang::bi("打赏支持", "Support this project"))
-                                    .strong(),
-                            );
-                            ui.add_space(4.0);
+                            ui.add_space(6.0);
+                            ui.label(lang::bi(
+                                "Rust + eframe/egui 双栏文件管理器，不依赖 Windows 资源管理器。\n完整功能与使用说明请查看「使用手册」，感激自愿打赏。",
+                                "A Rust + eframe/egui two-pane file manager that does not rely on Windows Explorer.\nSee the User Manual for the full feature guide; donations are entirely optional.",
+                            ));
+                            ui.add_space(12.0);
+                            ui.horizontal(|ui| {
+                                if ui.button(lang::bi("使用手册…", "User manual...")).clicked() {
+                                    act = Some(Action::Manual);
+                                }
+                                if ui.button(lang::bi("打赏支持", "Donate")).clicked() {
+                                    act = Some(Action::Donate);
+                                }
+                                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                    if ui.button(lang::t(lang::Key::Ok)).clicked() {
+                                        close = true;
+                                    }
+                                });
+                            });
+                        });
+                    if !win_open {
+                        close = true;
+                    }
+                }
+                Dialog::Donate => {
+                    let alipay = donation_texture(ctx, "alipay", DONATE_ALIPAY_JPEG);
+                    let wechat = donation_texture(ctx, "wechat", DONATE_WECHAT_JPEG);
+                    let mut win_open = true;
+                    Self::dialog_window(
+                        lang::bi("打赏支持", "Support this project"),
+                        &mut win_open,
+                        ctx,
+                        [560.0, 440.0],
+                        [360.0, 320.0],
+                    )
+                        .show(ctx, |ui| {
                             ui.columns(2, |cols| {
                                 cols[0].vertical_centered(|ui| {
                                     if let Some(tex) = &alipay {
@@ -4492,6 +4594,7 @@ if std::env::var_os("FILEPILOT_EXTRACT_MENU_DEMO").is_some() {
                                     ui.label(lang::bi("微信收款码", "WeChat Pay QR code"));
                                 });
                             });
+                            ui.add_space(8.0);
                             ui.vertical_centered(|ui| {
                                 ui.label(
                                     egui::RichText::new(lang::bi(
@@ -4502,18 +4605,7 @@ if std::env::var_os("FILEPILOT_EXTRACT_MENU_DEMO").is_some() {
                                     .color(ui::TEXT_DIM()),
                                 );
                             });
-                            ui.separator();
-
-                            egui::ScrollArea::both()
-                                .id_salt("about_readme")
-                                .auto_shrink([false, false])
-                                .show(ui, |ui| {
-                                    ui.label(
-                                        egui::RichText::new(text)
-                                            .font(egui::FontId::proportional(12.5)),
-                                    );
-                                });
-                            ui.separator();
+                            ui.add_space(8.0);
                             ui.horizontal(|ui| {
                                 if ui.button(lang::t(lang::Key::Ok)).clicked() {
                                     close = true;
@@ -4521,6 +4613,11 @@ if std::env::var_os("FILEPILOT_EXTRACT_MENU_DEMO").is_some() {
                             });
                         });
                     if !win_open {
+                        close = true;
+                    }
+                }
+                Dialog::Manual(state) => {
+                    if crate::manual::show_window(ctx, cur_lang, state) {
                         close = true;
                     }
                 }
@@ -5219,6 +5316,25 @@ if std::env::var_os("FILEPILOT_EXTRACT_MENU_DEMO").is_some() {
         }
         if let Some(ops) = out.sync {
             actions.push(Action::SyncFiles(ops));
+        }
+        if let Some((items, permanent)) = out.delete {
+            actions.push(if permanent {
+                Action::DeletePermanent(items)
+            } else {
+                Action::DeleteDialog(items)
+            });
+        }
+        if let Some((items, moving)) = out.transfer {
+            actions.push(Action::TransferItems(items, moving));
+        }
+        if let Some(items) = out.open {
+            actions.push(Action::Open(self.active, items));
+        }
+        if let Some(items) = out.copy_path {
+            actions.push(Action::CopyPath(items));
+        }
+        if let Some(items) = out.properties {
+            actions.push(Action::Properties(items));
         }
         if out.close {
             self.tool = None;
@@ -6970,6 +7086,7 @@ mod pane_tests {
             transfer: None,
             elevated: None,
             instance: None,
+            fast_index: crate::fast_search::FastIndexStore::new(),
         }
     }
 
