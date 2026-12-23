@@ -966,6 +966,11 @@ pub fn show_window(
                     .id_salt("manual_toc")
                     .auto_shrink([false, false])
                     .show(ui, |ui| {
+                        // egui's default `selectable_labels` makes every label
+                        // register a click-and-drag widget on top of the row
+                        // hit area, so clicking the text itself never reaches
+                        // the row's click response. Disable it for the tree.
+                        ui.style_mut().interaction.selectable_labels = false;
                         ui.set_min_width(toc_w - 12.0);
                     ui.add(
                         egui::TextEdit::singleline(&mut state.filter)
@@ -1069,15 +1074,18 @@ pub fn show_window(
                             ui.horizontal(|ui| {
                                 ui.spacing_mut().item_spacing.x = 0.0;
                                 ui.add_space(20.0);
-                                ui.label(
-                                    egui::RichText::new(sec.title.as_str())
-                                        .strong()
-                                        .size(13.0)
-                                        .color(if chapter_selected {
-                                            crate::ui::ACCENT()
-                                        } else {
-                                            crate::ui::TEXT()
-                                        }),
+                                ui.add(
+                                    egui::Label::new(
+                                        egui::RichText::new(sec.title.as_str())
+                                            .strong()
+                                            .size(13.0)
+                                            .color(if chapter_selected {
+                                                crate::ui::ACCENT()
+                                            } else {
+                                                crate::ui::TEXT()
+                                            }),
+                                    )
+                                    .selectable(false),
                                 );
                             });
                         });
@@ -1133,14 +1141,17 @@ pub fn show_window(
                                     ui.horizontal(|ui| {
                                         ui.spacing_mut().item_spacing.x = 0.0;
                                         ui.add_space(31.0);
-                                        ui.label(
-                                            egui::RichText::new(sub.title.as_str())
-                                                .size(12.5)
-                                                .color(if is_sel {
-                                                    crate::ui::ACCENT()
-                                                } else {
-                                                    crate::ui::TEXT_DIM()
-                                                }),
+                                        ui.add(
+                                            egui::Label::new(
+                                                egui::RichText::new(sub.title.as_str())
+                                                    .size(12.5)
+                                                    .color(if is_sel {
+                                                        crate::ui::ACCENT()
+                                                    } else {
+                                                        crate::ui::TEXT_DIM()
+                                                    }),
+                                            )
+                                            .selectable(false),
                                         );
                                     });
                                 });
@@ -1307,5 +1318,56 @@ line 2</pre>
                 }
             }
         }
+    }
+
+    /// Regression: clicking on the text of a TOC entry (not just the blank
+    /// area to its left) must select that section. egui's `selectable_labels`
+    /// default makes a label register a click-and-drag widget on top of the
+    /// row hit area, which previously swallowed the click.
+    #[test]
+    fn toc_click_on_text_selects_section() {
+        let ctx = egui::Context::default();
+        let mut state = ManualState::new(Lang::Zh);
+        let mut input = egui::RawInput::default();
+        input.screen_rect = Some(egui::Rect::from_min_size(
+            egui::Pos2::ZERO,
+            egui::vec2(1280.0, 800.0),
+        ));
+        for _ in 0..3 {
+            ctx.run(input.clone(), |ctx| {
+                show_window(ctx, Lang::Zh, &mut state);
+            });
+        }
+        let output = ctx.run(input.clone(), |ctx| {
+            show_window(ctx, Lang::Zh, &mut state);
+        });
+        let mut text_pos = None;
+        for clipped in &output.shapes {
+            if let egui::Shape::Text(t) = &clipped.shape {
+                if t.galley.text() == "复制、移动与拖放" {
+                    text_pos = Some(t.pos + egui::vec2(10.0, t.galley.size().y * 0.5));
+                    break;
+                }
+            }
+        }
+        let pos = text_pos.expect("TOC entry text not found in painted shapes");
+        let mut click = input.clone();
+        click.events.push(egui::Event::PointerMoved(pos));
+        click.events.push(egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed: true,
+            modifiers: Default::default(),
+        });
+        click.events.push(egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed: false,
+            modifiers: Default::default(),
+        });
+        ctx.run(click, |ctx| {
+            show_window(ctx, Lang::Zh, &mut state);
+        });
+        assert_eq!(state.selected, "copy-move");
     }
 }
