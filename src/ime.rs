@@ -141,6 +141,7 @@ mod win {
     pub type Lresult = isize;
     pub type SubclassProc =
         unsafe extern "system" fn(Hwnd, u32, Wparam, Lparam, usize, usize) -> Lresult;
+    pub type EnumWindowsProc = Option<unsafe extern "system" fn(Hwnd, Lparam) -> i32>;
 
     pub const WM_DESTROY: u32 = 0x0002;
     pub const WM_KEYDOWN: u32 = 0x0100;
@@ -172,6 +173,8 @@ mod win {
         pub fn GetAsyncKeyState(v_key: i32) -> i16;
         pub fn GetForegroundWindow() -> Hwnd;
         pub fn GetClassNameW(hwnd: Hwnd, class_name: *mut u16, max_count: i32) -> i32;
+        pub fn GetWindowTextW(hwnd: Hwnd, text: *mut u16, max_count: i32) -> i32;
+        pub fn EnumWindows(callback: EnumWindowsProc, lparam: Lparam) -> i32;
         pub fn DefWindowProcW(
             hwnd: Hwnd,
             msg: u32,
@@ -243,23 +246,53 @@ pub unsafe fn install(hwnd: *mut std::ffi::c_void) {
     SetWindowSubclass(hwnd, ime_subclass, SUBCLASS_ID, 0);
 }
 
-/// True while Windows' Snipping Tool / screen-capture overlay owns the
-/// foreground. Its own Copy shortcut (Ctrl+C on a selection) must not be
-/// captured as a file command by this app.
+/// True while Windows' Snipping Tool / screen-capture overlay is active.
+///
+/// The overlay has two relevant windows: an invisible Win32 root named
+/// `SnipOverlayRootWindow` and a visible XAML foreground window titled
+/// `截图工具覆盖` / `Snipping Tool overlay` (class `XamlWindow`). Checking
+/// only the foreground window's class misses the real overlay, so enumerate
+/// top-level windows for the root as well. While the overlay exists, this
+/// app's window subclass must stay completely passive: no ICM changes, no
+/// `DefWindowProcW` forwarding, no clipboard shortcut capture.
 #[cfg(windows)]
 unsafe fn screenshot_overlay_active() -> bool {
     use win::*;
     let fg = GetForegroundWindow();
-    if fg.is_null() {
-        return false;
+    if !fg.is_null() {
+        let mut class = [0u16; 128];
+        let n = GetClassNameW(fg, class.as_mut_ptr(), class.len() as i32);
+        if n > 0 {
+            let cls = String::from_utf16_lossy(&class[..n as usize]);
+            if cls.eq_ignore_ascii_case("SnipOverlayRootWindow") {
+                return true;
+            }
+            if cls.eq_ignore_ascii_case("XamlWindow") {
+                let mut title = [0u16; 256];
+                let t = GetWindowTextW(fg, title.as_mut_ptr(), title.len() as i32);
+                let text = String::from_utf16_lossy(&title[..t.max(0) as usize]);
+                if text.contains("截图工具覆盖")
+                    || text.to_ascii_lowercase().contains("snip")
+                {
+                    return true;
+                }
+            }
+        }
     }
-    let mut class = [0u16; 128];
-    let n = GetClassNameW(fg, class.as_mut_ptr(), class.len() as i32);
-    if n <= 0 {
-        return false;
+    unsafe extern "system" fn find_overlay(
+        hwnd: Hwnd,
+        _lparam: Lparam,
+    ) -> i32 {
+        let mut class = [0u16; 128];
+        let n = GetClassNameW(hwnd, class.as_mut_ptr(), class.len() as i32);
+        if n > 0 && String::from_utf16_lossy(&class[..n as usize])
+            .eq_ignore_ascii_case("SnipOverlayRootWindow")
+        {
+            return 0; // stop enumeration
+        }
+        1
     }
-    String::from_utf16_lossy(&class[..n as usize])
-        .eq_ignore_ascii_case("SnipOverlayRootWindow")
+    EnumWindows(Some(find_overlay), 0) == 0
 }
 
 #[cfg(windows)]
@@ -272,6 +305,13 @@ unsafe extern "system" fn ime_subclass(
     _data: usize,
 ) -> win::Lresult {
     use win::*;
+
+    // While Windows' screenshot overlay exists, stay completely passive: the
+    // overlay owns all keyboard and mouse input for rectangle selection, and
+    // any IMC / DefWindowProcW intervention here can disturb it.
+    if screenshot_overlay_active() {
+        return DefSubclassProc(hwnd, msg, wparam, lparam);
+    }
 
     // Windows' own screenshot shortcuts (Win+Shift+S, PrtSc, Esc) must pass
     // through completely untouched. Calling DefWindowProcW for VK_SHIFT while
@@ -745,6 +785,114 @@ mod tests {
             let himc = ImmGetContext(hwnd);
             assert!(!himc.is_null(), "plain Shift must restore the default IMC");
             ImmReleaseContext(hwnd, himc);
+            DestroyWindow(hwnd);
+        }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn snipping_overlay_presence_disables_all_subclass_intervention() {
+        use std::ffi::c_void;
+        use std::ptr::{null, null_mut};
+        use super::win::*;
+
+        #[repr(C)]
+        struct WndClassExW {
+            cb_size: u32,
+            style: u32,
+            lpfn_wnd_proc: usize,
+            cb_cls_extra: i32,
+            cb_wnd_extra: i32,
+            h_instance: *mut c_void,
+            h_icon: *mut c_void,
+            h_cursor: *mut c_void,
+            hbr_background: *mut c_void,
+            lpsz_menu_name: *const u16,
+            lpsz_class_name: *const u16,
+            h_icon_sm: *mut c_void,
+        }
+        #[repr(C)]
+        struct Msg {
+            hwnd: Hwnd,
+            message: u32,
+            w_param: Wparam,
+            l_param: Lparam,
+            time: u32,
+            pt_x: i32,
+            pt_y: i32,
+            l_private: usize,
+        }
+        #[link(name = "user32")]
+        extern "system" {
+            fn RegisterClassExW(wcx: *const WndClassExW) -> u16;
+            fn CreateWindowExW(
+                ex_style: u32, class_name: *const u16, window_name: *const u16,
+                style: u32, x: i32, y: i32, width: i32, height: i32,
+                parent: Hwnd, menu: *mut c_void, instance: *mut c_void, param: *mut c_void,
+            ) -> Hwnd;
+            fn DestroyWindow(hwnd: Hwnd) -> i32;
+            fn GetModuleHandleW(module_name: *const u16) -> *mut c_void;
+            fn PostMessageW(hwnd: Hwnd, msg: u32, wparam: Wparam, lparam: Lparam) -> i32;
+            fn PeekMessageW(msg: *mut Msg, hwnd: Hwnd, min: u32, max: u32, remove: u32) -> i32;
+            fn TranslateMessage(msg: *const Msg) -> i32;
+            fn DispatchMessageW(msg: *const Msg) -> Lresult;
+        }
+        unsafe extern "system" fn test_wndproc(
+            hwnd: Hwnd, msg: u32, wparam: Wparam, lparam: Lparam,
+        ) -> Lresult {
+            DefWindowProcW(hwnd, msg, wparam, lparam)
+        }
+        unsafe fn pump(hwnd: Hwnd) {
+            let mut msg: Msg = std::mem::zeroed();
+            while PeekMessageW(&mut msg, hwnd, 0, 0, 1) != 0 {
+                TranslateMessage(&msg);
+                DispatchMessageW(&msg);
+            }
+        }
+        unsafe fn make_window(class: &str) -> Hwnd {
+            let name: Vec<u16> = format!("{class}\0").encode_utf16().collect();
+            let wcx = WndClassExW {
+                cb_size: std::mem::size_of::<WndClassExW>() as u32,
+                style: 0,
+                lpfn_wnd_proc: test_wndproc as usize,
+                cb_cls_extra: 0,
+                cb_wnd_extra: 0,
+                h_instance: null_mut(),
+                h_icon: null_mut(),
+                h_cursor: null_mut(),
+                hbr_background: null_mut(),
+                lpsz_menu_name: null(),
+                lpsz_class_name: name.as_ptr(),
+                h_icon_sm: null_mut(),
+            };
+            RegisterClassExW(&wcx);
+            CreateWindowExW(
+                0, name.as_ptr(), null(), 0, 0, 0, 16, 16,
+                null_mut(), null_mut(), GetModuleHandleW(null()), null_mut(),
+            )
+        }
+
+        unsafe {
+            let hwnd = make_window("DFOverlayPassiveTest");
+            assert!(!hwnd.is_null());
+            super::install(hwnd);
+            ImmAssociateContextEx(hwnd, null_mut(), 0x0002); // strip IMC
+            assert!(ImmGetContext(hwnd).is_null());
+
+            // Create a real SnipOverlayRootWindow to simulate Windows'
+            // screenshot overlay. The subclass must now be fully passive.
+            let overlay = make_window("SnipOverlayRootWindow");
+            assert!(!overlay.is_null());
+            assert!(super::screenshot_overlay_active(), "overlay was not detected");
+
+            PostMessageW(hwnd, WM_KEYDOWN, VK_SHIFT, 1);
+            pump(hwnd);
+            assert!(
+                ImmGetContext(hwnd).is_null(),
+                "subclass must not attach an IMC while the screenshot overlay exists"
+            );
+
+            DestroyWindow(overlay);
             DestroyWindow(hwnd);
         }
     }
