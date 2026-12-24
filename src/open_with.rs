@@ -349,11 +349,73 @@ mod windows {
         }
     }
 
+    /// Turn an AppX package identity into a readable application name.
+    ///
+    /// Windows registers UWP handlers under opaque `AppX<hash>` ProgIDs with
+    /// no `FriendlyTypeName`. The real identity is in
+    /// `shell\open\AppUserModelID` (e.g.
+    /// `Microsoft.Windows.Photos_8wekyb3d8bbwe!App`) and `PackageId`.
+    pub(super) fn appx_display_name(
+        app_user_model_id: &str,
+        package_id: &str,
+        relative_exe: &str,
+    ) -> Option<String> {
+        let raw = if !app_user_model_id.is_empty() {
+            app_user_model_id.split('!').next().unwrap_or(app_user_model_id)
+        } else {
+            package_id
+        };
+        let family = raw.split('_').next().unwrap_or(raw).trim();
+        if family.is_empty() {
+            return None;
+        }
+        // Well-known Windows apps: use their localized Chinese display names
+        // so the "Open with" menu never shows an opaque AppX hash.
+        let known = match family {
+            "Microsoft.Windows.Photos" => "照片",
+            "Microsoft.Paint" => "画图",
+            "Microsoft.ScreenSketch" => "截图工具",
+            "Microsoft.Windows.Notepad" => "记事本",
+            "Microsoft.Windows.Camera" => "相机",
+            "Microsoft.WindowsCalculator" => "计算器",
+            "Microsoft.WindowsTerminal" => "终端",
+            "Microsoft.XboxGamingOverlay" => "Xbox 游戏栏",
+            "Microsoft.Windows.FeedbackHub" => "反馈中心",
+            "Microsoft.Windows.Search" => "搜索",
+            "Microsoft.Windows.ShellExperienceHost" => "Windows 资源管理器",
+            _ => "",
+        };
+        if !known.is_empty() {
+            return Some(known.to_string());
+        }
+        // Unknown package: derive a readable name from the last dotted
+        // segment of the family name, or from the packaged executable.
+        if let Some(exe) = super::exe_basename(Some(relative_exe)) {
+            return Some(exe);
+        }
+        let tail = family.rsplit('.').next().unwrap_or(family);
+        if tail.len() >= 3 && !tail.eq_ignore_ascii_case("app") {
+            return Some(tail.to_string());
+        }
+        None
+    }
+
     /// Resolve a ProgID to a friendly menu name. Explorer prefers
     /// `FriendlyTypeName`, then the key's default value, then the ProgID.
     /// Resource-indirect names are expanded so users see "Text Document"
-    /// rather than a raw `@shell32.dll,-123`.
+    /// rather than a raw `@shell32.dll,-123`. AppX ProgIDs are resolved
+    /// through their package identity instead of showing `AppX<hash>`.
     fn friendly_name(classes: &RegKey, id: &str) -> String {
+        if id.starts_with("AppX") {
+            if let Ok(open) = classes.open_subkey(format!("{id}\\shell\\open")) {
+                let aumid = reg_text(&open, "AppUserModelID").unwrap_or_default();
+                let package = reg_text(&open, "PackageId").unwrap_or_default();
+                let exe = reg_text(&open, "PackageRelativeExecutable").unwrap_or_default();
+                if let Some(name) = appx_display_name(&aumid, &package, &exe) {
+                    return name;
+                }
+            }
+        }
         let Some(key) = classes.open_subkey(id).ok() else {
             return id.to_string();
         };
@@ -383,6 +445,13 @@ mod windows {
     fn exe_for(classes: &RegKey, id: &str) -> Option<String> {
         if let Some((exe, _)) = open_command(classes, id) {
             return Some(exe);
+        }
+        if id.starts_with("AppX") {
+            if let Ok(open) = classes.open_subkey(format!("{id}\\shell\\open")) {
+                if let Some(exe) = reg_text(&open, "PackageRelativeExecutable") {
+                    return Some(exe);
+                }
+            }
         }
         id.strip_prefix("Applications\\")
             .map(|name| name.trim().to_string())
@@ -742,6 +811,43 @@ mod tests {
     #[test]
     fn shellexecuteinfo_layout_matches_windows_x64() {
         assert_eq!(std::mem::size_of::<windows::ShellExecuteInfoW>(), 112);
+    }
+
+    #[cfg(target_os = "windows")]
+    #[test]
+    fn appx_progids_resolve_to_readable_names() {
+        let apps = windows::apps_for(Path::new(r"C:\Users\test\a.png"));
+        let labels = labels(&apps);
+        assert!(
+            !labels.iter().any(|l| l.starts_with("AppX")),
+            "AppX hashes must not appear in the Open with menu: {labels:?}"
+        );
+        assert!(labels.iter().any(|l| l == "照片"), "Photos missing: {labels:?}");
+        assert!(labels.iter().any(|l| l == "画图"), "Paint missing: {labels:?}");
+        assert!(labels.iter().any(|l| l == "截图工具"), "Snipping Tool missing: {labels:?}");
+    }
+
+    #[cfg(target_os = "windows")]
+    #[test]
+    fn appx_display_name_maps_known_and_unknown_packages() {
+        use windows::appx_display_name;
+        assert_eq!(
+            appx_display_name("Microsoft.Windows.Photos_8wekyb3d8bbwe!App", "", ""),
+            Some("照片".into())
+        );
+        assert_eq!(
+            appx_display_name("Microsoft.Paint_8wekyb3d8bbwe!App", "", ""),
+            Some("画图".into())
+        );
+        assert_eq!(
+            appx_display_name("", "Microsoft.ScreenSketch_11.2610.26.0_x64__8wekyb3d8bbwe", ""),
+            Some("截图工具".into())
+        );
+        assert_eq!(
+            appx_display_name("Contoso.SuperViewer_abcdef!App", "", ""),
+            Some("SuperViewer".into())
+        );
+        assert_eq!(appx_display_name("", "", ""), None);
     }
 }
 

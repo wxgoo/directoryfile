@@ -150,8 +150,12 @@ mod win {
     pub const VK_SHIFT: usize = 0x10;
     pub const VK_CONTROL: usize = 0x11;
     pub const VK_CAPITAL: usize = 0x14;
+    pub const VK_ESCAPE: usize = 0x1B;
     pub const VK_SPACE: usize = 0x20;
+    pub const VK_SNAPSHOT: usize = 0x2C;
     pub const VK_INSERT: usize = 0x2D;
+    pub const VK_LWIN: usize = 0x5B;
+    pub const VK_RWIN: usize = 0x5C;
     pub const VK_C: usize = 0x43;
     pub const VK_V: usize = 0x56;
     pub const VK_X: usize = 0x58;
@@ -165,6 +169,9 @@ mod win {
     extern "system" {
         pub fn GetSystemMetrics(index: i32) -> i32;
         pub fn GetKeyState(v_key: i32) -> i16;
+        pub fn GetAsyncKeyState(v_key: i32) -> i16;
+        pub fn GetForegroundWindow() -> Hwnd;
+        pub fn GetClassNameW(hwnd: Hwnd, class_name: *mut u16, max_count: i32) -> i32;
         pub fn DefWindowProcW(
             hwnd: Hwnd,
             msg: u32,
@@ -236,6 +243,25 @@ pub unsafe fn install(hwnd: *mut std::ffi::c_void) {
     SetWindowSubclass(hwnd, ime_subclass, SUBCLASS_ID, 0);
 }
 
+/// True while Windows' Snipping Tool / screen-capture overlay owns the
+/// foreground. Its own Copy shortcut (Ctrl+C on a selection) must not be
+/// captured as a file command by this app.
+#[cfg(windows)]
+unsafe fn screenshot_overlay_active() -> bool {
+    use win::*;
+    let fg = GetForegroundWindow();
+    if fg.is_null() {
+        return false;
+    }
+    let mut class = [0u16; 128];
+    let n = GetClassNameW(fg, class.as_mut_ptr(), class.len() as i32);
+    if n <= 0 {
+        return false;
+    }
+    String::from_utf16_lossy(&class[..n as usize])
+        .eq_ignore_ascii_case("SnipOverlayRootWindow")
+}
+
 #[cfg(windows)]
 unsafe extern "system" fn ime_subclass(
     hwnd: win::Hwnd,
@@ -246,6 +272,17 @@ unsafe extern "system" fn ime_subclass(
     _data: usize,
 ) -> win::Lresult {
     use win::*;
+
+    // Windows' own screenshot shortcuts (Win+Shift+S, PrtSc, Esc) must pass
+    // through completely untouched. Calling DefWindowProcW for VK_SHIFT while
+    // the Win key is held sends the key to the IME, which can leave Snipping
+    // Tool unable to enter rectangle selection and make it capture the full
+    // screen instead.
+    let win_down = (GetAsyncKeyState(VK_LWIN as i32) as u16) & 0x8000 != 0
+        || (GetAsyncKeyState(VK_RWIN as i32) as u16) & 0x8000 != 0;
+    if win_down || matches!(wparam, VK_SNAPSHOT | VK_LWIN | VK_RWIN | VK_ESCAPE) {
+        return DefSubclassProc(hwnd, msg, wparam, lparam);
+    }
 
     match msg {
         WM_DESTROY => {
@@ -260,6 +297,7 @@ unsafe extern "system" fn ime_subclass(
             // its native copy/cut/paste behaviour.
             if msg == WM_KEYDOWN
                 && !text_focus()
+                && !screenshot_overlay_active()
                 && (lparam & (1isize << 30)) == 0
             {
                 if let Some(sc) = clipboard_shortcut(wparam) {
@@ -580,6 +618,133 @@ mod tests {
             if let Ok(mut q) = super::SHORTCUTS.lock() {
                 q.clear();
             }
+            DestroyWindow(hwnd);
+        }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn win_held_shift_leaves_ime_untouched_for_snipping_tool() {
+        use std::ffi::c_void;
+        use std::ptr::{null, null_mut};
+        use super::win::*;
+
+        #[repr(C)]
+        struct WndClassExW {
+            cb_size: u32,
+            style: u32,
+            lpfn_wnd_proc: usize,
+            cb_cls_extra: i32,
+            cb_wnd_extra: i32,
+            h_instance: *mut c_void,
+            h_icon: *mut c_void,
+            h_cursor: *mut c_void,
+            hbr_background: *mut c_void,
+            lpsz_menu_name: *const u16,
+            lpsz_class_name: *const u16,
+            h_icon_sm: *mut c_void,
+        }
+
+        #[repr(C)]
+        struct Msg {
+            hwnd: Hwnd,
+            message: u32,
+            w_param: Wparam,
+            l_param: Lparam,
+            time: u32,
+            pt_x: i32,
+            pt_y: i32,
+            l_private: usize,
+        }
+
+        #[link(name = "user32")]
+        extern "system" {
+            fn RegisterClassExW(wcx: *const WndClassExW) -> u16;
+            fn CreateWindowExW(
+                ex_style: u32,
+                class_name: *const u16,
+                window_name: *const u16,
+                style: u32,
+                x: i32,
+                y: i32,
+                width: i32,
+                height: i32,
+                parent: Hwnd,
+                menu: *mut c_void,
+                instance: *mut c_void,
+                param: *mut c_void,
+            ) -> Hwnd;
+            fn DestroyWindow(hwnd: Hwnd) -> i32;
+            fn GetModuleHandleW(module_name: *const u16) -> *mut c_void;
+            fn PostMessageW(hwnd: Hwnd, msg: u32, wparam: Wparam, lparam: Lparam) -> i32;
+            fn PeekMessageW(msg: *mut Msg, hwnd: Hwnd, min: u32, max: u32, remove: u32) -> i32;
+            fn TranslateMessage(msg: *const Msg) -> i32;
+            fn DispatchMessageW(msg: *const Msg) -> Lresult;
+            fn keybd_event(vk: u8, scan: u8, flags: u32, extra: usize);
+        }
+
+        unsafe extern "system" fn test_wndproc(
+            hwnd: Hwnd,
+            msg: u32,
+            wparam: Wparam,
+            lparam: Lparam,
+        ) -> Lresult {
+            DefWindowProcW(hwnd, msg, wparam, lparam)
+        }
+
+        unsafe fn pump(hwnd: Hwnd) {
+            let mut msg: Msg = std::mem::zeroed();
+            while PeekMessageW(&mut msg, hwnd, 0, 0, 1) != 0 {
+                TranslateMessage(&msg);
+                DispatchMessageW(&msg);
+            }
+        }
+
+        let class: Vec<u16> = "DFSnipGuardTest\0".encode_utf16().collect();
+        let wcx = WndClassExW {
+            cb_size: std::mem::size_of::<WndClassExW>() as u32,
+            style: 0,
+            lpfn_wnd_proc: test_wndproc as usize,
+            cb_cls_extra: 0,
+            cb_wnd_extra: 0,
+            h_instance: null_mut(),
+            h_icon: null_mut(),
+            h_cursor: null_mut(),
+            hbr_background: null_mut(),
+            lpsz_menu_name: null(),
+            lpsz_class_name: class.as_ptr(),
+            h_icon_sm: null_mut(),
+        };
+        unsafe {
+            assert_ne!(RegisterClassExW(&wcx), 0);
+            let hwnd = CreateWindowExW(
+                0, class.as_ptr(), null(), 0, 0, 0, 16, 16,
+                null_mut(), null_mut(), GetModuleHandleW(null()), null_mut(),
+            );
+            assert!(!hwnd.is_null());
+            super::install(hwnd);
+            // Strip the IMC the way egui-winit does when no text field is focused.
+            ImmAssociateContextEx(hwnd, null_mut(), 0x0002); // IACE_CHILDREN
+            assert!(ImmGetContext(hwnd).is_null());
+
+            // Win+Shift+S: Win is held, so Shift must pass through untouched.
+            keybd_event(VK_LWIN as u8, 0, 0, 0);
+            pump(null_mut());
+            PostMessageW(hwnd, WM_KEYDOWN, VK_SHIFT, 1);
+            pump(hwnd);
+            assert!(
+                ImmGetContext(hwnd).is_null(),
+                "Win+Shift must not attach an IMC or call DefWindowProcW"
+            );
+            keybd_event(VK_LWIN as u8, 0, 2, 0);
+            pump(null_mut());
+
+            // Ordinary Shift (no Win) still restores the IMC for IME switching.
+            PostMessageW(hwnd, WM_KEYDOWN, VK_SHIFT, 1);
+            pump(hwnd);
+            let himc = ImmGetContext(hwnd);
+            assert!(!himc.is_null(), "plain Shift must restore the default IMC");
+            ImmReleaseContext(hwnd, himc);
             DestroyWindow(hwnd);
         }
     }
