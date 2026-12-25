@@ -3340,6 +3340,7 @@ impl App {
             )
             .show(ctx, |ui| {
                 let r = ui.max_rect();
+                ui::paint_theme_gradient(ui);
                 ui.painter().line_segment(
                     [r.left_bottom(), r.right_bottom()],
                     Stroke::new(1.0_f32, ui::BORDER()),
@@ -3909,6 +3910,7 @@ if std::env::var_os("FILEPILOT_EXTRACT_MENU_DEMO").is_some() {
             )
             .show(ctx, |ui| {
                 let r = ui.max_rect();
+                ui::paint_theme_gradient(ui);
                 ui.painter().line_segment(
                     [r.left_bottom(), r.right_bottom()],
                     Stroke::new(1.0_f32, ui::BORDER()),

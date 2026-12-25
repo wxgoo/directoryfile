@@ -8,6 +8,10 @@ use std::sync::OnceLock;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Theme {
+    Candy,
+    Sky,
+    Starry,
+    Sunset,
     MacLight,
     Win11,
     Bright,
@@ -18,7 +22,11 @@ pub enum Theme {
 }
 
 impl Theme {
-    pub const ALL: [Theme; 7] = [
+    pub const ALL: [Theme; 11] = [
+        Theme::Candy,
+        Theme::Sky,
+        Theme::Starry,
+        Theme::Sunset,
         Theme::MacLight,
         Theme::Win11,
         Theme::Bright,
@@ -30,18 +38,22 @@ impl Theme {
 
     pub const fn index(self) -> usize {
         match self {
-            Theme::MacLight => 0,
-            Theme::Win11 => 1,
-            Theme::Bright => 2,
-            Theme::Warm => 3,
-            Theme::Dark => 4,
-            Theme::System => 5,
-            Theme::TimeOfDay => 6,
+            Theme::Candy => 0,
+            Theme::Sky => 1,
+            Theme::Starry => 2,
+            Theme::Sunset => 3,
+            Theme::MacLight => 4,
+            Theme::Win11 => 5,
+            Theme::Bright => 6,
+            Theme::Warm => 7,
+            Theme::Dark => 8,
+            Theme::System => 9,
+            Theme::TimeOfDay => 10,
         }
     }
 
     pub fn from_index(i: usize) -> Self {
-        Self::ALL.get(i).copied().unwrap_or(Theme::MacLight)
+        Self::ALL.get(i).copied().unwrap_or(Theme::Candy)
     }
 
     pub fn is_automatic(self) -> bool {
@@ -50,6 +62,10 @@ impl Theme {
 
     pub fn name(self) -> &'static str {
         match self {
+            Theme::Candy => "Candy stars (pink)",
+            Theme::Sky => "Cloud sky (blue)",
+            Theme::Starry => "Starry violet (gold)",
+            Theme::Sunset => "Sunny rocket (orange)",
             Theme::MacLight => "macOS Sequoia light",
             Theme::Win11 => "Windows 11 Mica",
             Theme::Bright => "Bright (translucent teal)",
@@ -62,6 +78,10 @@ impl Theme {
 
     pub fn zh_name(self) -> &'static str {
         match self {
+            Theme::Candy => "糖果星愿（粉）",
+            Theme::Sky => "晴空云朵（蓝）",
+            Theme::Starry => "星空紫金（紫）",
+            Theme::Sunset => "暖阳橙光（橙）",
             Theme::MacLight => "苹果现代",
             Theme::Win11 => "Win11 云母",
             Theme::Bright => "明亮半透明（青绿）",
@@ -126,6 +146,184 @@ fn rgb(r: u8, g: u8, b: u8) -> Color32 {
 
 fn rgba(r: u8, g: u8, b: u8, a: u8) -> Color32 {
     Color32::from_rgba_unmultiplied(r, g, b, a)
+}
+
+/// Bright candy palette inspired by the star-chart skin: rose accent,
+/// cream highlights, soft pink borders and deep plum ink.
+fn candy() -> Palette {
+    Palette {
+        bg_window: rgb(0xFF, 0xF7, 0xFB),
+        bg_pane: rgb(0xFF, 0xFD, 0xFE),
+        bg_toolbar: rgb(0xFF, 0xE9, 0xF1),
+        bg_strip: rgb(0xFF, 0xD6, 0xE0),
+        border: rgb(0xFF, 0xD6, 0xE0),
+        border_strong: rgb(0xFF, 0x9E, 0xB5),
+        list_bg: rgb(0xFF, 0xFF, 0xFF),
+        header_bg: rgb(0xFF, 0xF3, 0xCD),
+        text: rgb(0x3A, 0x2D, 0x4D),
+        text_dim: rgb(0x6B, 0x5C, 0x7D),
+        text_muted: rgb(0x9B, 0x8D, 0xB0),
+        sel_active: rgb(0xFF, 0x6B, 0x9D),
+        sel_inactive: rgb(0xFF, 0xE8, 0xA3),
+        trace: rgb(0xFF, 0xF3, 0xF8),
+        hover: rgb(0xFF, 0xE0, 0xEA),
+        hover_alt: rgb(0xFF, 0xF6, 0xF9),
+        accent: rgb(0xFF, 0x6B, 0x9D),
+        accent_soft: rgb(0xFF, 0xE0, 0xEA),
+        icon_off: rgb(0xD8, 0xC8, 0xDA),
+        row_alt: rgb(0xFF, 0xFA, 0xFB),
+        tab_bg: rgb(0xFF, 0xEF, 0xF4),
+        tab_close: rgb(0xFF, 0x9E, 0xB5),
+        tab_plus: rgb(0xFF, 0xE6, 0xEE),
+        nav_bg: rgb(0xFF, 0xF0, 0xF5),
+        field_border: rgb(0xFF, 0xC2, 0xD3),
+        field_border_hover: rgb(0xFF, 0x6B, 0x9D),
+        search_border: rgb(0xFF, 0x9E, 0xB5),
+        status_bg: rgb(0xFF, 0xF3, 0xCD),
+        guide: rgb(0xFF, 0xE0, 0xEA),
+        guide_strong: rgba(0xFF, 0x6B, 0x9D, 28),
+        error: rgb(0xD9, 0x4A, 0x4A),
+        selection_bg: rgb(0xFF, 0xE0, 0x66),
+        dialog_bar: rgb(0xFF, 0xF3, 0xCD),
+        dialog_accent: rgb(0xFF, 0x6B, 0x9D),
+        info_bg: rgb(0xFF, 0xF3, 0xCD),
+        header_alt: rgb(0xFF, 0xF7, 0xFB),
+        sep: rgb(0xFF, 0xD6, 0xE0),
+        warning: rgb(0xE0, 0x7B, 0x00),
+        danger: rgb(0xD9, 0x4A, 0x4A),
+    }
+}
+
+fn sky() -> Palette {
+    Palette {
+        bg_window: rgb(0xF2, 0xFA, 0xFF),
+        bg_pane: rgb(0xFF, 0xFF, 0xFF),
+        bg_toolbar: rgb(0xDF, 0xF4, 0xFF),
+        bg_strip: rgb(0xBF, 0xE6, 0xFF),
+        border: rgb(0xBF, 0xE6, 0xFF),
+        border_strong: rgb(0x8F, 0xD2, 0xF8),
+        list_bg: rgb(0xFF, 0xFF, 0xFF),
+        header_bg: rgb(0xE8, 0xF8, 0xFF),
+        text: rgb(0x1D, 0x4B, 0x6E),
+        text_dim: rgb(0x4A, 0x74, 0x94),
+        text_muted: rgb(0x7D, 0x9F, 0xB8),
+        sel_active: rgb(0x1F, 0x9B, 0xD1),
+        sel_inactive: rgb(0xD6, 0xF0, 0xFF),
+        trace: rgb(0xEE, 0xF9, 0xFF),
+        hover: rgb(0xD6, 0xF0, 0xFF),
+        hover_alt: rgb(0xF0, 0xFA, 0xFF),
+        accent: rgb(0x1F, 0x9B, 0xD1),
+        accent_soft: rgb(0xD6, 0xF0, 0xFF),
+        icon_off: rgb(0xB5, 0xD2, 0xE4),
+        row_alt: rgb(0xF8, 0xFC, 0xFF),
+        tab_bg: rgb(0xE8, 0xF7, 0xFF),
+        tab_close: rgb(0x8F, 0xD2, 0xF8),
+        tab_plus: rgb(0xDC, 0xF1, 0xFF),
+        nav_bg: rgb(0xE0, 0xF4, 0xFF),
+        field_border: rgb(0xAE, 0xDE, 0xF8),
+        field_border_hover: rgb(0x1F, 0x9B, 0xD1),
+        search_border: rgb(0x8F, 0xD2, 0xF8),
+        status_bg: rgb(0xE0, 0xF4, 0xFF),
+        guide: rgb(0xD6, 0xEE, 0xFC),
+        guide_strong: rgba(0x1F, 0x9B, 0xD1, 26),
+        error: rgb(0xD9, 0x4A, 0x4A),
+        selection_bg: rgb(0xFF, 0xE8, 0xA3),
+        dialog_bar: rgb(0xE0, 0xF4, 0xFF),
+        dialog_accent: rgb(0x1F, 0x9B, 0xD1),
+        info_bg: rgb(0xE6, 0xF7, 0xFF),
+        header_alt: rgb(0xF2, 0xFA, 0xFF),
+        sep: rgb(0xBF, 0xE6, 0xFF),
+        warning: rgb(0x9A, 0x6A, 0x1E),
+        danger: rgb(0xD9, 0x4A, 0x4A),
+    }
+}
+
+fn starry() -> Palette {
+    Palette {
+        bg_window: rgb(0xF2, 0xEE, 0xFF),
+        bg_pane: rgb(0xFF, 0xFE, 0xF9),
+        bg_toolbar: rgb(0xE9, 0xE3, 0xFF),
+        bg_strip: rgb(0xD9, 0xD2, 0xFF),
+        border: rgb(0xC7, 0xB6, 0xFF),
+        border_strong: rgb(0xA8, 0x92, 0xEB),
+        list_bg: rgb(0xFF, 0xFF, 0xFF),
+        header_bg: rgb(0xFF, 0xF6, 0xD6),
+        text: rgb(0x3D, 0x2C, 0x7A),
+        text_dim: rgb(0x6B, 0x5C, 0x96),
+        text_muted: rgb(0x8A, 0x7A, 0xA8),
+        sel_active: rgb(0x7A, 0x4F, 0xD6),
+        sel_inactive: rgb(0xE5, 0xDC, 0xFF),
+        trace: rgb(0xF5, 0xF1, 0xFF),
+        hover: rgb(0xE5, 0xDC, 0xFF),
+        hover_alt: rgb(0xF6, 0xF2, 0xFF),
+        accent: rgb(0x7A, 0x4F, 0xD6),
+        accent_soft: rgb(0xE9, 0xE3, 0xFF),
+        icon_off: rgb(0xC2, 0xB6, 0xDA),
+        row_alt: rgb(0xFB, 0xF9, 0xFF),
+        tab_bg: rgb(0xEF, 0xE9, 0xFF),
+        tab_close: rgb(0xA8, 0x92, 0xEB),
+        tab_plus: rgb(0xE8, 0xE0, 0xFF),
+        nav_bg: rgb(0xE9, 0xE3, 0xFF),
+        field_border: rgb(0xC7, 0xB6, 0xFF),
+        field_border_hover: rgb(0x7A, 0x4F, 0xD6),
+        search_border: rgb(0xA8, 0x92, 0xEB),
+        status_bg: rgb(0xFF, 0xF6, 0xD6),
+        guide: rgb(0xE5, 0xDD, 0xFF),
+        guide_strong: rgba(0x7A, 0x4F, 0xD6, 26),
+        error: rgb(0xC9, 0x3F, 0x55),
+        selection_bg: rgb(0xFF, 0xD7, 0x00),
+        dialog_bar: rgb(0xFF, 0xF6, 0xD6),
+        dialog_accent: rgb(0x7A, 0x4F, 0xD6),
+        info_bg: rgb(0xFF, 0xF6, 0xD6),
+        header_alt: rgb(0xF2, 0xEE, 0xFF),
+        sep: rgb(0xC7, 0xB6, 0xFF),
+        warning: rgb(0x9A, 0x6A, 0x1E),
+        danger: rgb(0xC9, 0x3F, 0x55),
+    }
+}
+
+fn sunset() -> Palette {
+    Palette {
+        bg_window: rgb(0xFF, 0xF4, 0xEC),
+        bg_pane: rgb(0xFF, 0xFD, 0xFA),
+        bg_toolbar: rgb(0xFF, 0xE0, 0xCC),
+        bg_strip: rgb(0xFF, 0xC8, 0xA8),
+        border: rgb(0xFF, 0xC8, 0xA8),
+        border_strong: rgb(0xF7, 0xA8, 0x7C),
+        list_bg: rgb(0xFF, 0xFF, 0xFF),
+        header_bg: rgb(0xFF, 0xF0, 0xC2),
+        text: rgb(0x5C, 0x33, 0x20),
+        text_dim: rgb(0x8A, 0x54, 0x38),
+        text_muted: rgb(0xA8, 0x7A, 0x5F),
+        sel_active: rgb(0xE0, 0x5B, 0x2C),
+        sel_inactive: rgb(0xFF, 0xE3, 0xC2),
+        trace: rgb(0xFF, 0xF4, 0xE6),
+        hover: rgb(0xFF, 0xDF, 0xC7),
+        hover_alt: rgb(0xFF, 0xF6, 0xEE),
+        accent: rgb(0xF2, 0x6B, 0x3A),
+        accent_soft: rgb(0xFF, 0xE3, 0xC7),
+        icon_off: rgb(0xD8, 0xB9, 0xA4),
+        row_alt: rgb(0xFF, 0xFB, 0xF7),
+        tab_bg: rgb(0xFF, 0xEB, 0xDB),
+        tab_close: rgb(0xF7, 0xA8, 0x7C),
+        tab_plus: rgb(0xFF, 0xE0, 0xCC),
+        nav_bg: rgb(0xFF, 0xEB, 0xDB),
+        field_border: rgb(0xF7, 0xBF, 0x9E),
+        field_border_hover: rgb(0xF2, 0x6B, 0x3A),
+        search_border: rgb(0xF7, 0xA8, 0x7C),
+        status_bg: rgb(0xFF, 0xF0, 0xC2),
+        guide: rgb(0xFF, 0xE0, 0xCC),
+        guide_strong: rgba(0xF2, 0x6B, 0x3A, 26),
+        error: rgb(0xC9, 0x3F, 0x2E),
+        selection_bg: rgb(0xFF, 0xE0, 0x66),
+        dialog_bar: rgb(0xFF, 0xF0, 0xC2),
+        dialog_accent: rgb(0xF2, 0x6B, 0x3A),
+        info_bg: rgb(0xFF, 0xF0, 0xC2),
+        header_alt: rgb(0xFF, 0xF4, 0xEC),
+        sep: rgb(0xFF, 0xC8, 0xA8),
+        warning: rgb(0x9A, 0x5A, 0x10),
+        danger: rgb(0xC9, 0x3F, 0x2E),
+    }
 }
 
 fn mac_light() -> Palette {
@@ -348,11 +546,23 @@ fn dark() -> Palette {
     }
 }
 
-static PALETTES: OnceLock<[Palette; 5]> = OnceLock::new();
+static PALETTES: OnceLock<[Palette; 9]> = OnceLock::new();
 static CURRENT: AtomicUsize = AtomicUsize::new(0);
 
-fn palettes() -> &'static [Palette; 5] {
-    PALETTES.get_or_init(|| [mac_light(), win11(), bright(), warm(), dark()])
+fn palettes() -> &'static [Palette; 9] {
+    PALETTES.get_or_init(|| {
+        [
+            candy(),
+            sky(),
+            starry(),
+            sunset(),
+            mac_light(),
+            win11(),
+            bright(),
+            warm(),
+            dark(),
+        ]
+    })
 }
 
 pub fn current() -> &'static Palette {
@@ -365,14 +575,14 @@ pub fn palette_of(theme: Theme) -> &'static Palette {
             if auto_flags().0 {
                 &palettes()[Theme::Dark.index()]
             } else {
-                &palettes()[Theme::MacLight.index()]
+                &palettes()[Theme::Candy.index()]
             }
         }
         Theme::TimeOfDay => {
             if auto_flags().1 {
                 &palettes()[Theme::Dark.index()]
             } else {
-                &palettes()[Theme::MacLight.index()]
+                &palettes()[Theme::Candy.index()]
             }
         }
         t => &palettes()[t.index()],
@@ -383,13 +593,9 @@ pub fn current_theme() -> Theme {
     Theme::from_index(CURRENT.load(Ordering::Relaxed))
 }
 
-fn theme_from_saved(raw: &str) -> Option<Theme> {
+fn legacy_theme_from_saved(raw: &str) -> Option<Theme> {
     let s = raw.trim();
-    if let Some(rest) = s.strip_prefix("v2:") {
-        let i: usize = rest.parse().ok()?;
-        return Theme::ALL.get(i).copied();
-    }
-    let i: usize = s.parse().ok()?;
+    let i: usize = s.strip_prefix("v2:").unwrap_or(s).parse().ok()?;
     Some(match i {
         0 => Theme::MacLight,
         1 => Theme::Win11,
@@ -403,9 +609,30 @@ fn theme_from_saved(raw: &str) -> Option<Theme> {
     })
 }
 
+fn theme_from_saved(raw: &str) -> Option<Theme> {
+    let s = raw.trim();
+    if let Some(rest) = s.strip_prefix("v3:") {
+        let i: usize = rest.parse().ok()?;
+        return Theme::ALL.get(i).copied();
+    }
+    legacy_theme_from_saved(s)
+}
+
+/// The older muted light palettes (0..=3 in the v2 format) are retired as
+/// defaults because they read as grey/dim. Move those installations to the
+/// bright candy skin once, while keeping Dark and automatic choices intact.
+fn should_migrate_legacy(raw: &str) -> bool {
+    let s = raw.trim();
+    let legacy = match s.strip_prefix("v3:") {
+        Some(_) => return false,
+        None => s.strip_prefix("v2:").unwrap_or(s),
+    };
+    matches!(legacy.parse::<usize>(), Ok(0..=3))
+}
+
 pub fn set(theme: Theme) {
     CURRENT.store(theme.index(), Ordering::Relaxed);
-    let _ = std::fs::write(config_path(), format!("v2:{}", theme.index()));
+    let _ = std::fs::write(config_path(), format!("v3:{}", theme.index()));
 }
 
 fn auto_flags() -> (bool, bool) {
@@ -482,8 +709,38 @@ pub fn is_bright() -> bool {
 
 pub fn selection_radius() -> u8 {
     match current_theme() {
+        Theme::Candy | Theme::Sky | Theme::Starry | Theme::Sunset => 8,
         Theme::MacLight | Theme::Win11 | Theme::Bright | Theme::Warm => 6,
         _ => 0,
+    }
+}
+
+/// Three-stop horizontal gradient for the menu bar and toolbar, borrowed from
+/// the star-chart skin's `--skin-nav`. Older palettes return `None` and stay
+/// flat.
+pub fn gradient() -> Option<[Color32; 3]> {
+    match current_theme() {
+        Theme::Candy => Some([
+            rgb(0xFF, 0xC2, 0xD0),
+            rgb(0xFF, 0xE8, 0xAC),
+            rgb(0xFF, 0xC2, 0xD0),
+        ]),
+        Theme::Sky => Some([
+            rgb(0xB8, 0xE8, 0xFF),
+            rgb(0xF6, 0xFB, 0xFF),
+            rgb(0xB8, 0xE8, 0xFF),
+        ]),
+        Theme::Starry => Some([
+            rgb(0xD9, 0xD2, 0xFF),
+            rgb(0xFF, 0xF6, 0xD6),
+            rgb(0xD9, 0xD2, 0xFF),
+        ]),
+        Theme::Sunset => Some([
+            rgb(0xFF, 0xC0, 0x9E),
+            rgb(0xFF, 0xE2, 0x9A),
+            rgb(0xFF, 0xC0, 0x9E),
+        ]),
+        _ => None,
     }
 }
 
@@ -513,6 +770,9 @@ pub fn load() {
     if let Ok(s) = std::fs::read_to_string(config_path()) {
         if let Some(t) = theme_from_saved(&s) {
             CURRENT.store(t.index(), Ordering::Relaxed);
+        }
+        if should_migrate_legacy(&s) {
+            set(Theme::Candy);
         }
     }
 }
@@ -587,11 +847,25 @@ mod tests {
         assert_eq!(theme_from_saved("v2:1"), Some(Theme::Win11));
         assert_eq!(theme_from_saved("v2:99"), None);
         assert_eq!(theme_from_saved("garbage"), None);
+        for t in Theme::ALL {
+            assert_eq!(theme_from_saved(&format!("v3:{}", t.index())), Some(t));
+        }
+        assert_eq!(theme_from_saved("v3:99"), None);
+    }
+
+    #[test]
+    fn dim_legacy_light_themes_migrate_to_candy() {
+        assert!(should_migrate_legacy("v2:0"));
+        assert!(should_migrate_legacy("v2:1"));
+        assert!(should_migrate_legacy("1"));
+        assert!(!should_migrate_legacy("v2:4")); // Dark stays dark
+        assert!(!should_migrate_legacy("v2:5")); // System stays automatic
+        assert!(!should_migrate_legacy("v3:5")); // Win11 explicitly chosen
     }
 
     #[test]
     fn the_automatic_themes_resolve_to_a_palette() {
-        let light = palettes()[Theme::MacLight.index()].bg_window;
+        let light = palettes()[Theme::Candy.index()].bg_window;
         let dark = palettes()[Theme::Dark.index()].bg_window;
         for t in [Theme::System, Theme::TimeOfDay] {
             assert!(t.is_automatic());
@@ -636,11 +910,34 @@ mod tests {
 
     #[test]
     fn modern_light_themes_use_rounded_rows() {
+        for t in [Theme::Candy, Theme::Sky, Theme::Starry, Theme::Sunset] {
+            set_for_session(t);
+            assert_eq!(selection_radius(), 8, "{t:?} should use rounded rows");
+        }
         for t in [Theme::MacLight, Theme::Win11, Theme::Bright, Theme::Warm] {
             set_for_session(t);
             assert_eq!(selection_radius(), 6, "{t:?} should use rounded rows");
         }
         set_for_session(Theme::Dark);
         assert_eq!(selection_radius(), 0);
+    }
+
+    #[test]
+    fn candy_skins_are_bright_and_have_gradients() {
+        let saved = current_theme();
+        for t in [Theme::Candy, Theme::Sky, Theme::Starry, Theme::Sunset] {
+            set_for_session(t);
+            let p = palette_of(t);
+            let lum = p.bg_window.r() as u32 + p.bg_window.g() as u32 + p.bg_window.b() as u32;
+            assert!(lum > 700, "{t:?} must stay bright (lum {lum})");
+            let ink = p.text.r() as u32 + p.text.g() as u32 + p.text.b() as u32;
+            assert!(ink < 360, "{t:?} needs dark ink (ink {ink})");
+            let g = gradient().expect("candy skins paint a gradient");
+            assert_eq!(g.len(), 3);
+            assert_ne!(g[0], g[1], "{t:?} gradient must have visible colour movement");
+        }
+        set_for_session(Theme::Dark);
+        assert!(gradient().is_none());
+        set_for_session(saved);
     }
 }

@@ -17,7 +17,7 @@ figcaption { margin-top: 8px; font-size: 13px; color: #667; }
 </head>
 <body>
 <h1>Directory File User Manual</h1>
-<p>Version 0.1.44 · A Windows two-pane file manager written in Rust with eframe/egui. The window, lists and icons are drawn by the program itself; it does not rely on Windows Explorer or any external runtime.</p>
+<p>Version 0.1.45 · A Windows two-pane file manager written in Rust with eframe/egui. The window, lists and icons are drawn by the program itself; it does not rely on Windows Explorer or any external runtime.</p>
 
 <h2 id="start">Getting started</h2>
 
@@ -27,9 +27,9 @@ figcaption { margin-top: 8px; font-size: 13px; color: #667; }
 
 <h3 id="launch">Launch and command line</h3>
 <p>Double-click <code>DirectoryFile.exe</code> to start. Optional arguments:</p>
-<pre>DirectoryFile.exe [folder] [--theme mac|win11|bright|warm|dark|system|time]
+<pre>DirectoryFile.exe [folder] [--theme candy|sky|starry|sunset|mac|win11|bright|warm|dark|system|time]
                           [--lang zh|en] [--screenshot output.png]</pre>
-<p>Without a folder argument, the left and right panes restore their own last folders from <code>%APPDATA%\DirectoryFile\last_dir_left.txt</code> and <code>last_dir_right.txt</code>. Upgrades still read the older <code>last_dir.txt</code>. Delete those files to clear the memory. <code>--theme cool</code> and <code>--theme opus</code> are accepted as legacy aliases for Bright light.</p>
+<p>Without a folder argument, the left and right panes restore their own last folders from <code>%APPDATA%\DirectoryFile\last_dir_left.txt</code> and <code>last_dir_right.txt</code>. Upgrades still read the older <code>last_dir.txt</code>. Delete those files to clear the memory. Legacy aliases: <code>--theme cool</code>/<code>opus</code> for Bright light, <code>star</code> for Candy, <code>cloud</code> for Sky, <code>rocket</code> for Sunset.</p>
 
 <h3 id="layout">Screen layout</h3>
 <ul>
@@ -41,7 +41,7 @@ figcaption { margin-top: 8px; font-size: 13px; color: #667; }
 </ul>
 <figure>
 <img src="main.jpg" alt="Directory File main window">
-<figcaption>Default macOS Sequoia light theme: folder tree on the left, command column in the middle, two independent file panes on the right, with Donate and Auto update side by side in the top bar</figcaption>
+<figcaption>Default Candy stars theme: folder tree on the left, command column in the middle, two independent file panes on the right, with Donate and Auto update side by side in the top bar</figcaption>
 </figure>
 
 <h2 id="panes">Panes and navigation</h2>
@@ -151,10 +151,10 @@ figcaption { margin-top: 8px; font-size: 13px; color: #667; }
 <h2 id="ui">Interface and personalization</h2>
 
 <h3 id="theme">Themes</h3>
-<p>Five built-in styles: <b>macOS Sequoia light</b> (default), <b>Windows 11 Mica</b>, <b>Bright light</b> (bright teal on a translucent surface), <b>Modern warm grey</b> and <b>Dark night</b>, plus two automatic modes following Windows or the clock (dark from 19:00 until 07:00). Switch under View &gt; Theme; the choice is remembered.</p>
+<p>Nine built-in styles: four bright star-chart skins (<b>Candy stars</b> by default, plus <b>Cloud sky</b>, <b>Starry violet</b> and <b>Sunny rocket</b>, with a soft three-stop gradient on the menu bar and toolbar and rounded highlights), together with <b>macOS Sequoia light</b>, <b>Windows 11 Mica</b>, <b>Bright light</b>, <b>Modern warm grey</b> and <b>Dark night</b>, plus two automatic modes following Windows or the clock (dark from 19:00 until 07:00). Switch under View &gt; Theme; the choice is remembered. Upgrading from a muted old light palette moves you to Candy stars automatically, and you can switch back at any time.</p>
 <figure>
-<img src="theme.jpg" alt="Windows 11 Mica theme">
-<figcaption>Windows 11 Mica theme, with the folder tree tracing the active ancestor chain and file names tinted by type</figcaption>
+<img src="theme.jpg" alt="Candy stars theme">
+<figcaption>Default Candy stars theme: pink-to-cream gradient top bar, gold highlight on the active row, ancestor chain traced in the folder tree and file names tinted by type</figcaption>
 </figure>
 
 <h3 id="trace-color">Path tracing and colour by type</h3>

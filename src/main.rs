@@ -52,7 +52,7 @@ fn print_help() {
     println!("  folder                 start in this folder (default: last visited folder, or Downloads)");
     println!("  --screenshot <file>    draw the window, save it as a PNG, then exit");
     println!("  --lang zh|en           start in Chinese (default) or English");
-    println!("  --theme bright|dark|warm|xp|sage  start with a colour theme");
+    println!("  --theme candy|sky|starry|sunset|mac|win11|bright|warm|dark|system|time  start with a colour theme");
     println!("                        system = follow Windows, time = follow the clock");
     println!("  --set-default         enable safe per-user shell integration and exit");
     println!("  --restore-default     restore exact pre-integration registry snapshot and exit");
@@ -132,15 +132,18 @@ fn main() -> eframe::Result<()> {
             }
             "--theme" => {
                 match args.get(i + 1).map(|s| s.as_str()) {
-                    // Accept the retired names as aliases for the merged light theme.
+                    Some("candy") | Some("star") => theme = Some(theme::Theme::Candy),
+                    Some("sky") | Some("cloud") => theme = Some(theme::Theme::Sky),
+                    Some("starry") => theme = Some(theme::Theme::Starry),
+                    Some("sunset") | Some("rocket") => theme = Some(theme::Theme::Sunset),
                     Some("mac") => theme = Some(theme::Theme::MacLight),
                     Some("win11") => theme = Some(theme::Theme::Win11),
                     Some("bright") | Some("cool") | Some("opus") => theme = Some(theme::Theme::Bright),
                     Some("dark") => theme = Some(theme::Theme::Dark),
                     Some("warm") => theme = Some(theme::Theme::Warm),
                     Some("system") => theme = Some(theme::Theme::System),
-                    Some("time") => theme = Some(theme::Theme::TimeOfDay), 
-                    _ => eprintln!("--theme needs mac, win11, bright, dark, warm, system or time"),
+                    Some("time") => theme = Some(theme::Theme::TimeOfDay),
+                    _ => eprintln!("--theme needs candy, sky, starry, sunset, mac, win11, bright, dark, warm, system or time"),
                 }
                 i += 2;
                 continue;

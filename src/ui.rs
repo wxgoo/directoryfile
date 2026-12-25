@@ -49,6 +49,51 @@ pub fn cr(n: u8) -> egui::CornerRadius {
     egui::CornerRadius::same(n)
 }
 
+/// Paint a three-stop horizontal gradient (pink -> cream -> pink, etc.) used
+/// by the bright star-chart skins on the menu bar and toolbar.
+pub fn paint_gradient(painter: &egui::Painter, rect: Rect, colors: [Color32; 3]) {
+    use egui::epaint::{Mesh, Vertex};
+    let mid = rect.center().x;
+    for (x0, x1, c0, c1) in [
+        (rect.left(), mid, colors[0], colors[1]),
+        (mid, rect.right(), colors[1], colors[2]),
+    ] {
+        let mesh = Mesh {
+            indices: vec![0, 1, 2, 0, 2, 3],
+            vertices: vec![
+                Vertex {
+                    pos: egui::pos2(x0, rect.top()),
+                    uv: egui::Pos2::ZERO,
+                    color: c0,
+                },
+                Vertex {
+                    pos: egui::pos2(x1, rect.top()),
+                    uv: egui::Pos2::ZERO,
+                    color: c1,
+                },
+                Vertex {
+                    pos: egui::pos2(x1, rect.bottom()),
+                    uv: egui::Pos2::ZERO,
+                    color: c1,
+                },
+                Vertex {
+                    pos: egui::pos2(x0, rect.bottom()),
+                    uv: egui::Pos2::ZERO,
+                    color: c0,
+                },
+            ],
+            texture_id: egui::TextureId::default(),
+        };
+        painter.add(mesh);
+    }
+}
+
+pub fn paint_theme_gradient(ui: &mut egui::Ui) {
+    if let Some(colors) = crate::theme::gradient() {
+        paint_gradient(ui.painter(), ui.max_rect(), colors);
+    }
+}
+
 /// The card shown when a folder has no visible rows. A single 13px line in
 /// the top-left corner looks like a rendering mistake; a centred card with a
 /// folder glyph and a short hint reads as an intentional empty state.

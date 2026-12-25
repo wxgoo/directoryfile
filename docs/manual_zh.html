@@ -17,7 +17,7 @@ figcaption { margin-top: 8px; font-size: 13px; color: #667; }
 </head>
 <body>
 <h1>Directory File 使用手册</h1>
-<p>版本 0.1.44 · 一个用 Rust + eframe/egui 编写的 Windows 双栏文件管理器。窗口、列表与图标均由程序自绘，不依赖 Windows 资源管理器，也不需要额外安装任何运行库。</p>
+<p>版本 0.1.45 · 一个用 Rust + eframe/egui 编写的 Windows 双栏文件管理器。窗口、列表与图标均由程序自绘，不依赖 Windows 资源管理器，也不需要额外安装任何运行库。</p>
 
 <h2 id="start">快速开始</h2>
 
@@ -27,9 +27,9 @@ figcaption { margin-top: 8px; font-size: 13px; color: #667; }
 
 <h3 id="launch">启动与命令行</h3>
 <p>直接双击 <code>DirectoryFile.exe</code> 即可启动。也支持以下参数：</p>
-<pre>DirectoryFile.exe [文件夹] [--theme mac|win11|bright|warm|dark|system|time]
+<pre>DirectoryFile.exe [文件夹] [--theme candy|sky|starry|sunset|mac|win11|bright|warm|dark|system|time]
                           [--lang zh|en] [--screenshot 输出.png]</pre>
-<p>不带文件夹参数时，左右窗格分别读取 <code>%APPDATA%\DirectoryFile\last_dir_left.txt</code> 与 <code>last_dir_right.txt</code> 恢复各自上次停留的位置；从旧版升级时仍会兼容原来的 <code>last_dir.txt</code>。想清空记忆，删除这两个文件即可。命令行仍接受 <code>--theme cool</code>、<code>--theme opus</code> 作为「明亮青绿」的旧别名。</p>
+<p>不带文件夹参数时，左右窗格分别读取 <code>%APPDATA%\DirectoryFile\last_dir_left.txt</code> 与 <code>last_dir_right.txt</code> 恢复各自上次停留的位置；从旧版升级时仍会兼容原来的 <code>last_dir.txt</code>。想清空记忆，删除这两个文件即可。命令行仍接受 <code>--theme cool</code>、<code>--theme opus</code> 作为「明亮青绿」、<code>--theme star</code> 作为「糖果星愿」、<code>--theme cloud</code> 作为「晴空云朵」、<code>--theme rocket</code> 作为「暖阳橙光」的别名。</p>
 
 <h3 id="layout">界面布局</h3>
 <ul>
@@ -41,7 +41,7 @@ figcaption { margin-top: 8px; font-size: 13px; color: #667; }
 </ul>
 <figure>
 <img src="main.jpg" alt="Directory File 主界面">
-<figcaption>默认「苹果现代」主题下的主界面：左侧文件夹树、中间命令栏、右侧两个独立文件窗格，顶部菜单右侧并列「管理员模式」切换按钮、「打赏」与「自动更新」</figcaption>
+<figcaption>默认「糖果星愿」主题下的主界面：左侧文件夹树、中间命令栏、右侧两个独立文件窗格，顶部菜单右侧并列「管理员模式」切换按钮、「打赏」与「自动更新」</figcaption>
 </figure>
 
 <h2 id="panes">双栏与导航</h2>
@@ -151,10 +151,10 @@ figcaption { margin-top: 8px; font-size: 13px; color: #667; }
 <h2 id="ui">界面与个性化</h2>
 
 <h3 id="theme">主题</h3>
-<p>五种内置风格：<b>苹果现代</b>（默认，macOS Sequoia 浅色）、<b>Win11 云母</b>、<b>明亮青绿半透明</b>、<b>现代暖灰</b>、<b>暗夜</b>。另有「跟随系统」与「按时间切换」（19:00 至次日 07:00 自动变暗）两种自动模式。在「查看 → 主题风格」中切换，选择会被记住。</p>
+<p>九种内置风格：四套明亮活泼的「星愿」系皮肤（默认 <b>糖果星愿（粉）</b>，以及 <b>晴空云朵（蓝）</b>、<b>星空紫金（紫）</b>、<b>暖阳橙光（橙）</b>，顶部菜单栏与工具栏带柔和三色渐变、圆角高亮），外加 <b>苹果现代</b>、<b>Win11 云母</b>、<b>明亮青绿半透明</b>、<b>现代暖灰</b>、<b>暗夜</b>。另有「跟随系统」与「按时间切换」（19:00 至次日 07:00 自动变暗）两种自动模式。在「查看 → 主题风格」中切换，选择会被记住；从旧版偏灰的浅色主题升级时会自动切到「糖果星愿」，如需恢复可在菜单中手动选回。</p>
 <figure>
-<img src="theme.jpg" alt="Win11 云母主题">
-<figcaption>「Win11 云母」主题效果；左侧树同步高亮当前目录的祖先链，文件名按类型着色</figcaption>
+<img src="theme.jpg" alt="糖果星愿主题">
+<figcaption>默认「糖果星愿」主题效果：粉→奶油→粉渐变顶栏、金黄高亮选中行；左侧树同步高亮当前目录的祖先链，文件名按类型着色</figcaption>
 </figure>
 
 <h3 id="trace-color">路径追踪与类型着色</h3>
