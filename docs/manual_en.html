@@ -17,7 +17,7 @@ figcaption { margin-top: 8px; font-size: 13px; color: #667; }
 </head>
 <body>
 <h1>Directory File User Manual</h1>
-<p>Version 0.1.50 · A Windows two-pane file manager written in Rust with eframe/egui. The window, lists and icons are drawn by the program itself; it does not rely on Windows Explorer or any external runtime.</p>
+<p>Version 0.1.51 · A Windows two-pane file manager written in Rust with eframe/egui. The window, lists and icons are drawn by the program itself; it does not rely on Windows Explorer or any external runtime.</p>
 
 <h2 id="start">Getting started</h2>
 
@@ -34,20 +34,20 @@ figcaption { margin-top: 8px; font-size: 13px; color: #667; }
 <h3 id="layout">Screen layout</h3>
 <ul>
 <li><b>Top menu bar</b>: File, Edit, View, Go, Tools, Options, Language, About, with a <b>⬆ Admin mode / ⬇ Normal mode</b> toggle, <b>Donate</b> and <b>⟳ Auto update</b> at the right. Clicking the toggle restarts the program in the other privilege mode.</li>
-<li><b>Toolbar</b>: common actions, customizable via "Customize...".</li>
+<li><b>Toolbar</b>: compact icon-led common actions, customizable via "Customize...". Copy, Move and Delete have been removed from the top bar, and Search sits right next to Fast search.</li>
 <li><b>Left navigation tree</b>: This PC as root, with Quick Access, Desktop/Documents/Downloads/Pictures, drives, Recycle Bin and Network.</li>
-<li><b>Middle command column</b>: shortcuts for the pane under the mouse.</li>
-<li><b>Right panes</b>: two tabbed file lists with Details, List, Icons and Tiles views.</li>
+<li><b>Middle command column</b>: a 40 px vertical strip. Its upper group holds Search, View, New folder, directional moves and Batch rename; five symbolic transfer buttons are stacked in the middle; document / media / picture and view icons sit below. Buttons act on the pane under the mouse.</li>
+<li><b>Right panes</b>: two tabbed file lists with Details, List, Icons and Tiles views, each with its own bottom status bar (item count and total size).</li>
 </ul>
 <figure>
 <img src="main.jpg" alt="Directory File main window">
-<figcaption>Default Candy stars theme: folder tree on the left, command column in the middle, two independent file panes on the right, with Donate and Auto update side by side in the top bar</figcaption>
+<figcaption>0.1.51 main window in the default Candy stars theme: compact icon-led top bar with Fast search next to Search; the 40 px middle column with New folder and directional moves above five stacked L→R / R→L / SWP / CP→R / CP→L buttons; both bottom status bars visible</figcaption>
 </figure>
 
 <h2 id="panes">Panes and navigation</h2>
 
 <h3 id="two-panes">Two independent panes</h3>
-<p>Each pane has its own path, tabs, sort order, view mode and expansion state. The toolbar and middle command column act on the pane under the mouse; the active pane has a highlighted border.</p>
+<p>Each pane has its own path, tabs, sort order, view mode and expansion state. The toolbar and middle command column act on the pane under the mouse; the active pane has a highlighted border. Each pane's status bar is anchored to the bottom of that pane, so it always shows the item count and total size even when the file list is long or scrolled.</p>
 
 <h3 id="address">Address bar and folder tree</h3>
 <ul>
@@ -167,7 +167,7 @@ figcaption { margin-top: 8px; font-size: 13px; color: #667; }
 <p>Nine built-in styles: four bright star-chart skins (<b>Candy stars</b> by default, plus <b>Cloud sky</b>, <b>Starry violet</b> and <b>Sunny rocket</b>, with a soft three-stop gradient on the menu bar and toolbar and rounded highlights), together with <b>macOS Sequoia light</b>, <b>Windows 11 Mica</b>, <b>Bright light</b>, <b>Modern warm grey</b> and <b>Dark night</b>, plus two automatic modes following Windows or the clock (dark from 19:00 until 07:00). Switch under View &gt; Theme; the choice is remembered. Upgrading from a muted old light palette moves you to Candy stars automatically, and you can switch back at any time.</p>
 <figure>
 <img src="theme.jpg" alt="Candy stars theme">
-<figcaption>Default Candy stars theme: pink-to-cream gradient top bar, gold highlight on the active row, ancestor chain traced in the folder tree and file names tinted by type</figcaption>
+<figcaption>Default Candy stars theme: pink-to-cream gradient top bar, gold highlight on the active row and both pane status bars, ancestor chain traced in the folder tree and file names tinted by type</figcaption>
 </figure>
 
 <h3 id="trace-color">Path tracing and colour by type</h3>
