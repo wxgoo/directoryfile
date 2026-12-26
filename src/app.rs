@@ -4129,9 +4129,9 @@ if std::env::var_os("FILEPILOT_EXTRACT_MENU_DEMO").is_some() {
                 lang::bi("移动右→左", "Move right to left"),
                 crate::icons::Icon::MoveLeft,
                 if lang::cur() == lang::Lang::Zh {
-                    "移动右边→左边：选中项移动，未选中则移动右边全部"
+                    "从右往左移，不选则全移"
                 } else {
-                    "Move selected from right to left; all if nothing selected"
+                    "Move right to left; all if none selected"
                 },
                 true,
                 Action::MovePaneContents { from: 1 },
@@ -4140,9 +4140,9 @@ if std::env::var_os("FILEPILOT_EXTRACT_MENU_DEMO").is_some() {
                 lang::bi("移动左→右", "Move left to right"),
                 crate::icons::Icon::MoveRight,
                 if lang::cur() == lang::Lang::Zh {
-                    "移动左边→右边：选中项移动，未选中则移动左边全部"
+                    "从左往右移，不选则全移"
                 } else {
-                    "Move selected from left to right; all if nothing selected"
+                    "Move left to right; all if none selected"
                 },
                 true,
                 Action::MovePaneContents { from: 0 },

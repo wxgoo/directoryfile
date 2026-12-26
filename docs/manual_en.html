@@ -17,7 +17,7 @@ figcaption { margin-top: 8px; font-size: 13px; color: #667; }
 </head>
 <body>
 <h1>Directory File User Manual</h1>
-<p>Version 0.1.52 · A Windows two-pane file manager written in Rust with eframe/egui. The window, lists and icons are drawn by the program itself; it does not rely on Windows Explorer or any external runtime.</p>
+<p>Version 0.1.53 · A Windows two-pane file manager written in Rust with eframe/egui. The window, lists and icons are drawn by the program itself; it does not rely on Windows Explorer or any external runtime.</p>
 
 <h2 id="start">Getting started</h2>
 
@@ -41,7 +41,7 @@ figcaption { margin-top: 8px; font-size: 13px; color: #667; }
 </ul>
 <figure>
 <img src="main.jpg" alt="Directory File main window">
-<figcaption>0.1.52 main window in the default Candy stars theme: compact icon-led top bar with Fast search next to Search; the 40 px middle column with New folder and directional moves above five stacked L→R / R→L / SWP / CP→R / CP→L buttons; both bottom status bars visible</figcaption>
+<figcaption>0.1.53 main window in the default Candy stars theme: compact icon-led top bar with Fast search next to Search; the 40 px middle column with New folder and directional moves above five stacked L→R / R→L / SWP / CP→R / CP→L buttons; both bottom status bars visible</figcaption>
 </figure>
 
 <h2 id="panes">Panes and navigation</h2>
@@ -69,7 +69,7 @@ figcaption { margin-top: 8px; font-size: 13px; color: #667; }
 </table>
 <p>Mirroring only navigates the target pane to the source folder (display sync), keeping each pane's own view, sort order and selection; no files on disk are modified. <b>Clone pane display</b> goes further: it copies the source's tabs, path, view, sort, filter, selection, cursor and scroll position into the target so both panes show identical content for side-by-side comparison, again without touching disk files. Clone commands live in View &gt; Pane actions and the command palette ("Clone left/right pane display to..."), and do not occupy the middle strip's symbol buttons.</p>
 <p>The 40 px icon column between the panes is split into two groups: operations on top (Search, View, New folder, Move right→left, Move left→right, Batch rename), document / media / picture and view icons below. Five symbolic transfer buttons are stacked in five rows in the middle: <code>L→R · R→L · SWP · CP→R · CP→L</code> (<code>SWP</code> highlighted in blue), with full explanations and shortcuts on hover:</p>
-<p>The two middle-column move buttons transfer files on disk in fixed directions: right→left moves the selected items from the right pane to the left; left→right does the opposite. <b>With nothing selected, every file and folder in that side's pane is moved.</b> The <code>CP→R</code> / <code>CP→L</code> buttons perform <b>real file copies</b>: <code>CP→L</code> copies the right pane's contents into the folder currently open in the left pane, and <code>CP→R</code> does the reverse. Again <b>selected items are copied when present, otherwise every file and folder in that side's folder is copied</b>; sources are preserved and name conflicts open the conflict dialog. The top toolbar no longer has Copy, Move or Delete buttons, and Search sits right next to Fast search.</p>
+<p>The two middle-column move buttons transfer files on disk: <b>move left to right, all if none selected; move right to left, all if none selected.</b> The <code>CP→R</code> / <code>CP→L</code> buttons perform <b>real file copies</b>: <code>CP→L</code> copies the right pane's contents into the folder currently open in the left pane, and <code>CP→R</code> does the reverse. Again <b>selected items are copied when present, otherwise every file and folder in that side's folder is copied</b>; sources are preserved and name conflicts open the conflict dialog. The top toolbar no longer has Copy, Move or Delete buttons, and Search sits right next to Fast search.</p>
 <table>
 <tr><th>Symbol</th><th>Action</th><th>Key</th></tr>
 <tr><td><code>L→R</code></td><td>Right pane follows left (sync folder only)</td><td><kbd>Ctrl+Shift+L</kbd></td></tr>
