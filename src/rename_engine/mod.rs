@@ -405,11 +405,21 @@ impl<'a> script::VarSource for CtxVars<'a> {
 
     fn meta(&self, key: &str) -> Option<String> {
         let key = key.to_lowercase();
-        self.ctx
-            .meta
-            .iter()
-            .find(|(k, _)| *k == key)
-            .map(|(_, v)| v.clone())
+        if let Some((_, value)) = self.ctx.meta.iter().find(|(k, _)| *k == key) {
+            return Some(value.clone());
+        }
+        // 常见标签缺失时返回空字符串，方便模板用 {default(meta:artist, '未知')} 回退；
+        // 完全未知的标签键仍然报错，避免拼错变量名被静默吞掉。
+        const KNOWN_META: [&str; 14] = [
+            "title", "artist", "album", "album_artist", "genre", "year", "track",
+            "disc", "comment", "composer", "copyright", "encoder", "lyricist",
+            "description",
+        ];
+        if KNOWN_META.contains(&key.as_str()) {
+            Some(String::new())
+        } else {
+            None
+        }
     }
 
     fn dated(&self, name: &str, arg: &str) -> Option<String> {
@@ -524,41 +534,119 @@ fn apply_insert(ctx: &mut RuleContext, rule: &InsertRule) -> Result<(), String> 
 fn apply_delete(ctx: &mut RuleContext, rule: &DeleteRule) -> Result<(), String> {
     let scope = rule.scope.as_str();
     with_scope(ctx, scope, |value| {
+        // 开始标记为空：从开头删到结束标记。first=第一个结束标记，last/all=最后一个结束标记。
+        if rule.start.is_empty() && !rule.end.is_empty() {
+            let ends = find_marker_ends(value, &rule.end, rule.use_regex)?;
+            if ends.is_empty() {
+                return Ok(value.to_string());
+            }
+            let end = if rule.occurrence == "first" {
+                ends[0]
+            } else {
+                ends[ends.len() - 1]
+            };
+            return Ok(value[end..].to_string());
+        }
         let ranges = find_ranges(value, &rule.start, &rule.end, rule.use_regex)?;
         Ok(remove_ranges(value, &ranges, &rule.occurrence))
     })
 }
 
-/// 找到 [start, end) 的所有区间。
-fn find_ranges(text: &str, start: &str, end: &str, use_regex: bool) -> Result<Vec<(usize, usize)>, String> {
-    let mut ranges = vec![];
-    if start.is_empty() && end.is_empty() {
-        return Ok(ranges);
+/// 找出结束标记每次匹配的结束位置（字节下标）。
+fn find_marker_ends(text: &str, marker: &str, use_regex: bool) -> Result<Vec<usize>, String> {
+    if marker.is_empty() {
+        return Ok(vec![]);
     }
-    let find = |haystack: &str, needle: &str, from: usize| -> Option<(usize, usize)> {
-        if needle.is_empty() {
+    let mut ends = vec![];
+    if use_regex {
+        let re = regex::Regex::new(marker).map_err(|e| format!("结束标记正则无效：{e}"))?;
+        let mut cursor = 0usize;
+        while cursor <= text.len() {
+            let Some(m) = re.find_at(text, cursor) else { break };
+            if m.end() > m.start() {
+                ends.push(m.end());
+                cursor = m.end();
+            } else if m.end() >= text.len() {
+                break;
+            } else {
+                cursor = m.end() + text[m.end()..].chars().next().map(|c| c.len_utf8()).unwrap_or(1);
+            }
+        }
+        return Ok(ends);
+    }
+    let mut from = 0usize;
+    while from <= text.len() {
+        let Some(at) = text.get(from..).and_then(|rest| rest.find(marker)) else { break };
+        let end = from + at + marker.len();
+        ends.push(end);
+        from = end;
+    }
+    Ok(ends)
+}
+
+/// 找到 [start, end) 的所有区间。
+/// 空 `start` 表示从开头开始，空 `end` 表示一直删到结尾；两者都空时不改动。
+fn find_ranges(text: &str, start: &str, end: &str, use_regex: bool) -> Result<Vec<(usize, usize)>, String> {
+    if start.is_empty() && end.is_empty() {
+        return Ok(vec![]);
+    }
+    let start_re = if use_regex && !start.is_empty() {
+        Some(regex::Regex::new(start).map_err(|e| format!("开始标记正则无效：{e}"))?)
+    } else {
+        None
+    };
+    let end_re = if use_regex && !end.is_empty() {
+        Some(regex::Regex::new(end).map_err(|e| format!("结束标记正则无效：{e}"))?)
+    } else {
+        None
+    };
+    let find_from = |haystack: &str, needle: &str, pattern: Option<&regex::Regex>, from: usize| -> Option<(usize, usize)> {
+        if needle.is_empty() || from > haystack.len() || !haystack.is_char_boundary(from) {
             return None;
         }
-        if use_regex {
-            let re = regex::Regex::new(needle).ok()?;
+        if let Some(re) = pattern {
             re.find_at(haystack, from).map(|m| (m.start(), m.end()))
         } else {
-            haystack[from..].find(needle).map(|at| (from + at, from + at + needle.len()))
+            haystack.get(from..)?.find(needle).map(|at| (from + at, from + at + needle.len()))
         }
     };
-    let mut cursor = 0;
+    // 零长度匹配时向前移动一个完整字符，避免切在多字节字符中间或死循环。
+    let advance = |at: usize| -> usize {
+        if at >= text.len() {
+            text.len() + 1
+        } else {
+            at + text[at..].chars().next().map(|c| c.len_utf8()).unwrap_or(1)
+        }
+    };
+    let mut ranges: Vec<(usize, usize)> = vec![];
+    if start.is_empty() {
+        // 从开头删到结束标记。
+        let mut cursor = 0usize;
+        while cursor <= text.len() {
+            let Some((s, e)) = find_from(text, end, end_re.as_ref(), cursor) else { break };
+            if e == s {
+                cursor = advance(e);
+                continue;
+            }
+            ranges.push((cursor, e));
+            cursor = e;
+        }
+        return Ok(ranges);
+    }
+    let mut cursor = 0usize;
     while cursor <= text.len() {
-        let Some((s, _)) = find(text, start, cursor) else { break };
+        let Some((s, se)) = find_from(text, start, start_re.as_ref(), cursor) else { break };
         let e = if end.is_empty() {
             text.len()
         } else {
-            match find(text, end, s) {
+            match find_from(text, end, end_re.as_ref(), se) {
                 Some((_, e)) => e,
                 None => text.len(),
             }
         };
+        let e = e.max(se);
         ranges.push((s, e));
-        cursor = if e > s { e } else { s + 1 };
+        cursor = if e > s { e } else { advance(se) };
         if cursor > text.len() {
             break;
         }
@@ -678,12 +766,19 @@ fn apply_replace(ctx: &mut RuleContext, rule: &ReplaceRule) -> Result<(), String
     if rule.find.is_empty() {
         return Ok(());
     }
+    // 替换文本里的 {变量} 用当前上下文展开；正则的 $1 捕获组保持不变。
+    let replacement = if rule.replace.contains('{') {
+        let vars = CtxVars { ctx };
+        script::expand(&rule.replace, &vars)?
+    } else {
+        rule.replace.clone()
+    };
     let scope = rule.scope.as_str();
     with_scope(ctx, scope, |value| {
         Ok(replace_matching(
             value,
             &rule.find,
-            &rule.replace,
+            &replacement,
             rule.use_regex,
             rule.ignore_case,
             &rule.occurrence,
@@ -823,7 +918,7 @@ fn apply_reorder(ctx: &mut RuleContext, rule: &ReorderRule) -> Result<(), String
                     i = j;
                     continue;
                 }
-                if chars[j] == '_' {
+                if j < chars.len() && chars[j] == '_' {
                     out.push_str(&extension);
                     i = j + 1;
                     continue;
@@ -898,13 +993,7 @@ fn apply_clear(ctx: &mut RuleContext, rule: &ClearRule) -> Result<(), String> {
         };
         Ok(match position {
             "start" => {
-                let mut out = String::new();
-                for (index, ch) in value.chars().enumerate() {
-                    if index == 0 || !hit(ch) {
-                        out.push(ch);
-                    }
-                }
-                // 开头连续命中才清除。
+                // 只清除开头连续的命中字符。
                 let stripped: String = value.chars().take_while(|c| hit(*c)).collect();
                 if stripped.is_empty() {
                     value.to_string()
@@ -977,12 +1066,16 @@ fn sentence_case(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     let mut start = true;
     for ch in text.chars() {
-        if start && ch.is_alphabetic() {
-            out.extend(ch.to_uppercase());
-            start = false;
+        if ch.is_alphabetic() {
+            if start {
+                out.extend(ch.to_uppercase());
+                start = false;
+            } else {
+                out.extend(ch.to_lowercase());
+            }
         } else {
             out.push(ch);
-            if !ch.is_alphanumeric() {
+            if matches!(ch, '.' | '!' | '?' | '。' | '！' | '？') {
                 start = true;
             }
         }
@@ -1702,5 +1795,75 @@ mod tests {
         ];
         // 先替换再转大写 → MY_FILE；若顺序颠倒会得到 MY-FILE。
         assert_eq!(run("my-file.mp3", rules), "MY_FILE.mp3");
+    }
+
+    #[test]
+    fn delete_rule_blank_start_or_end_means_beginning_or_end() {
+        let until = vec![item(RenameRule::Delete(DeleteRule {
+            start: String::new(),
+            end: "]".into(),
+            ..Default::default()
+        }))];
+        assert_eq!(run("[book] title.epub", until), " title.epub");
+
+        let from = vec![item(RenameRule::Delete(DeleteRule {
+            start: " - ".into(),
+            end: String::new(),
+            ..Default::default()
+        }))];
+        assert_eq!(run("book - draft v2.epub", from), "book.epub");
+
+        let none = vec![item(RenameRule::Delete(DeleteRule::default()))];
+        assert_eq!(run("book.epub", none), "book.epub");
+
+        let first = vec![item(RenameRule::Delete(DeleteRule {
+            start: String::new(),
+            end: "]".into(),
+            occurrence: "first".into(),
+            ..Default::default()
+        }))];
+        assert_eq!(run("[a]b]c.txt", first), "b]c.txt");
+        let last = vec![item(RenameRule::Delete(DeleteRule {
+            start: String::new(),
+            end: "]".into(),
+            occurrence: "last".into(),
+            ..Default::default()
+        }))];
+        assert_eq!(run("[a]b]c.txt", last), "c.txt");
+    }
+
+    #[test]
+    fn reorder_rule_handles_trailing_or_lone_dollar() {
+        let rules = vec![item(RenameRule::Reorder(ReorderRule {
+            separator: "-".into(),
+            template: "$1 $".into(),
+            ..Default::default()
+        }))];
+        assert_eq!(run("a-b.mp3", rules), "a $.mp3");
+        let lone = vec![item(RenameRule::Reorder(ReorderRule {
+            separator: "-".into(),
+            template: "$".into(),
+            ..Default::default()
+        }))];
+        assert_eq!(run("a-b.mp3", lone), "$.mp3");
+    }
+
+    #[test]
+    fn replace_rule_expands_variables_in_replacement() {
+        let rules = vec![item(RenameRule::Replace(ReplaceRule {
+            find: "x".into(),
+            replace: "_{index:3}_".into(),
+            ..Default::default()
+        }))];
+        assert_eq!(run("axb.mp3", rules), "a_001_b.mp3");
+    }
+
+    #[test]
+    fn sentence_case_keeps_single_capital() {
+        let rules = vec![item(RenameRule::Case(CaseRule {
+            mode: "sentence".into(),
+            ..Default::default()
+        }))];
+        assert_eq!(run("HELLO WORLD. AGAIN.epub", rules), "Hello world. Again.epub");
     }
 }

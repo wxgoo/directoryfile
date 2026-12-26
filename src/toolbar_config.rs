@@ -30,7 +30,7 @@ pub const BUTTONS: &[ToolButton] = &[
     ToolButton { id: "fast_search", zh: "全盘搜索", en: "Fast search", shortcut: "Ctrl+F", group: 0 },
     ToolButton { id: "view", zh: "查看", en: "View", shortcut: "F3", group: 0 },
     ToolButton { id: "batch_rename", zh: "批量改名", en: "Batch rename", shortcut: "Ctrl+M", group: 0 },
-    ToolButton { id: "audio", zh: "音频", en: "Audio tags", shortcut: "Ctrl+Shift+A", group: 0 },
+    ToolButton { id: "audio", zh: "媒体标签", en: "Media tags", shortcut: "Ctrl+Shift+A", group: 0 },
     ToolButton { id: "properties", zh: "属性", en: "Properties", shortcut: "Alt+Enter", group: 0 },
     ToolButton { id: "compare", zh: "对比", en: "Compare", shortcut: "Ctrl+Shift+D", group: 0 },
     ToolButton { id: "details", zh: "详细", en: "Details", shortcut: "Ctrl+1", group: 1 },

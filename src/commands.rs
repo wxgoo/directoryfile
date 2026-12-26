@@ -101,7 +101,7 @@ pub const ALL: &[Command] = &[
     Command { id: "fast_search", zh: "全盘极速搜索", en: "Fast full-disk search", shortcut: "Ctrl+F", category: Category::Tools },
     Command { id: "view_file", zh: "查看文件", en: "View file", shortcut: "F3", category: Category::Tools },
     Command { id: "batch_rename", zh: "批量重命名", en: "Batch rename", shortcut: "Ctrl+M", category: Category::Tools },
-    Command { id: "audio_tags", zh: "音频标签", en: "Audio tags", shortcut: "Ctrl+Shift+A", category: Category::Tools },
+    Command { id: "audio_tags", zh: "媒体标签（音频/视频）", en: "Media tags", shortcut: "Ctrl+Shift+A", category: Category::Tools },
     Command { id: "run_as_admin", zh: "以管理员身份运行", en: "Run as administrator", shortcut: "", category: Category::File },
     Command { id: "command_line", zh: "在此处打开命令提示符 (cmd)", en: "Command Prompt (cmd) here", shortcut: "", category: Category::Tools },
     Command { id: "powershell", zh: "在此处打开 PowerShell", en: "PowerShell here", shortcut: "", category: Category::Tools },

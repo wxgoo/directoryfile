@@ -951,7 +951,7 @@ fn win_key_down(sync: u16, asynchronous: u16) -> bool {
 /// 0x0001, and with Ctrl held Shift still read 0x0001. Reading that
 /// sticky bit is what made *every* Delete key - with Shift, with Ctrl, or
 /// with nothing at all - delete for good.
-#[cfg(windows)]
+#[cfg(all(windows, not(test)))]
 fn win_modifiers() -> ModifierKeys {
     #[link(name = "user32")]
     extern "system" {
@@ -971,7 +971,10 @@ fn win_modifiers() -> ModifierKeys {
     }
 }
 
-#[cfg(not(windows))]
+// 测试里不读取真实键盘：其它测试（IME 注入按键）或本机用户正按着
+// Ctrl/Shift/Alt 都会让键盘逻辑测试随机失败。测试需要物理修饰键时，
+// 应显式在 egui 的 ctx.input 或合成事件里设置，而不是依赖桌面状态。
+#[cfg(any(not(windows), test))]
 fn win_modifiers() -> ModifierKeys {
     ModifierKeys::default()
 }
@@ -3970,7 +3973,7 @@ if std::env::var_os("FILEPILOT_EXTRACT_MENU_DEMO").is_some() {
             (lang::bi("复制", "Copy"), crate::icons::Icon::Copy, "F5", has_sel, Action::CopyToOther(false)),
             (lang::bi("移动", "Move"), crate::icons::Icon::Move, "F6", has_sel, Action::CopyToOther(true)),
             (lang::bi("批量改名", "Rename"), crate::icons::Icon::BatchRename, "Ctrl+M", has_sel, Action::BatchRename(Vec::new())),
-            (lang::bi("音频", "Audio"), crate::icons::Icon::Audio, "Ctrl+Shift+A", has_sel, Action::AudioTags(Vec::new())),
+            (lang::bi("媒体标签", "Media tags"), crate::icons::Icon::Audio, "Ctrl+Shift+A", has_sel, Action::AudioTags(Vec::new())),
             (lang::bi("新文件夹", "New folder"), crate::icons::Icon::NewFolder, "F7", true, Action::NewFolderDialog(PathBuf::new())),
             (lang::bi("属性", "Properties"), crate::icons::Icon::Properties, "Alt+Enter", has_sel, Action::Properties(Vec::new())),
         ];

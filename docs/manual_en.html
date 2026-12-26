@@ -17,13 +17,13 @@ figcaption { margin-top: 8px; font-size: 13px; color: #667; }
 </head>
 <body>
 <h1>Directory File User Manual</h1>
-<p>Version 0.1.45 · A Windows two-pane file manager written in Rust with eframe/egui. The window, lists and icons are drawn by the program itself; it does not rely on Windows Explorer or any external runtime.</p>
+<p>Version 0.1.46 · A Windows two-pane file manager written in Rust with eframe/egui. The window, lists and icons are drawn by the program itself; it does not rely on Windows Explorer or any external runtime.</p>
 
 <h2 id="start">Getting started</h2>
 
 <h3 id="what">What this is</h3>
 <p>Directory File (internally FilePilot) rebuilds the useful details of the classic Windows file manager: a clickable address bar, Recycle Bin deletes with undo, batch renaming with live preview, a paging preview dock, built-in archiving/extraction, and instant full-disk filename search. A folder tree sits on the left, a command column in the middle, and two independent file panes on the right.</p>
-<blockquote class="note">Core features are built in: ZIP/TAR/TAR.GZ extraction, EPUB/DOCX/PDF/CBZ reading, hash calculation, audio tag editing, batch renaming and CSV listing export. No 7-Zip or WinRAR is required except for 7Z/RAR/ISO extraction.</blockquote>
+<blockquote class="note">Core features are built in: ZIP/TAR/TAR.GZ extraction, EPUB/DOCX/PDF/CBZ reading, hash calculation, media tag editing (audio / video), batch renaming and CSV listing export. No 7-Zip or WinRAR is required except for 7Z/RAR/ISO extraction.</blockquote>
 
 <h3 id="launch">Launch and command line</h3>
 <p>Double-click <code>DirectoryFile.exe</code> to start. Optional arguments:</p>
@@ -86,7 +86,7 @@ figcaption { margin-top: 8px; font-size: 13px; color: #667; }
 <p><kbd>Delete</kbd> sends items to the Recycle Bin; <kbd>Shift+Delete</kbd> deletes permanently. Shift state is also queried from Windows (<code>GetAsyncKeyState</code>) so permanent delete never silently degrades to a normal delete. Press <kbd>Ctrl+Z</kbd> to restore the last deletion to its original location without opening the Recycle Bin; permanent deletes report that they cannot be undone. The Recycle Bin node in the left tree lists all volumes and supports restore, purge and empty.</p>
 
 <h3 id="rename">In-place and batch rename</h3>
-<p><kbd>F2</kbd> renames in the list without a dialog. With multiple items selected it opens batch renaming with 20+ sortable rules (numbering, case, extension, find and replace, prefixes/suffixes). Rule chains can be saved as named presets; preview and execution share one engine, and conflicting names are highlighted in red. <kbd>Ctrl+M</kbd> also opens the batch rename tool.</p>
+<p><kbd>F2</kbd> renames in the list without a dialog. With multiple items selected it opens a ReNamer Pro style batch rename window: top menus (File / Presets / Options / Help) and toolbar (Add files, Add folder, Preview, Rename, Undo); the upper Rules table (# / Rule / Description, drag # to reorder, checkbox to enable, double-click or Edit rule to open the Add Rule window with rule-type list, configuration panel and live examples); the lower Files table (Status / Name / New name / Error, drag ≡ to reorder files, affecting sequence/user-input rules). Built-in templates include removing leading numbers (001 - / 1. / 1、 / (1) / 第1集), number prefix, plain numbering, date prefix, tag-based naming, bracket cleanup, space/underscore swap, pinyin, lowercase and Windows-safe cleanup; presets can be saved, loaded and imported/exported as .rnp files. 18 rule types are available (insert, delete range, remove, replace, reorder, extension, clear, case, sequence, randomize, pad, cleanup, transliterate, date, regex, template, user input, mapping); templates and replacements support variables such as {index:3}, {meta:title} and {default(...)}. <kbd>Ctrl+M</kbd> also opens the batch rename tool.</p>
 
 <h3 id="clipboard">Clipboard interoperability</h3>
 <p>Copy and cut write to the system clipboard with the cut flag, so files can be exchanged with Windows Explorer and other programs in both directions.</p>
@@ -142,8 +142,8 @@ figcaption { margin-top: 8px; font-size: 13px; color: #667; }
 <figcaption>F3 preview dock follows the selected file, showing images, dimensions, path and an option to open with the system program</figcaption>
 </figure>
 
-<h3 id="audio">Audio tags and media library</h3>
-<p><kbd>Ctrl+Shift+A</kbd> opens batch audio tag editing for title, artist, album and more, alongside a media library and bookmarks.</p>
+<h3 id="audio">Media tags (audio / video) and media library</h3>
+<p><kbd>Ctrl+Shift+A</kbd> opens batch media tag editing (Mp3tag style): audio covers MP3 / WAV / M4A / M4B / FLAC / OGG / OGA / Opus, video covers MP4 / M4V / MOV / MKV / WEBM / MKA / AVI. Large videos are read and written on demand without loading the whole file into memory. Edit title, artist, album, year, track, genre, comment and arbitrary custom fields (e.g. lyrics, director, description) across multiple files; preview, replace and remove embedded covers (MP3/WAV/AVI APIC, MP4/M4A/MOV covr, FLAC PICTURE, OGG/Opus METADATA_BLOCK_PICTURE, MKV image attachments). Batch rename templates can read these tags through {meta:title} and friends. Media library and bookmarks are also available.</p>
 
 <h3 id="cmd">Command palette (Ctrl+P)</h3>
 <p><kbd>Ctrl+P</kbd> opens a fuzzy command search in both Chinese and English: <kbd>↑</kbd><kbd>↓</kbd> to choose, <kbd>Enter</kbd> to run, <kbd>Esc</kbd> to close. It covers every command in File, Edit, View, Go, Tools and Options.</p>
@@ -191,7 +191,7 @@ figcaption { margin-top: 8px; font-size: 13px; color: #667; }
 <tr><td><kbd>Alt+← / →</kbd></td><td>Back / Forward</td><td><kbd>Ctrl+R</kbd></td><td>Refresh</td></tr>
 <tr><td><kbd>Ctrl+E</kbd></td><td>Calculate folder sizes</td><td><kbd>Ctrl+F</kbd></td><td>Instant full-disk search</td></tr>
 <tr><td><kbd>Ctrl+P</kbd></td><td>Command palette</td><td><kbd>Ctrl+M</kbd></td><td>Batch rename</td></tr>
-<tr><td><kbd>Alt+F7</kbd></td><td>Filter current folder</td><td><kbd>Ctrl+Shift+A</kbd></td><td>Batch audio tags</td></tr>
+<tr><td><kbd>Alt+F7</kbd></td><td>Filter current folder</td><td><kbd>Ctrl+Shift+A</kbd></td><td>Media tags (audio/video)</td></tr>
 <tr><td><kbd>Ctrl+Shift+D</kbd></td><td>Compare and sync</td><td><kbd>Ctrl+Shift+L / R / S</kbd></td><td>Mirror / Swap panes</td></tr>
 </table>
 

@@ -1,13 +1,34 @@
-//! Low-level audio metadata helpers used by the portable tag editor.
+//! Low-level audio/video metadata helpers used by the portable tag editor.
 //!
 //! These are the format-parsing routines extracted from MultiTool Office Next's
 //! `book_organizer::audio_meta`; no database, Tauri state or book metadata model
 //! is required here.
 
+fn dotted(ext: &str) -> String {
+    let e = ext.trim().to_ascii_lowercase();
+    if e.starts_with('.') {
+        e
+    } else {
+        format!(".{e}")
+    }
+}
+
 pub fn audio_supported(ext: &str) -> bool {
     matches!(
-        ext.to_ascii_lowercase().as_str(),
-        ".mp3" | ".m4a" | ".m4b" | ".flac" | ".wav" | ".ogg" | ".oga"
+        dotted(ext).as_str(),
+        ".mp3" | ".m4a" | ".m4b" | ".flac" | ".wav" | ".ogg" | ".oga" | ".opus"
+            | ".mp4" | ".m4v" | ".mov"
+            | ".mkv" | ".webm" | ".mka"
+            | ".avi"
+    )
+}
+
+/// 常见视频容器（MP4 系 / Matroska 系 / AVI），标签编辑与音频共用同一入口。
+#[allow(dead_code)]
+pub fn video_supported(ext: &str) -> bool {
+    matches!(
+        dotted(ext).as_str(),
+        ".mp4" | ".m4v" | ".mov" | ".mkv" | ".webm" | ".mka" | ".avi"
     )
 }
 

@@ -3624,7 +3624,7 @@ fn toolbar_icon(label: &str) -> Option<Icon> {
         Some(Icon::View)
     } else if label.contains("批量") || label.contains("Batch") {
         Some(Icon::BatchRename)
-    } else if label.contains("音频") || label.contains("Audio") {
+    } else if label.contains("音频") || label.contains("媒体") || label.contains("Audio") || label.contains("Media") {
         Some(Icon::Audio)
     } else if matches("属性", "Properties") {
         Some(Icon::Properties)

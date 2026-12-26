@@ -395,6 +395,11 @@ unsafe extern "system" fn ime_subclass(
 mod tests {
     use super::ime_state_from_events;
 
+    /// 这些 Win32 子类测试共用全局 SHORTCUTS / 文本焦点状态，还会用
+    /// keybd_event 注入真实按键；并行运行会互相抢状态，因此串行执行。
+    #[cfg(windows)]
+    static TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
     #[test]
     fn ime_composition_blocks_shortcuts_until_commit() {
         let (composing, committed) = ime_state_from_events(
@@ -422,6 +427,7 @@ mod tests {
     #[cfg(windows)]
     #[test]
     fn win32_subclass_attaches_default_ime_context() {
+        let _guard = TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         use std::ffi::c_void;
         use std::ptr::{null, null_mut};
         use super::win::*;
@@ -516,6 +522,7 @@ mod tests {
     #[cfg(windows)]
     #[test]
     fn win32_subclass_captures_ctrl_c_when_not_typing() {
+        let _guard = TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         use std::ffi::c_void;
         use std::ptr::{null, null_mut};
         use super::win::*;
@@ -658,6 +665,7 @@ mod tests {
             if let Ok(mut q) = super::SHORTCUTS.lock() {
                 q.clear();
             }
+            super::set_text_focus(false);
             DestroyWindow(hwnd);
         }
     }
@@ -665,6 +673,7 @@ mod tests {
     #[cfg(windows)]
     #[test]
     fn win_held_shift_leaves_ime_untouched_for_snipping_tool() {
+        let _guard = TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         use std::ffi::c_void;
         use std::ptr::{null, null_mut};
         use super::win::*;
@@ -792,6 +801,7 @@ mod tests {
     #[cfg(windows)]
     #[test]
     fn snipping_overlay_presence_disables_all_subclass_intervention() {
+        let _guard = TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         use std::ffi::c_void;
         use std::ptr::{null, null_mut};
         use super::win::*;

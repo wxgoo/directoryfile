@@ -276,6 +276,12 @@ fn call(name: &str, args: &[String]) -> Result<String, String> {
             let value = first.trim().parse::<f64>().unwrap_or(0.0);
             Ok(format!("{value}"))
         }
+        // 回退值：第一个参数为空（或只有空白）时取第二个参数，常用于缺失标签时的模板。
+        "default" | "ifempty" | "fallback" => Ok(if first.trim().is_empty() {
+            args.get(1).cloned().unwrap_or_default()
+        } else {
+            first
+        }),
         _ => Err(format!("未知函数：{name}")),
     }
 }
@@ -396,5 +402,13 @@ mod tests {
     fn rejects_unknown_function() {
         let vars = vars();
         assert!(expand("{nope(name)}", &vars).is_err());
+    }
+
+    #[test]
+    fn default_function_falls_back_on_empty_first_arg() {
+        let vars = vars();
+        assert_eq!(expand("{default('', 'fallback')}", &vars).unwrap(), "fallback");
+        assert_eq!(expand("{default(meta:title, 'none')}", &vars).unwrap(), "Song");
+        assert_eq!(expand("{default(name, 'none')}", &vars).unwrap(), "hello world");
     }
 }

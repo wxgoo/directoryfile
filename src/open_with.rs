@@ -818,13 +818,33 @@ mod tests {
     fn appx_progids_resolve_to_readable_names() {
         let apps = windows::apps_for(Path::new(r"C:\Users\test\a.png"));
         let labels = labels(&apps);
+        // 不能依赖某台机器恰好安装了哪些应用（不同 Windows 版本/语言/精简版
+        // 注册的 .png 处理程序都不同），只检查“不出现原始 AppX 哈希”与
+        // “已注册的 AppX 包解析成可读名称”这两个稳定契约。
         assert!(
             !labels.iter().any(|l| l.starts_with("AppX")),
             "AppX hashes must not appear in the Open with menu: {labels:?}"
         );
-        assert!(labels.iter().any(|l| l == "照片"), "Photos missing: {labels:?}");
-        assert!(labels.iter().any(|l| l == "画图"), "Paint missing: {labels:?}");
-        assert!(labels.iter().any(|l| l == "截图工具"), "Snipping Tool missing: {labels:?}");
+        assert!(
+            labels.iter().all(|l| !l.contains("_8wekyb3d8bbwe")),
+            "raw AppX package names leaked into labels: {labels:?}"
+        );
+        assert!(
+            labels.iter().all(|l| !l.trim().is_empty()),
+            "empty labels in Open with menu: {labels:?}"
+        );
+        for (package, readable) in [
+            ("Microsoft.Windows.Photos", "照片"),
+            ("Microsoft.Paint", "画图"),
+            ("Microsoft.ScreenSketch", "截图工具"),
+        ] {
+            if apps.iter().any(|a| a.id.contains(package)) {
+                assert!(
+                    labels.iter().any(|l| l == readable || l.to_ascii_lowercase().contains(readable)),
+                    "{package} is registered but its readable name '{readable}' is missing: {labels:?}"
+                );
+            }
+        }
     }
 
     #[cfg(target_os = "windows")]

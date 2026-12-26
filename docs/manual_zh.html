@@ -17,13 +17,13 @@ figcaption { margin-top: 8px; font-size: 13px; color: #667; }
 </head>
 <body>
 <h1>Directory File 使用手册</h1>
-<p>版本 0.1.45 · 一个用 Rust + eframe/egui 编写的 Windows 双栏文件管理器。窗口、列表与图标均由程序自绘，不依赖 Windows 资源管理器，也不需要额外安装任何运行库。</p>
+<p>版本 0.1.46 · 一个用 Rust + eframe/egui 编写的 Windows 双栏文件管理器。窗口、列表与图标均由程序自绘，不依赖 Windows 资源管理器，也不需要额外安装任何运行库。</p>
 
 <h2 id="start">快速开始</h2>
 
 <h3 id="what">这是什么</h3>
 <p>Directory File（内部代号 FilePilot）把经典 Windows 文件管理器里最好用的细节重新实现了一遍：地址栏每一段都能点击跳转、删除可进回收站并还原、批量改名带实时预览、预览区能翻页、内置压缩与解压、全盘文件名秒级检索。界面左侧是文件夹树，中间是命令栏，右侧是两个并排的文件窗格。</p>
-<blockquote class="note">所有核心功能都内置实现：解压 ZIP/TAR/TAR.GZ、阅读 EPUB/DOCX/PDF/CBZ、计算哈希、编辑音频标签、批量重命名、导出 CSV 清单，不依赖 7-Zip 或 WinRAR 等第三方程序（仅 7Z/RAR/ISO 解压会调用外部工具）。</blockquote>
+<blockquote class="note">所有核心功能都内置实现：解压 ZIP/TAR/TAR.GZ、阅读 EPUB/DOCX/PDF/CBZ、计算哈希、编辑媒体标签（音频/视频）、批量重命名、导出 CSV 清单，不依赖 7-Zip 或 WinRAR 等第三方程序（仅 7Z/RAR/ISO 解压会调用外部工具）。</blockquote>
 
 <h3 id="launch">启动与命令行</h3>
 <p>直接双击 <code>DirectoryFile.exe</code> 即可启动。也支持以下参数：</p>
@@ -86,7 +86,7 @@ figcaption { margin-top: 8px; font-size: 13px; color: #667; }
 <p><kbd>Delete</kbd> 默认把文件送进回收站；<kbd>Shift+Delete</kbd> 永久删除。Shift 状态同时向 Windows 查询（<code>GetAsyncKeyState</code>），确保永久删除不会退化成普通删除。删除后按 <kbd>Ctrl+Z</kbd> 可直接把最近一次删除的项目还原到原位置，无需打开回收站；永久删除会提示无法撤销。左侧树中的「回收站」汇总所有磁盘的内容，可还原、永久删除、清空。确认框支持 Enter 确认、Esc 取消。</p>
 
 <h3 id="rename">就地改名与批量重命名</h3>
-<p><kbd>F2</kbd> 直接在列表里改名，不弹窗；多选时进入批量重命名，支持序号、扩展名、大小写、查找替换、前后缀等 20 余条可排序规则。规则链可保存为命名方案随时加载，预览与执行共用同一引擎，改名冲突会标红提示。也可通过 <kbd>Ctrl+M</kbd> 打开批量重命名工具窗口。</p>
+<p><kbd>F2</kbd> 直接在列表里改名，不弹窗；多选时进入 ReNamer Pro 风格的批量重命名窗口：顶部菜单（文件 / 预设 / 设置 / 帮助）与工具栏（添加文件、添加文件夹、预览、重命名、撤销）；上半部分是「规则」表格（# / 规则 / 说明，可拖动 # 排序、勾选启用、双击或点「编辑规则」打开「添加规则」窗口：左侧规则类型列表 + 右侧配置面板 + 实时示例）；下半部分是「文件」表格（状态 / 名称 / 新名称 / 错误信息，可拖动 ≡ 调整文件顺序，顺序会影响序号与逐个输入）。内置常用模板（去除开头序号 001-/1./1、/(1)/第1集、序号前缀、纯序号、日期前缀、按标签命名、去括号、空格/下划线互换、中文转拼音、统一小写、清理非法字符等），命名方案可保存、加载并导入/导出为 <code>.rnp</code> 文件。支持插入/删除区间/移除/替换/重排/扩展名/清除/大小写/序列/随机/填充/清理/音译/日期/正则/模板/逐个输入/映射表 18 类规则，模板与替换支持 {index:3}、{meta:title}、{default(...)} 等变量/函数；也可通过 <kbd>Ctrl+M</kbd> 打开。</p>
 
 <h3 id="clipboard">剪贴板互通</h3>
 <p>复制/剪切写入系统剪贴板（含剪切标记），可以从 Windows 资源管理器复制、在这里粘贴，也可以反向操作，与系统里的其他程序互通文件。</p>
@@ -142,8 +142,8 @@ figcaption { margin-top: 8px; font-size: 13px; color: #667; }
 <figcaption>按 F3 在右侧停靠预览窗格，跟随选中文件显示图片、尺寸、路径，并可用系统程序打开</figcaption>
 </figure>
 
-<h3 id="audio">音频标签与媒体库</h3>
-<p><kbd>Ctrl+Shift+A</kbd> 打开批量音频标签编辑，可一次修改多个文件的标题、艺术家、专辑等元数据；另有媒体库与书签功能。</p>
+<h3 id="audio">媒体标签（音频 / 视频）与媒体库</h3>
+<p><kbd>Ctrl+Shift+A</kbd> 打开批量媒体标签编辑（Mp3tag 风格）：音频支持 MP3 / WAV / M4A / M4B / FLAC / OGG / OGA / Opus，视频支持 MP4 / M4V / MOV / MKV / WEBM / MKA / AVI；大视频按需流式读写，不会整文件读进内存。可一次修改多个文件的标题、艺术家、专辑、年份、音轨、流派、注释等元数据，也可填写任意「自定义字段」（如 lyrics、director、description）；支持内嵌封面的预览、替换与删除（MP3/WAV/AVI APIC、MP4/M4A/MOV covr、FLAC PICTURE、OGG/Opus METADATA_BLOCK_PICTURE、MKV 图片附件）；批量改名的模板也能用 {meta:title} 等变量读取这些标签。另有媒体库与书签功能。</p>
 
 <h3 id="cmd">命令面板（Ctrl+P）</h3>
 <p>按 <kbd>Ctrl+P</kbd> 打开，输入命令名、快捷键或关键字即时模糊搜索（中英文皆可），<kbd>↑</kbd><kbd>↓</kbd> 选择、<kbd>Enter</kbd> 执行、<kbd>Esc</kbd> 关闭。覆盖文件、编辑、视图、转到、工具、选项的全部命令，例如输入 <code>fast</code> 或「全盘」即可启动全盘极速搜索。</p>
@@ -191,7 +191,7 @@ figcaption { margin-top: 8px; font-size: 13px; color: #667; }
 <tr><td><kbd>Alt+← / →</kbd></td><td>后退 / 前进</td><td><kbd>Ctrl+R</kbd></td><td>刷新</td></tr>
 <tr><td><kbd>Ctrl+E</kbd></td><td>计算文件夹大小</td><td><kbd>Ctrl+F</kbd></td><td>全盘极速搜索</td></tr>
 <tr><td><kbd>Ctrl+P</kbd></td><td>命令面板</td><td><kbd>Ctrl+M</kbd></td><td>批量重命名</td></tr>
-<tr><td><kbd>Alt+F7</kbd></td><td>当前目录查找</td><td><kbd>Ctrl+Shift+A</kbd></td><td>批量音频标签</td></tr>
+<tr><td><kbd>Alt+F7</kbd></td><td>当前目录查找</td><td><kbd>Ctrl+Shift+A</kbd></td><td>媒体标签（音频/视频）</td></tr>
 <tr><td><kbd>Ctrl+Shift+D</kbd></td><td>目录对比与同步</td><td><kbd>Ctrl+Shift+L / R / S</kbd></td><td>镜像 / 对调窗格</td></tr>
 </table>
 

@@ -10,7 +10,7 @@ How to build and run
 Install Rust (https://rustup.rs), then in this folder:
 
     cargo build                 # compile
-    cargo test                  # 275 unit tests (2 live network checks are ignored)
+    cargo test                  # 340 unit tests (3 slow/live checks are ignored)
     cargo run -- --screenshot shots/now.png
                                 # draw the window once, save it as a PNG, exit
 
@@ -147,9 +147,10 @@ overwrite, deletes go to the Recycle Bin). The toolbar can be customised from
 its wrench button - tick buttons to show, use the up arrow to reorder, restore
 defaults - and the layout is saved. Details view can hide the size, type and
 modified columns; widths are still draggable and double-click resets one.
-Batch rename offers 20+ orderable rules, can save a rule chain as a named
-preset and reload it later, shares one engine for preview and apply, and flags
-rename collisions in the preview.
+Batch rename uses a ReNamer Pro style window with 18 rule types, draggable
+rule and file ordering, built-in templates, .rnp preset import/export,
+{meta:...} / {default(...)} template variables reading media tags, one shared
+engine for preview and apply, and red highlighting for rename collisions.
 
 Click a file once to select it, then click that same file once more (a *slow*
 second click) to turn its name into an edit field; F2 does the same. A quick
@@ -191,7 +192,7 @@ reads its handlers when it starts, so the menu has
 change reach the desktop.
 
 The middle column between the two file panes holds the commands - search,
-view, copy, move, batch rename, audio tags, new folder, properties - as
+view, copy, move, batch rename, media tags (audio/video), new folder, properties - as
 icons without words; the name and the shortcut show up when the mouse rests
 on one.
 
