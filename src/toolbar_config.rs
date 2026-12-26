@@ -22,6 +22,13 @@ pub struct ToolButton {
 /// makes it available to the customiser; existing configs that do not mention
 /// it fall back to the default enabled state.
 pub const BUTTONS: &[ToolButton] = &[
+    ToolButton { id: "pane_project_lr", zh: "左→右 投射", en: "Left→right project", shortcut: "Ctrl+Shift+L", group: 3 },
+    ToolButton { id: "pane_project_rl", zh: "右→左 投射", en: "Right→left project", shortcut: "Ctrl+Shift+R", group: 3 },
+    ToolButton { id: "pane_copy_lr", zh: "左→右 复制", en: "Left→right copy", shortcut: "Ctrl+Shift+→", group: 3 },
+    ToolButton { id: "pane_copy_rl", zh: "右→左 复制", en: "Right→left copy", shortcut: "Ctrl+Shift+←", group: 3 },
+    ToolButton { id: "pane_move_lr", zh: "左→右 移动", en: "Left→right move", shortcut: "", group: 3 },
+    ToolButton { id: "pane_move_rl", zh: "右→左 移动", en: "Right→left move", shortcut: "", group: 3 },
+    ToolButton { id: "pane_swap", zh: "左右路径交换", en: "Swap paths", shortcut: "Ctrl+Shift+S", group: 3 },
     ToolButton { id: "new", zh: "新建", en: "New", shortcut: "F7", group: 0 },
     ToolButton { id: "fast_search", zh: "全盘搜索", en: "Fast search", shortcut: "Ctrl+F", group: 0 },
     ToolButton { id: "search", zh: "搜索", en: "Search", shortcut: "Alt+F7", group: 0 },
@@ -265,7 +272,7 @@ mod tests {
     #[test]
     fn round_trip_buttons_preserves_order_and_visibility() {
         let mut states = default_buttons();
-        states[2].enabled = false; // hide Search
+        states[2].enabled = false; // hide one of the transfer buttons
         states.swap(0, 1); // Fast search before New
         let text = serialise_buttons(&states);
         let back = parse_buttons(&text);
@@ -289,8 +296,25 @@ mod tests {
         let s = parse_buttons("search=0\n");
         assert_eq!(s[0].id, "search");
         assert!(!s[0].enabled);
-        assert_eq!(s[1].id, "new");
+        assert_eq!(s[1].id, "pane_project_lr");
         assert!(s[1].enabled);
+    }
+
+    #[test]
+    fn seven_symbol_spec_buttons_are_on_top_toolbar() {
+        let ids: Vec<&str> = BUTTONS.iter().map(|b| b.id).collect();
+        assert_eq!(
+            &ids[..7],
+            &[
+                "pane_project_lr",
+                "pane_project_rl",
+                "pane_copy_lr",
+                "pane_copy_rl",
+                "pane_move_lr",
+                "pane_move_rl",
+                "pane_swap",
+            ]
+        );
     }
 
     #[test]

@@ -17,7 +17,7 @@ figcaption { margin-top: 8px; font-size: 13px; color: #667; }
 </head>
 <body>
 <h1>Directory File User Manual</h1>
-<p>Version 0.1.53 · A Windows two-pane file manager written in Rust with eframe/egui. The window, lists and icons are drawn by the program itself; it does not rely on Windows Explorer or any external runtime.</p>
+<p>Version 0.1.55 · A Windows two-pane file manager written in Rust with eframe/egui. The window, lists and icons are drawn by the program itself; it does not rely on Windows Explorer or any external runtime.</p>
 
 <h2 id="start">Getting started</h2>
 
@@ -34,14 +34,14 @@ figcaption { margin-top: 8px; font-size: 13px; color: #667; }
 <h3 id="layout">Screen layout</h3>
 <ul>
 <li><b>Top menu bar</b>: File, Edit, View, Go, Tools, Options, Language, About, with a <b>⬆ Admin mode / ⬇ Normal mode</b> toggle, <b>Donate</b> and <b>⟳ Auto update</b> at the right. Clicking the toggle restarts the program in the other privilege mode.</li>
-<li><b>Toolbar</b>: compact icon-led common actions, customizable via "Customize...". Copy, Move and Delete have been removed from the top bar, and Search sits right next to Fast search.</li>
+<li><b>Toolbar</b>: compact icon-led common actions, customizable via "Customize...". It starts with seven labelled pane-transfer buttons (left→right project, right→left project, left→right copy, right→left copy, left→right move, right→left move, swap paths); hover tooltips state source → target and whether files are copied. Copy, Move and Delete have been removed from the top bar, and Search sits right next to Fast search. Copy/move first validates that the opposite pane's destination folder exists and is a real directory, otherwise the action is cancelled with a notice.</li>
 <li><b>Left navigation tree</b>: This PC as root, with Quick Access, Desktop/Documents/Downloads/Pictures, drives, Recycle Bin and Network.</li>
-<li><b>Middle command column</b>: a 40 px vertical strip. Its upper group holds Search, View, New folder, directional moves and Batch rename; five symbolic transfer buttons are stacked in the middle; document / media / picture and view icons sit below. Buttons act on the pane under the mouse.</li>
+<li><b>Middle command column</b>: a 40 px vertical strip. Its upper group holds Search, View, New folder, scissors move buttons (<code>←✂</code> / <code>→✂</code>) and Batch rename; five combined icons (<code>→📁 · ←📁 · ⇄📁 · →⧉ · ←⧉</code>) are stacked in the middle; document / media / picture and view icons sit below. Buttons act on the pane under the mouse.</li>
 <li><b>Right panes</b>: two tabbed file lists with Details, List, Icons and Tiles views, each with its own bottom status bar (item count and total size).</li>
 </ul>
 <figure>
 <img src="main.jpg" alt="Directory File main window">
-<figcaption>0.1.53 main window in the default Candy stars theme: compact icon-led top bar with Fast search next to Search; the 40 px middle column with New folder and directional moves above five stacked L→R / R→L / SWP / CP→R / CP→L buttons; both bottom status bars visible</figcaption>
+<figcaption>0.1.55 main window in the default Candy stars theme: top bar with seven labelled project/copy/move/swap buttons and Fast search next to Search; the 40 px middle column with New folder and scissors moves above five stacked →📁 / ←📁 / ⇄📁 / →⧉ / ←⧉ icons; both bottom status bars visible</figcaption>
 </figure>
 
 <h2 id="panes">Panes and navigation</h2>
@@ -68,17 +68,19 @@ figcaption { margin-top: 8px; font-size: 13px; color: #667; }
 <tr><td><kbd>Ctrl+Shift+S</kbd></td><td>Swap the two panes including all tabs</td></tr>
 </table>
 <p>Mirroring only navigates the target pane to the source folder (display sync), keeping each pane's own view, sort order and selection; no files on disk are modified. <b>Clone pane display</b> goes further: it copies the source's tabs, path, view, sort, filter, selection, cursor and scroll position into the target so both panes show identical content for side-by-side comparison, again without touching disk files. Clone commands live in View &gt; Pane actions and the command palette ("Clone left/right pane display to..."), and do not occupy the middle strip's symbol buttons.</p>
-<p>The 40 px icon column between the panes is split into two groups: operations on top (Search, View, New folder, Move right→left, Move left→right, Batch rename), document / media / picture and view icons below. Five symbolic transfer buttons are stacked in five rows in the middle: <code>L→R · R→L · SWP · CP→R · CP→L</code> (<code>SWP</code> highlighted in blue), with full explanations and shortcuts on hover:</p>
-<p>The two middle-column move buttons transfer files on disk: <b>move left to right, all if none selected; move right to left, all if none selected.</b> The <code>CP→R</code> / <code>CP→L</code> buttons perform <b>real file copies</b>: <code>CP→L</code> copies the right pane's contents into the folder currently open in the left pane, and <code>CP→R</code> does the reverse. Again <b>selected items are copied when present, otherwise every file and folder in that side's folder is copied</b>; sources are preserved and name conflicts open the conflict dialog. The top toolbar no longer has Copy, Move or Delete buttons, and Search sits right next to Fast search.</p>
+<p>The 40 px icon column between the panes is split into two groups: operations on top (Search, View, New folder, Move right→left <code>←✂</code>, Move left→right <code>→✂</code>, Batch rename), document / media / picture and view icons below. Five combined icons are stacked in five rows in the middle: <code>→📁 · ←📁 · ⇄📁 · →⧉ · ←⧉</code> (the swap icon is highlighted in blue), with full explanations and shortcuts on hover:</p>
+<p>The two middle-column move buttons transfer files on disk: <b>move left to right, all if none selected; move right to left, all if none selected.</b> The <code>→⧉</code> / <code>←⧉</code> buttons perform <b>real file copies</b>: <code>←⧉</code> copies the right pane's contents into the folder currently open in the left pane, and <code>→⧉</code> does the reverse. Again <b>selected items are copied when present, otherwise every file and folder in that side's folder is copied</b>; sources are preserved and name conflicts open the conflict dialog. The top toolbar no longer has Copy, Move or Delete buttons, and Search sits right next to Fast search.</p>
 <table>
-<tr><th>Symbol</th><th>Action</th><th>Key</th></tr>
-<tr><td><code>L→R</code></td><td>Right pane follows left (sync folder only)</td><td><kbd>Ctrl+Shift+L</kbd></td></tr>
-<tr><td><code>R→L</code></td><td>Left pane follows right (sync folder only)</td><td><kbd>Ctrl+Shift+R</kbd></td></tr>
-<tr><td><code>SWP</code></td><td>Swap the two panes including all tabs</td><td><kbd>Ctrl+Shift+S</kbd></td></tr>
-<tr><td><code>CP→R</code></td><td>Copy left pane contents into the right pane's open folder (file copy)</td><td><kbd>Ctrl+Shift+→</kbd></td></tr>
-<tr><td><code>CP→L</code></td><td>Copy right pane contents into the left pane's open folder (file copy)</td><td><kbd>Ctrl+Shift+←</kbd></td></tr>
+<tr><th>Button</th><th>Symbol</th><th>Action</th><th>Key</th></tr>
+<tr><td>Left→right project</td><td><code>→📁</code></td><td>Send the left path to the right pane (right follows left, no file copy)</td><td><kbd>Ctrl+Shift+L</kbd></td></tr>
+<tr><td>Right→left project</td><td><code>←📁</code></td><td>Send the right path to the left pane (left follows right, no file copy)</td><td><kbd>Ctrl+Shift+R</kbd></td></tr>
+<tr><td>Left→right copy</td><td><code>→⧉</code></td><td>Copy selected files from left to right, or all if none selected</td><td><kbd>Ctrl+Shift+→</kbd></td></tr>
+<tr><td>Right→left copy</td><td><code>←⧉</code></td><td>Copy selected files from right to left, or all if none selected</td><td><kbd>Ctrl+Shift+←</kbd></td></tr>
+<tr><td>Left→right move</td><td><code>→✂</code></td><td>Move selected files from left to right, or all if none selected</td><td></td></tr>
+<tr><td>Right→left move</td><td><code>←✂</code></td><td>Move selected files from right to left, or all if none selected</td><td></td></tr>
+<tr><td>Swap paths</td><td><code>⇄📁</code></td><td>Exchange the two panes' current folders (no file copy)</td><td><kbd>Ctrl+Shift+S</kbd></td></tr>
 </table>
-<p>No prefix = display sync; <code>CP</code> = file copy into the target pane's open folder; <code>SWP</code> = swap; the arrow points to the target side. These five buttons are no longer in the top toolbar, which now carries a compact row of icon-led tool buttons without Copy, Move or Delete. Pane actions also live in View &gt; Pane actions, the pane context menu and the command palette.</p>
+<p>Symbol guide: arrows (→ / ←) show direction; 📁 folder means the target is the path/folder itself, not file contents; ⧉ means copy files; ✂ means move files (cut); ⇄ means swap. The arrow points to the target side. These buttons are no longer in the top toolbar, which now carries a compact row of icon-led tool buttons without Copy, Move or Delete. Pane actions also live in View &gt; Pane actions, the pane context menu and the command palette.</p>
 
 <h3 id="memory">Single instance and folder memory</h3>
 <p>Launching the program again or opening a folder from Explorer does not create a second window: the existing window is activated and follows that folder. The left and right panes remember their own last folder and restore it separately; if a folder is deleted or a drive disappears, only that pane falls back to Downloads.</p>

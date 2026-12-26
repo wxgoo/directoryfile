@@ -65,6 +65,20 @@ pub enum Icon {
     Doc,
     /// Framed picture: image types.
     Image,
+    /// Right arrow + folder: mirror/display projection to the right (→📁).
+    MirrorRight,
+    /// Folder + left arrow: mirror/display projection to the left (←📁).
+    MirrorLeft,
+    /// Two-way arrows + folder: swap the two panes (⇄📁).
+    SwapFolder,
+    /// Right arrow + duplicate sheets: copy files left to right (→⧉).
+    CopyRight,
+    /// Duplicate sheets + left arrow: copy files right to left (←⧉).
+    CopyLeft,
+    /// Right arrow + scissors: move files left to right (→✂).
+    CutRight,
+    /// Scissors + left arrow: move files right to left (←✂).
+    CutLeft,
 }
 
 fn pt(rect: Rect, x: f32, y: f32) -> Pos2 {
@@ -94,6 +108,80 @@ fn fill_pts(p: &Painter, rect: Rect, pts: &[(f32, f32)], c: Color32) {
     p.add(egui::Shape::convex_polygon(v, c, Stroke::NONE));
 }
 
+/// Horizontal arrow in one half of a wide combined middle-rail symbol.
+fn rail_arrow(p: &Painter, rect: Rect, right: bool, w: f32, c: Color32) {
+    if right {
+        line(p, rect, (0.04, 0.50), (0.44, 0.50), w, c);
+        poly(p, rect, &[(0.34, 0.28), (0.46, 0.50), (0.34, 0.72)], w, c);
+    } else {
+        line(p, rect, (0.56, 0.50), (0.96, 0.50), w, c);
+        poly(p, rect, &[(0.66, 0.28), (0.54, 0.50), (0.66, 0.72)], w, c);
+    }
+}
+
+/// Folder outline in one half of a wide combined middle-rail symbol.
+fn rail_folder(p: &Painter, rect: Rect, right: bool, w: f32, c: Color32) {
+    if right {
+        poly(
+            p,
+            rect,
+            &[(0.52, 0.26), (0.68, 0.26), (0.73, 0.36), (0.96, 0.36), (0.96, 0.82), (0.52, 0.82)],
+            w,
+            c,
+        );
+        line(p, rect, (0.52, 0.45), (0.96, 0.45), w * 0.7, c);
+    } else {
+        poly(
+            p,
+            rect,
+            &[(0.48, 0.26), (0.32, 0.26), (0.27, 0.36), (0.04, 0.36), (0.04, 0.82), (0.48, 0.82)],
+            w,
+            c,
+        );
+        line(p, rect, (0.04, 0.45), (0.48, 0.45), w * 0.7, c);
+    }
+}
+
+/// Two overlapping sheets in one half of a wide combined middle-rail symbol.
+fn rail_sheets(p: &Painter, rect: Rect, right: bool, w: f32, c: Color32) {
+    if right {
+        poly(p, rect, &[(0.62, 0.18), (0.96, 0.18), (0.96, 0.64), (0.62, 0.64)], w, c);
+        poly(p, rect, &[(0.50, 0.36), (0.84, 0.36), (0.84, 0.84), (0.50, 0.84)], w, c);
+    } else {
+        poly(p, rect, &[(0.04, 0.18), (0.38, 0.18), (0.38, 0.64), (0.04, 0.64)], w, c);
+        poly(p, rect, &[(0.16, 0.36), (0.50, 0.36), (0.50, 0.84), (0.16, 0.84)], w, c);
+    }
+}
+
+/// Scissors in one half of a wide combined middle-rail symbol.
+fn rail_scissors(p: &Painter, rect: Rect, right: bool, w: f32, c: Color32, s: f32) {
+    let hx = if right { 0.84 } else { 0.16 };
+    let rad = (s * 0.075).max(1.6);
+    p.circle_stroke(pt(rect, hx, 0.27), rad, Stroke::new(w, c));
+    p.circle_stroke(pt(rect, hx, 0.73), rad, Stroke::new(w, c));
+    if right {
+        line(p, rect, (0.80, 0.33), (0.52, 0.72), w, c);
+        line(p, rect, (0.80, 0.67), (0.52, 0.28), w, c);
+    } else {
+        line(p, rect, (0.20, 0.33), (0.48, 0.72), w, c);
+        line(p, rect, (0.20, 0.67), (0.48, 0.28), w, c);
+    }
+}
+
+/// Whether an icon is a wide arrow + object combination rather than a square glyph.
+pub fn is_combined(icon: Icon) -> bool {
+    matches!(
+        icon,
+        Icon::MirrorRight
+            | Icon::MirrorLeft
+            | Icon::SwapFolder
+            | Icon::CopyRight
+            | Icon::CopyLeft
+            | Icon::CutRight
+            | Icon::CutLeft
+    )
+}
+
 pub fn paint(p: &Painter, icon: Icon, rect: Rect, c: Color32) {
     paint_weighted(p, icon, rect, c, 1.0);
 }
@@ -102,9 +190,16 @@ pub fn paint(p: &Painter, icon: Icon, rect: Rect, c: Color32) {
 /// expand/collapse arrows use this: at small sizes a hairline arrow reads as
 /// a smudge, while a slightly bolder one stays legible at a glance.
 pub fn paint_weighted(p: &Painter, icon: Icon, rect: Rect, c: Color32, weight: f32) {
-    // Icons are drawn inside a centred square.
+    // Combined middle-rail symbols (arrow + folder / sheets / scissors) use
+    // the full wide rectangle so both halves stay legible in a 40 px column.
+    let combined = is_combined(icon);
+    // Ordinary icons are drawn inside a centred square.
     let s = rect.width().min(rect.height());
-    let rect = Rect::from_center_size(rect.center(), egui::vec2(s, s));
+    let rect = if combined {
+        rect
+    } else {
+        Rect::from_center_size(rect.center(), egui::vec2(s, s))
+    };
     let w = ((s * 0.085).clamp(1.1, 2.2) * weight).min(3.4);
     match icon {
         Icon::Back => poly(p, rect, &[(0.63, 0.22), (0.36, 0.5), (0.63, 0.78)], w, c),
@@ -451,6 +546,37 @@ pub fn paint_weighted(p: &Painter, icon: Icon, rect: Rect, c: Color32, weight: f
                 w,
                 c,
             );
+        }
+        Icon::MirrorRight => {
+            rail_arrow(p, rect, true, w, c);
+            rail_folder(p, rect, true, w, c);
+        }
+        Icon::MirrorLeft => {
+            rail_folder(p, rect, false, w, c);
+            rail_arrow(p, rect, false, w, c);
+        }
+        Icon::SwapFolder => {
+            line(p, rect, (0.04, 0.34), (0.44, 0.34), w, c);
+            poly(p, rect, &[(0.35, 0.22), (0.47, 0.34), (0.35, 0.46)], w, c);
+            line(p, rect, (0.06, 0.66), (0.46, 0.66), w, c);
+            poly(p, rect, &[(0.15, 0.54), (0.03, 0.66), (0.15, 0.78)], w, c);
+            rail_folder(p, rect, true, w, c);
+        }
+        Icon::CopyRight => {
+            rail_arrow(p, rect, true, w, c);
+            rail_sheets(p, rect, true, w, c);
+        }
+        Icon::CopyLeft => {
+            rail_sheets(p, rect, false, w, c);
+            rail_arrow(p, rect, false, w, c);
+        }
+        Icon::CutRight => {
+            rail_arrow(p, rect, true, w, c);
+            rail_scissors(p, rect, true, w, c, s);
+        }
+        Icon::CutLeft => {
+            rail_scissors(p, rect, false, w, c, s);
+            rail_arrow(p, rect, false, w, c);
         }
     }
 }

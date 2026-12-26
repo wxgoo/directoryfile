@@ -3596,7 +3596,8 @@ pub fn tool_button(
     let tw = ui
         .fonts(|f| f.layout_no_wrap(label.to_owned(), font.clone(), TEXT()).size().x);
     let icon = toolbar_icon(label);
-    let width = (tw + if icon.is_some() { 27.0 } else { 14.0 }).max(34.0);
+    let wide_icon = icon.map(icons::is_combined).unwrap_or(false);
+    let width = (tw + if wide_icon { 36.0 } else if icon.is_some() { 31.0 } else { 18.0 }).max(38.0);
     let (rect, resp) = ui.allocate_exact_size(Vec2::new(width, height), Sense::click());
     let painter = ui.painter().clone();
 
@@ -3622,18 +3623,26 @@ pub fn tool_button(
         TEXT()
     };
     if let Some(icon) = icon {
-        icons::paint_weighted(
-            &painter,
-            icon,
-            Rect::from_center_size(
-                egui::pos2(rect.left() + 12.0, rect.center().y),
-                Vec2::splat(16.0),
-            ),
-            ink,
-            1.15,
-        );
+        let (icon_rect, text_x) = if wide_icon {
+            (
+                Rect::from_center_size(
+                    egui::pos2(rect.left() + 16.0, rect.center().y),
+                    Vec2::new(28.0, 16.0),
+                ),
+                rect.left() + 33.0,
+            )
+        } else {
+            (
+                Rect::from_center_size(
+                    egui::pos2(rect.left() + 14.0, rect.center().y),
+                    Vec2::splat(16.0),
+                ),
+                rect.left() + 24.0,
+            )
+        };
+        icons::paint_weighted(&painter, icon, icon_rect, ink, 1.15);
         painter.text(
-            egui::pos2(rect.left() + 21.0, rect.center().y),
+            egui::pos2(text_x, rect.center().y),
             Align2::LEFT_CENTER,
             label,
             font,
@@ -3653,7 +3662,24 @@ pub fn toolbar_icon(label: &str) -> Option<Icon> {
     let low = label.to_lowercase();
     let has = |cn: &str, en: &str| label.contains(cn) || low.contains(&en.to_lowercase());
     let both = has;
-    if matches("新建文件夹", "New folder") || matches("新建", "New") || has("新建", "New ") {
+    // The seven pane-transfer buttons use the exact combined arrow + object
+    // glyphs from the symbol specification; match them before generic words
+    // like "复制" / "移动" / "投射" so each direction gets its own icon.
+    if matches("左→右 投射", "Left→right project") {
+        Some(Icon::MirrorRight)
+    } else if matches("右→左 投射", "Right→left project") {
+        Some(Icon::MirrorLeft)
+    } else if matches("左右路径交换", "Swap paths") {
+        Some(Icon::SwapFolder)
+    } else if matches("左→右 复制", "Left→right copy") {
+        Some(Icon::CopyRight)
+    } else if matches("右→左 复制", "Right→left copy") {
+        Some(Icon::CopyLeft)
+    } else if matches("左→右 移动", "Left→right move") {
+        Some(Icon::CutRight)
+    } else if matches("右→左 移动", "Right→left move") {
+        Some(Icon::CutLeft)
+    } else if matches("新建文件夹", "New folder") || matches("新建", "New") || has("新建", "New ") {
         Some(Icon::NewFolder)
     } else if matches("复制", "Copy") || has("复制", "Copy") || has("到另一窗格", "other pane") {
         Some(Icon::Copy)

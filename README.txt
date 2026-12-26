@@ -193,23 +193,29 @@ reads its handlers when it starts, so the menu has
 change reach the desktop.
 
 The 40 px middle column between the two panes is split into an upper group of
-operation icons (search, view, new folder, move right→left, move left→right,
-batch rename) and a lower group of document / media / picture / view icons.
-Five symbolic transfer buttons are stacked in five rows in the middle:
-L→R, R→L, SWP, CP→R, CP→L (SWP highlighted); hover any button for its
-explanation and shortcut. No prefix = display sync, CP = file copy into the
-other pane's open folder, SWP = swap, and the arrow points to the target side.
-The top toolbar stays on one compact row with small icons on every button;
-Copy, Move and Delete are no longer on it, and Search sits next to Fast search.
+operation icons (search, view, new folder, scissors moves ←✂ / →✂, batch
+rename) and a lower group of document / media / picture / view icons.
+Five combined icons are stacked in five rows in the middle:
+→📁, ←📁, ⇄📁, →⧉, ←⧉ (swap highlighted); hover any button for its
+explanation and shortcut. Arrow = direction (pointing to the target side),
+folder = paths/folders only, sheets = copy files, scissors = move files,
+two-way arrows = swap.
+The top toolbar stays on one compact row with small icons on every button and
+starts with seven labelled transfer buttons: Left→right project, Right→left
+project, Left→right copy, Right→left copy, Left→right move, Right→left move,
+Swap paths. Tooltips state source → target and whether files are copied;
+copy/move first validates that the opposite pane's destination is a real
+folder. Copy, Move and Delete are no longer on it, and Search sits next to
+Fast search.
 
 Pane linking (View > Pane actions, command palette, transfer strip):
-  Ctrl+Shift+L / R   L→R / R→L: mirror the current folder only (each pane keeps
-                     its own view, sort and selection)
-  Ctrl+Shift+→ / ←   CP→R / CP→L: copy the left/right pane's contents into the
+  Ctrl+Shift+L / R   →📁 / ←📁 project: send the current path to the other
+                     pane's display only (no file copy)
+  Ctrl+Shift+→ / ←   →⧉ / ←⧉ copy: copy the left/right pane's contents into the
                      folder currently open in the other pane (selected items
                      only, or all files and folders when nothing is selected);
                      sources are preserved and conflicts open the dialog
-  Ctrl+Shift+S       SWP: swap the two panes (all tabs, focus follows content)
+  Ctrl+Shift+S       ⇄📁 swap: exchange the two panes' current folders
   (View > Pane actions and command palette also offer "Clone left/right pane
    display to..." to clone tabs, view, sort, selection and scroll without
    modifying files on disk.)

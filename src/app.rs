@@ -1061,57 +1061,47 @@ pub fn diag_log_path() -> std::path::PathBuf {
     std::env::temp_dir().join("directoryfile-diag.log")
 }
 
-/// The five symbolic transfer buttons in their original order, with the tooltip
-/// shown on hover. `L→R` / `R→L` sync the displayed folder (mirror); `CP→R` /
-/// `CP→L` copy files from one pane into the other pane's currently open folder;
-/// `SWP` exchanges panes.
-pub fn transfer_specs(zh: bool) -> [(&'static str, &'static str, Action); 5] {
+/// Tooltips for the seven pane-transfer buttons, in the symbol specification's
+/// order: project L→R, project R→L, copy L→R, copy R→L, move L→R, move R→L,
+/// swap. Each states source → target and whether files are copied, so display
+/// projection is never confused with copying or moving files.
+pub fn pane_transfer_tips(zh: bool) -> [&'static str; 7] {
+    if zh {
+        [
+            "左→右 投射  源=左侧当前路径 → 目标=右侧当前目录；仅显示同步，不复制文件  Ctrl+Shift+L",
+            "右→左 投射  源=右侧当前路径 → 目标=左侧当前目录；仅显示同步，不复制文件  Ctrl+Shift+R",
+            "左→右 复制  源=左侧 → 目标=右侧当前目录；复制文件（选中则只复制选中项，不选则全复制）  Ctrl+Shift+→",
+            "右→左 复制  源=右侧 → 目标=左侧当前目录；复制文件（选中则只复制选中项，不选则全复制）  Ctrl+Shift+←",
+            "左→右 移动  源=左侧 → 目标=右侧当前目录；移动文件（剪切），不选则全移",
+            "右→左 移动  源=右侧 → 目标=左侧当前目录；移动文件（剪切），不选则全移",
+            "左右路径交换  源=左/右当前路径 → 目标=右/左；两侧路径互换，不复制文件  Ctrl+Shift+S",
+        ]
+    } else {
+        [
+            "Left→right project  source=left path → target=right folder; display only, no file copy  Ctrl+Shift+L",
+            "Right→left project  source=right path → target=left folder; display only, no file copy  Ctrl+Shift+R",
+            "Left→right copy  source=left → target=right folder; copy files (selected only, or all)  Ctrl+Shift+→",
+            "Right→left copy  source=right → target=left folder; copy files (selected only, or all)  Ctrl+Shift+←",
+            "Left→right move  source=left → target=right folder; move files (cut), all if none selected",
+            "Right→left move  source=right → target=left folder; move files (cut), all if none selected",
+            "Swap paths  source=left/right → target=right/left; exchange folders, no file copy  Ctrl+Shift+S",
+        ]
+    }
+}
+
+/// The five symbolic transfer buttons in their original order, drawn as vector
+/// icons (arrow + folder / sheets / scissors) with the tooltip shown on hover.
+/// Projection (→📁 / ←📁) syncs the displayed folder; copy (→⧉ / ←⧉) copies
+/// files into the other pane's currently open folder; swap (⇄📁) exchanges panes.
+pub fn transfer_specs(zh: bool) -> [(crate::icons::Icon, &'static str, Action); 5] {
+    use crate::icons::Icon;
+    let tips = pane_transfer_tips(zh);
     [
-        (
-            "L→R",
-            if zh {
-                "L→R  右窗格跟随左窗格（仅同步显示目录）  Ctrl+Shift+L"
-            } else {
-                "L→R  Right pane follows left (sync folder only)  Ctrl+Shift+L"
-            },
-            Action::MirrorLeftToRight,
-        ),
-        (
-            "R→L",
-            if zh {
-                "R→L  左窗格跟随右窗格（仅同步显示目录）  Ctrl+Shift+R"
-            } else {
-                "R→L  Left pane follows right (sync folder only)  Ctrl+Shift+R"
-            },
-            Action::MirrorRightToLeft,
-        ),
-        (
-            "SWP",
-            if zh {
-                "SWP  左右窗格对调（连同全部标签页）  Ctrl+Shift+S"
-            } else {
-                "SWP  Swap the two panes including all tabs  Ctrl+Shift+S"
-            },
-            Action::SwapPanes,
-        ),
-        (
-            "CP→R",
-            if zh {
-                "CP→R  左边内容复制到右边窗格打开的目录（选中复制选中项，未选中复制全部）  Ctrl+Shift+→"
-            } else {
-                "CP→R  Copy left pane contents to right pane's open folder (selected only, or all)  Ctrl+Shift+→"
-            },
-            Action::CopyPaneContents { from: 0 },
-        ),
-        (
-            "CP→L",
-            if zh {
-                "CP→L  右边内容复制到左边窗格打开的目录（选中复制选中项，未选中复制全部）  Ctrl+Shift+←"
-            } else {
-                "CP→L  Copy right pane contents to left pane's open folder (selected only, or all)  Ctrl+Shift+←"
-            },
-            Action::CopyPaneContents { from: 1 },
-        ),
+        (Icon::MirrorRight, tips[0], Action::MirrorLeftToRight),
+        (Icon::MirrorLeft, tips[1], Action::MirrorRightToLeft),
+        (Icon::SwapFolder, tips[6], Action::SwapPanes),
+        (Icon::CopyRight, tips[2], Action::CopyPaneContents { from: 0 }),
+        (Icon::CopyLeft, tips[3], Action::CopyPaneContents { from: 1 }),
     ]
 }
 
@@ -1145,10 +1135,11 @@ fn draw_rail_group(
             painter.rect_filled(r, ui::cr(4), crate::theme::current().dialog_accent);
         }
         let ink = if *enabled { ui::TEXT() } else { ui::ICON_OFF() };
+        let icon_h = if button_h < 32.0 { 16.0 } else { 18.0 };
         crate::icons::paint(
             painter,
             *icon,
-            Rect::from_center_size(r.center(), Vec2::splat(if button_h < 32.0 { 17.0 } else { 19.0 })),
+            Rect::from_center_size(r.center(), Vec2::new(28.0, icon_h)),
             ink,
         );
         let clicked = *enabled && resp.clicked();
@@ -2787,6 +2778,17 @@ impl App {
             }.to_string());
             return;
         }
+        // Confirm the opposite pane points at a real, existing folder before
+        // touching any files (virtual nodes such as This PC or Recycle Bin are
+        // not valid destinations).
+        if !dest.has_root() || !dest.is_dir() {
+            self.toast(ctx, if self.lang == lang::Lang::Zh {
+                format!("对侧目标目录无效，已取消{}：{}", if moving { "移动" } else { "复制" }, dest.display())
+            } else {
+                format!("Invalid destination folder, {} cancelled: {}", if moving { "move" } else { "copy" }, dest.display())
+            });
+            return;
+        }
         if items.is_empty() {
             self.toast(ctx, lang::t(lang::Key::NothingSelected).to_string());
             return;
@@ -4026,8 +4028,25 @@ if std::env::var_os("FILEPILOT_EXTRACT_MENU_DEMO").is_some() {
             }
             last_group = Some(btn.group);
             let label = if en { btn.en } else { btn.zh }.to_string();
-            let tip = if btn.shortcut.is_empty() { label.clone() } else { btn.shortcut.to_string() };
+            let tips = pane_transfer_tips(!en);
+            let tip = match btn.id {
+                "pane_project_lr" => tips[0],
+                "pane_project_rl" => tips[1],
+                "pane_copy_lr" => tips[2],
+                "pane_copy_rl" => tips[3],
+                "pane_move_lr" => tips[4],
+                "pane_move_rl" => tips[5],
+                "pane_swap" => tips[6],
+                _ => if btn.shortcut.is_empty() { &label } else { btn.shortcut },
+            }.to_string();
             let (enabled, selected, action): (bool, bool, Option<Action>) = match btn.id {
+                "pane_project_lr" => (self.dual, false, Some(Action::MirrorLeftToRight)),
+                "pane_project_rl" => (self.dual, false, Some(Action::MirrorRightToLeft)),
+                "pane_copy_lr" => (self.dual, false, Some(Action::CopyPaneContents { from: 0 })),
+                "pane_copy_rl" => (self.dual, false, Some(Action::CopyPaneContents { from: 1 })),
+                "pane_move_lr" => (self.dual, false, Some(Action::MovePaneContents { from: 0 })),
+                "pane_move_rl" => (self.dual, false, Some(Action::MovePaneContents { from: 1 })),
+                "pane_swap" => (self.dual, false, Some(Action::SwapPanes)),
                 "new" => (true, false, Some(Action::NewFolderDialog(PathBuf::new()))),
                 "search" => (true, false, Some(Action::SearchFiles)),
                 "fast_search" => (true, false, Some(Action::FastSearch)),
@@ -4121,29 +4140,23 @@ if std::env::var_os("FILEPILOT_EXTRACT_MENU_DEMO").is_some() {
         let pane = self.active;
         // Upper half: file operations. Lower half: document / media / picture
         // and view icons. The symbolic transfer strip sits between them.
+        let tips = pane_transfer_tips(lang::cur() == lang::Lang::Zh);
+        let tip_body = |s: &'static str| s.split_once("  ").map(|(_, rest)| rest).unwrap_or("");
         let upper: Vec<(&str, crate::icons::Icon, &str, bool, Action)> = vec![
             (lang::bi("搜索", "Search"), crate::icons::Icon::Search, "Alt+F7", true, Action::SearchFiles),
             (lang::bi("查看", "View"), crate::icons::Icon::View, "F3", has_sel, Action::ViewFile(Vec::new())),
             (lang::bi("新建", "New folder"), crate::icons::Icon::NewFolder, "F7", true, Action::NewFolderDialog(PathBuf::new())),
             (
-                lang::bi("移动右→左", "Move right to left"),
-                crate::icons::Icon::MoveLeft,
-                if lang::cur() == lang::Lang::Zh {
-                    "从右往左移，不选则全移"
-                } else {
-                    "Move right to left; all if none selected"
-                },
+                lang::bi("右→左 移动", "Right→left move"),
+                crate::icons::Icon::CutLeft,
+                tip_body(tips[5]),
                 true,
                 Action::MovePaneContents { from: 1 },
             ),
             (
-                lang::bi("移动左→右", "Move left to right"),
-                crate::icons::Icon::MoveRight,
-                if lang::cur() == lang::Lang::Zh {
-                    "从左往右移，不选则全移"
-                } else {
-                    "Move left to right; all if none selected"
-                },
+                lang::bi("左→右 移动", "Left→right move"),
+                crate::icons::Icon::CutRight,
+                tip_body(tips[4]),
                 true,
                 Action::MovePaneContents { from: 0 },
             ),
@@ -4179,7 +4192,6 @@ if std::env::var_os("FILEPILOT_EXTRACT_MENU_DEMO").is_some() {
     /// takes vertical space.
     fn transfer_strip(&self, ctx: &egui::Context, dock: Rect, actions: &mut Vec<Action>) {
         let items = transfer_specs(self.lang == lang::Lang::Zh);
-        let font = FontId::proportional(10.5);
         let btn_w = 36.0;
         let btn_h = 24.0;
         let gap = 3.0;
@@ -4197,11 +4209,11 @@ if std::env::var_os("FILEPILOT_EXTRACT_MENU_DEMO").is_some() {
                     .show(ui, |ui| {
                         ui.spacing_mut().item_spacing = Vec2::new(0.0, gap);
                         ui.vertical(|ui| {
-                            for (label, tip, action) in items.iter() {
+                            for (icon, tip, action) in items.iter() {
                                 let (r, resp) =
                                     ui.allocate_exact_size(Vec2::new(btn_w, btn_h), Sense::click());
                                 let painter = ui.painter().clone();
-                                let is_swp = *label == "SWP";
+                                let is_swp = matches!(action, Action::SwapPanes);
                                 let down = resp.is_pointer_button_down_on();
                                 if is_swp {
                                     painter.rect_filled(r, ui::cr(4), ui::SEL_ACTIVE());
@@ -4215,11 +4227,10 @@ if std::env::var_os("FILEPILOT_EXTRACT_MENU_DEMO").is_some() {
                                 } else {
                                     ui::TEXT()
                                 };
-                                painter.text(
-                                    r.center(),
-                                    Align2::CENTER_CENTER,
-                                    *label,
-                                    font.clone(),
+                                crate::icons::paint(
+                                    &painter,
+                                    *icon,
+                                    Rect::from_center_size(r.center(), Vec2::new(30.0, 18.0)),
                                     ink,
                                 );
                                 let clicked = resp.clicked();
@@ -6773,21 +6784,39 @@ mod transfer_strip_tests {
         let zh = transfer_specs(true);
         assert_eq!(
             [zh[0].0, zh[1].0, zh[2].0, zh[3].0, zh[4].0],
-            ["L→R", "R→L", "SWP", "CP→R", "CP→L"]
+            [
+                crate::icons::Icon::MirrorRight,
+                crate::icons::Icon::MirrorLeft,
+                crate::icons::Icon::SwapFolder,
+                crate::icons::Icon::CopyRight,
+                crate::icons::Icon::CopyLeft,
+            ]
         );
-        assert!(zh[0].1.contains("同步显示目录"));
-        assert!(zh[1].1.contains("同步显示目录"));
-        assert!(zh[2].1.contains("对调"));
-        assert!(zh[3].1.contains("左边内容复制到右边窗格打开的目录"));
-        assert!(zh[4].1.contains("右边内容复制到左边窗格打开的目录"));
+        assert!(zh[0].1.contains("左→右 投射"));
+        assert!(zh[0].1.contains("源=左侧当前路径 → 目标=右侧当前目录"));
+        assert!(zh[0].1.contains("不复制文件"));
+        assert!(zh[1].1.contains("右→左 投射"));
+        assert!(zh[1].1.contains("源=右侧当前路径 → 目标=左侧当前目录"));
+        assert!(zh[1].1.contains("不复制文件"));
+        assert!(zh[2].1.contains("左右路径交换"));
+        assert!(zh[2].1.contains("不复制文件"));
+        assert!(zh[3].1.contains("左→右 复制"));
+        assert!(zh[3].1.contains("源=左侧 → 目标=右侧当前目录"));
+        assert!(zh[3].1.contains("复制文件"));
+        assert!(zh[4].1.contains("右→左 复制"));
+        assert!(zh[4].1.contains("源=右侧 → 目标=左侧当前目录"));
         assert!(matches!(zh[0].2, Action::MirrorLeftToRight));
         assert!(matches!(zh[1].2, Action::MirrorRightToLeft));
         assert!(matches!(zh[2].2, Action::SwapPanes));
         assert!(matches!(zh[3].2, Action::CopyPaneContents { from: 0 }));
         assert!(matches!(zh[4].2, Action::CopyPaneContents { from: 1 }));
         let en = transfer_specs(false);
-        assert_eq!(en[0].0, "L→R");
+        assert_eq!(en[0].0, crate::icons::Icon::MirrorRight);
         assert!(en[3].1.contains("Ctrl+Shift+→"));
+        let tips = pane_transfer_tips(true);
+        assert!(tips[4].contains("源=左侧 → 目标=右侧当前目录"));
+        assert!(tips[4].contains("移动文件"));
+        assert!(tips[5].contains("源=右侧 → 目标=左侧当前目录"));
     }
 }
 
@@ -8139,6 +8168,28 @@ mod pane_tests {
             }
             std::thread::sleep(std::time::Duration::from_millis(5));
         }
+    }
+
+    #[test]
+    fn pane_transfer_rejects_invalid_destination_folder() {
+        let left = temp_folder("invalid-dest-left");
+        let right = temp_folder("invalid-dest-right");
+        std::fs::write(right.join("a.txt"), b"x").unwrap();
+        let missing = right.join("does-not-exist");
+        let opts = Options::default();
+        let mut app = app_with(left.clone(), right.clone());
+        app.panes[1].tab_mut().reload(&opts);
+        // Right pane is the source; left pane is the invalid destination.
+        app.panes[0].tab_mut().path = missing.clone();
+        let ctx = egui::Context::default();
+        app.apply(&ctx, Action::MovePaneContents { from: 1 });
+        app.apply(&ctx, Action::CopyPaneContents { from: 1 });
+        assert!(right.join("a.txt").exists(), "source file untouched");
+        assert!(!missing.exists(), "no destination folder created");
+        assert!(app.dialog.is_none(), "no conflict dialog");
+        assert!(app.job.is_none(), "no transfer job started");
+        let _ = std::fs::remove_dir_all(&left);
+        let _ = std::fs::remove_dir_all(&right);
     }
 
     #[test]
