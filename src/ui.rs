@@ -1048,9 +1048,13 @@ fn drive_colour(kind: crate::drives::DriveKind) -> Color32 {
 
 // ------------------------------------------------------------- status strip
 
-fn status_bar(ui: &mut egui::Ui, tab: &Tab, w: f32, active: bool) {
-    let h = 22.0;
-    let (rect, _) = ui.allocate_exact_size(Vec2::new(w, h), Sense::hover());
+/// The bottom status strip is anchored to the pane's bottom edge, never to the
+/// running widget cursor, so both panes always align even if one body overflows.
+fn pane_status_rect(full: Rect, h: f32) -> Rect {
+    Rect::from_min_size(egui::pos2(full.left(), full.bottom() - h), Vec2::new(full.width(), h))
+}
+
+fn status_bar(ui: &mut egui::Ui, tab: &Tab, rect: Rect, active: bool) {
     let painter = ui.painter().clone();
     painter.rect_filled(rect, cr(0), crate::theme::current().status_bg);
     painter.line_segment(
@@ -3000,8 +3004,13 @@ pub fn draw_pane(
             }
             rename_field(ui, tab, actions, index);
         });
+        // Anchor the status strip to the pane's bottom edge instead of the
+        // running cursor: a row of body widgets that overflows `body_rect` by
+        // a few pixels used to push one pane's status bar below the window
+        // while the other pane's stayed visible.
+        let status_rect = pane_status_rect(full, status_h);
         let tab = pane.tab();
-        status_bar(ui, tab, w, active);
+        status_bar(ui, tab, status_rect, active);
     });
 }
 
@@ -4785,6 +4794,19 @@ mod tests {
         }
         assert!(super::toolbar_icon("Customize...").is_some());
         lang::set(prev);
+    }
+
+    #[test]
+    fn status_strip_is_anchored_to_each_panes_bottom_edge() {
+        let left = egui::Rect::from_min_size(egui::pos2(380.0, 60.0), egui::vec2(746.0, 900.0));
+        let right = egui::Rect::from_min_size(egui::pos2(1174.0, 60.0), egui::vec2(746.0, 900.0));
+        let ls = super::pane_status_rect(left, 22.0);
+        let rs = super::pane_status_rect(right, 22.0);
+        assert_eq!(ls.bottom(), left.bottom());
+        assert_eq!(rs.bottom(), right.bottom());
+        assert_eq!(ls.height(), 22.0);
+        assert_eq!(rs.height(), 22.0);
+        assert_eq!(ls.top(), rs.top(), "both panes align regardless of body content");
     }
 }
 
