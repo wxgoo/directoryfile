@@ -204,10 +204,13 @@ pub enum Action {
     MirrorLeftToRight,
     /// Copy the right pane's folder to the left pane (left follows right).
     MirrorRightToLeft,
-    /// Clone the left pane's full display state into the right pane.
+    /// Clone the left pane's full display state into the right pane (menu / command palette).
     CopyPaneLeftToRight,
-    /// Clone the right pane's full display state into the left pane.
+    /// Clone the right pane's full display state into the left pane (menu / command palette).
     CopyPaneRightToLeft,
+    /// Copy files from one pane into the other pane's currently open folder.
+    /// `from` is the source pane index (0 = left, 1 = right).
+    CopyPaneContents { from: usize },
     /// Exchange the two panes' folders and active tab.
     SwapPanes,
     /// Switch the whole window to another colour theme.
@@ -2517,11 +2520,20 @@ pub fn background_menu(ui: &mut egui::Ui, actions: &mut Vec<Action>, index: usiz
                 menu_close(ui);
             }
             ui.separator();
-            if ui.button(lang::bi("左窗格复制到右窗格  (Ctrl+Shift+→)", "Copy left pane to right  (Ctrl+Shift+→)")).clicked() {
+            if ui.button(lang::bi("复制左窗格内容到右窗格目录  (Ctrl+Shift+→)", "Copy left pane contents to right folder  (Ctrl+Shift+→)")).clicked() {
+                actions.push(Action::CopyPaneContents { from: 0 });
+                menu_close(ui);
+            }
+            if ui.button(lang::bi("复制右窗格内容到左窗格目录  (Ctrl+Shift+←)", "Copy right pane contents to left folder  (Ctrl+Shift+←)")).clicked() {
+                actions.push(Action::CopyPaneContents { from: 1 });
+                menu_close(ui);
+            }
+            ui.separator();
+            if ui.button(lang::bi("克隆左窗格显示状态到右窗格", "Clone left pane display to right")).clicked() {
                 actions.push(Action::CopyPaneLeftToRight);
                 menu_close(ui);
             }
-            if ui.button(lang::bi("右窗格复制到左窗格  (Ctrl+Shift+←)", "Copy right pane to left  (Ctrl+Shift+←)")).clicked() {
+            if ui.button(lang::bi("克隆右窗格显示状态到左窗格", "Clone right pane display to left")).clicked() {
                 actions.push(Action::CopyPaneRightToLeft);
                 menu_close(ui);
             }

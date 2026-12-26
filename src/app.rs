@@ -1063,7 +1063,8 @@ pub fn diag_log_path() -> std::path::PathBuf {
 
 /// The five symbolic transfer buttons in their original order, with the tooltip
 /// shown on hover. `L→R` / `R→L` sync the displayed folder (mirror); `CP→R` /
-/// `CP→L` copy one pane's content state into the other; `SWP` exchanges panes.
+/// `CP→L` copy files from one pane into the other pane's currently open folder;
+/// `SWP` exchanges panes.
 pub fn transfer_specs(zh: bool) -> [(&'static str, &'static str, Action); 5] {
     [
         (
@@ -1096,20 +1097,20 @@ pub fn transfer_specs(zh: bool) -> [(&'static str, &'static str, Action); 5] {
         (
             "CP→R",
             if zh {
-                "CP→R  左边内容复制到右边（两窗格显示相同内容）  Ctrl+Shift+→"
+                "CP→R  左边内容复制到右边窗格打开的目录（选中复制选中项，未选中复制全部）  Ctrl+Shift+→"
             } else {
-                "CP→R  Copy left pane contents to right (identical display)  Ctrl+Shift+→"
+                "CP→R  Copy left pane contents to right pane's open folder (selected only, or all)  Ctrl+Shift+→"
             },
-            Action::CopyPaneLeftToRight,
+            Action::CopyPaneContents { from: 0 },
         ),
         (
             "CP→L",
             if zh {
-                "CP→L  右边内容复制到左边（两窗格显示相同内容）  Ctrl+Shift+←"
+                "CP→L  右边内容复制到左边窗格打开的目录（选中复制选中项，未选中复制全部）  Ctrl+Shift+←"
             } else {
-                "CP→L  Copy right pane contents to left (identical display)  Ctrl+Shift+←"
+                "CP→L  Copy right pane contents to left pane's open folder (selected only, or all)  Ctrl+Shift+←"
             },
-            Action::CopyPaneRightToLeft,
+            Action::CopyPaneContents { from: 1 },
         ),
     ]
 }
@@ -2527,47 +2528,10 @@ impl App {
                 self.transfer_to_other(ctx, items, moving);
             }
             Action::MovePaneContents { from } => {
-                if !self.dual || from > 1 {
-                    self.toast(ctx, if self.lang == lang::Lang::Zh {
-                        "请先开启双窗格"
-                    } else {
-                        "Enable dual panes first"
-                    }.to_string());
-                    return;
-                }
-                let (items, dest, src) = {
-                    let tab = self.panes[from].tab();
-                    let selected = tab.selected_paths();
-                    let items = if !selected.is_empty() {
-                        selected
-                    } else {
-                        tab.entries.iter().map(|e| e.path.clone()).collect()
-                    };
-                    (items, self.panes[1 - from].tab().path.clone(), tab.path.clone())
-                };
-                if dest == src {
-                    self.toast(ctx, if self.lang == lang::Lang::Zh {
-                        "两个窗格目录相同，无需移动"
-                    } else {
-                        "Both panes show the same folder"
-                    }.to_string());
-                    return;
-                }
-                if items.is_empty() {
-                    self.toast(ctx, lang::t(lang::Key::NothingSelected).to_string());
-                    return;
-                }
-                let conflicts = ops::find_conflicts(&items, &dest);
-                if conflicts.is_empty() {
-                    self.start_transfer(items, dest, true);
-                } else {
-                    self.dialog = Some(Dialog::Conflict {
-                        items,
-                        dest,
-                        moving: true,
-                        conflicts,
-                    });
-                }
+                self.pane_transfer_contents(ctx, from, true);
+            }
+            Action::CopyPaneContents { from } => {
+                self.pane_transfer_contents(ctx, from, false);
             }
             Action::Copy => {
                 let items = self.panes[self.active].tab().selected_paths();
@@ -2793,6 +2757,53 @@ impl App {
         }
     }
 
+    /// Copy or move the contents of pane `from` into the other pane's currently
+    /// open folder. Selected items are used when present; otherwise every file
+    /// and folder in the source pane's folder is transferred.
+    fn pane_transfer_contents(&mut self, ctx: &egui::Context, from: usize, moving: bool) {
+        if !self.dual || from > 1 {
+            self.toast(ctx, if self.lang == lang::Lang::Zh {
+                "请先开启双窗格"
+            } else {
+                "Enable dual panes first"
+            }.to_string());
+            return;
+        }
+        let (items, dest, src) = {
+            let tab = self.panes[from].tab();
+            let selected = tab.selected_paths();
+            let items = if !selected.is_empty() {
+                selected
+            } else {
+                tab.entries.iter().map(|e| e.path.clone()).collect()
+            };
+            (items, self.panes[1 - from].tab().path.clone(), tab.path.clone())
+        };
+        if dest == src {
+            self.toast(ctx, if self.lang == lang::Lang::Zh {
+                if moving { "两个窗格目录相同，无需移动" } else { "两个窗格目录相同，无需复制" }
+            } else {
+                "Both panes show the same folder"
+            }.to_string());
+            return;
+        }
+        if items.is_empty() {
+            self.toast(ctx, lang::t(lang::Key::NothingSelected).to_string());
+            return;
+        }
+        let conflicts = ops::find_conflicts(&items, &dest);
+        if conflicts.is_empty() {
+            self.start_transfer(items, dest, moving);
+        } else {
+            self.dialog = Some(Dialog::Conflict {
+                items,
+                dest,
+                moving,
+                conflicts,
+            });
+        }
+    }
+
     /// Copy or move an explicit list of files into the other pane, using the
     /// same conflict dialog and transfer job as the panes themselves.
     fn transfer_to_other(&mut self, ctx: &egui::Context, items: Vec<PathBuf>, moving: bool) {
@@ -2853,6 +2864,8 @@ impl App {
             "mirror_right_to_left" => Action::MirrorRightToLeft,
             "copy_pane_left_to_right" => Action::CopyPaneLeftToRight,
             "copy_pane_right_to_left" => Action::CopyPaneRightToLeft,
+            "copy_contents_left_to_right" => Action::CopyPaneContents { from: 0 },
+            "copy_contents_right_to_left" => Action::CopyPaneContents { from: 1 },
             "swap_panes" => Action::SwapPanes,
             "toggle_tree" => Action::ToggleTree,
             "toggle_hidden" => Action::ToggleHidden,
@@ -3426,8 +3439,8 @@ impl App {
                 K::Backspace if !typing => actions.push(Action::Up(active)),
                 // Ctrl+Shift+→/←: clone the full pane display state in the
                 // arrow's direction, so both panes show identical content.
-                K::ArrowRight if ctrl && shift && !typing => actions.push(Action::CopyPaneLeftToRight),
-                K::ArrowLeft if ctrl && shift && !typing => actions.push(Action::CopyPaneRightToLeft),
+                K::ArrowRight if ctrl && shift && !typing => actions.push(Action::CopyPaneContents { from: 0 }),
+                K::ArrowLeft if ctrl && shift && !typing => actions.push(Action::CopyPaneContents { from: 1 }),
                 K::ArrowLeft if alt => actions.push(Action::Back(active)),
                 K::ArrowRight if alt => actions.push(Action::Forward(active)),
                 K::ArrowUp if alt => actions.push(Action::Up(active)),
@@ -3662,11 +3675,20 @@ impl App {
                                     ui.close_menu();
                                 }
                                 ui.separator();
-                                if ui::menu_item(ui, &lang::bi("左窗格复制到右窗格", "Copy left pane to right"), "Ctrl+Shift+→") {
+                                if ui::menu_item(ui, &lang::bi("复制左窗格内容到右窗格目录", "Copy left pane contents to right folder"), "Ctrl+Shift+→") {
+                                    actions.push(Action::CopyPaneContents { from: 0 });
+                                    ui.close_menu();
+                                }
+                                if ui::menu_item(ui, &lang::bi("复制右窗格内容到左窗格目录", "Copy right pane contents to left folder"), "Ctrl+Shift+←") {
+                                    actions.push(Action::CopyPaneContents { from: 1 });
+                                    ui.close_menu();
+                                }
+                                ui.separator();
+                                if ui::menu_item(ui, &lang::bi("克隆左窗格显示状态到右窗格", "Clone left pane display to right"), "") {
                                     actions.push(Action::CopyPaneLeftToRight);
                                     ui.close_menu();
                                 }
-                                if ui::menu_item(ui, &lang::bi("右窗格复制到左窗格", "Copy right pane to left"), "Ctrl+Shift+←") {
+                                if ui::menu_item(ui, &lang::bi("克隆右窗格显示状态到左窗格", "Clone right pane display to left"), "") {
                                     actions.push(Action::CopyPaneRightToLeft);
                                     ui.close_menu();
                                 }
@@ -6756,13 +6778,13 @@ mod transfer_strip_tests {
         assert!(zh[0].1.contains("同步显示目录"));
         assert!(zh[1].1.contains("同步显示目录"));
         assert!(zh[2].1.contains("对调"));
-        assert!(zh[3].1.contains("左边内容复制到右边"));
-        assert!(zh[4].1.contains("右边内容复制到左边"));
+        assert!(zh[3].1.contains("左边内容复制到右边窗格打开的目录"));
+        assert!(zh[4].1.contains("右边内容复制到左边窗格打开的目录"));
         assert!(matches!(zh[0].2, Action::MirrorLeftToRight));
         assert!(matches!(zh[1].2, Action::MirrorRightToLeft));
         assert!(matches!(zh[2].2, Action::SwapPanes));
-        assert!(matches!(zh[3].2, Action::CopyPaneLeftToRight));
-        assert!(matches!(zh[4].2, Action::CopyPaneRightToLeft));
+        assert!(matches!(zh[3].2, Action::CopyPaneContents { from: 0 }));
+        assert!(matches!(zh[4].2, Action::CopyPaneContents { from: 1 }));
         let en = transfer_specs(false);
         assert_eq!(en[0].0, "L→R");
         assert!(en[3].1.contains("Ctrl+Shift+→"));
@@ -8172,6 +8194,59 @@ mod pane_tests {
         assert_eq!(std::fs::read_dir(&left).unwrap().count(), 0, "left pane is empty");
         assert!(right.join("a.txt").exists());
         assert!(right.join("folder").join("deep.txt").exists());
+        let _ = std::fs::remove_dir_all(&left);
+        let _ = std::fs::remove_dir_all(&right);
+    }
+
+    #[test]
+    fn copy_pane_contents_right_to_left_copies_selection_only() {
+        let left = temp_folder("cp-rl-left");
+        let right = temp_folder("cp-rl-right");
+        for name in ["a.txt", "b.txt", "c.txt"] {
+            std::fs::write(right.join(name), b"x").unwrap();
+        }
+        std::fs::create_dir_all(right.join("sub")).unwrap();
+        std::fs::write(right.join("sub").join("deep.txt"), b"y").unwrap();
+        let opts = Options::default();
+        let mut app = app_with(left.clone(), right.clone());
+        {
+            let tab = app.panes[1].tab_mut();
+            tab.reload(&opts);
+            tab.selected.insert(right.join("a.txt"));
+            tab.selected.insert(right.join("sub"));
+        }
+        let ctx = egui::Context::default();
+        app.apply(&ctx, Action::CopyPaneContents { from: 1 });
+        wait_transfer(&mut app, &ctx);
+        assert!(left.join("a.txt").exists(), "selected file copied into left folder");
+        assert!(left.join("sub").join("deep.txt").exists(), "selected folder copied into left folder");
+        assert!(right.join("a.txt").exists(), "source file is preserved");
+        assert!(right.join("sub").join("deep.txt").exists(), "source folder is preserved");
+        assert!(!left.join("b.txt").exists(), "unselected files are not copied");
+        assert!(!left.join("c.txt").exists(), "unselected files are not copied");
+        let _ = std::fs::remove_dir_all(&left);
+        let _ = std::fs::remove_dir_all(&right);
+    }
+
+    #[test]
+    fn copy_pane_contents_left_to_right_without_selection_copies_everything() {
+        let left = temp_folder("cp-lr-left");
+        let right = temp_folder("cp-lr-right");
+        for name in ["a.txt", "b.txt"] {
+            std::fs::write(left.join(name), b"x").unwrap();
+        }
+        std::fs::create_dir_all(left.join("folder")).unwrap();
+        std::fs::write(left.join("folder").join("deep.txt"), b"y").unwrap();
+        let mut app = app_with(left.clone(), right.clone());
+        let ctx = egui::Context::default();
+        assert!(app.panes[0].tab().selected.is_empty());
+        app.apply(&ctx, Action::CopyPaneContents { from: 0 });
+        wait_transfer(&mut app, &ctx);
+        assert!(right.join("a.txt").exists());
+        assert!(right.join("b.txt").exists());
+        assert!(right.join("folder").join("deep.txt").exists());
+        assert!(left.join("a.txt").exists(), "source files are preserved");
+        assert!(left.join("folder").join("deep.txt").exists(), "source folders are preserved");
         let _ = std::fs::remove_dir_all(&left);
         let _ = std::fs::remove_dir_all(&right);
     }

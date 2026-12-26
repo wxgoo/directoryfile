@@ -17,7 +17,7 @@ figcaption { margin-top: 8px; font-size: 13px; color: #667; }
 </head>
 <body>
 <h1>Directory File 使用手册</h1>
-<p>版本 0.1.51 · 一个用 Rust + eframe/egui 编写的 Windows 双栏文件管理器。窗口、列表与图标均由程序自绘，不依赖 Windows 资源管理器，也不需要额外安装任何运行库。</p>
+<p>版本 0.1.52 · 一个用 Rust + eframe/egui 编写的 Windows 双栏文件管理器。窗口、列表与图标均由程序自绘，不依赖 Windows 资源管理器，也不需要额外安装任何运行库。</p>
 
 <h2 id="start">快速开始</h2>
 
@@ -41,7 +41,7 @@ figcaption { margin-top: 8px; font-size: 13px; color: #667; }
 </ul>
 <figure>
 <img src="main.jpg" alt="Directory File 主界面">
-<figcaption>默认「糖果星愿」主题下的 0.1.51 主界面：紧凑顶栏带小图例且「全盘搜索」与「搜索」相邻；40px 中栏上组含「新建」与定向移动，正中 5 行 L→R / R→L / SWP / CP→R / CP→L 符号按钮；左右窗格底部状态栏均完整显示</figcaption>
+<figcaption>默认「糖果星愿」主题下的 0.1.52 主界面：紧凑顶栏带小图例且「全盘搜索」与「搜索」相邻；40px 中栏上组含「新建」与定向移动，正中 5 行 L→R / R→L / SWP / CP→R / CP→L 符号按钮；左右窗格底部状态栏均完整显示</figcaption>
 </figure>
 
 <h2 id="panes">双栏与导航</h2>
@@ -63,22 +63,22 @@ figcaption { margin-top: 8px; font-size: 13px; color: #667; }
 <tr><th>快捷键</th><th>作用</th></tr>
 <tr><td><kbd>Ctrl+Shift+L</kbd></td><td>右窗格跟随左窗格（仅同步目录）</td></tr>
 <tr><td><kbd>Ctrl+Shift+R</kbd></td><td>左窗格跟随右窗格（仅同步目录）</td></tr>
-<tr><td><kbd>Ctrl+Shift+→</kbd></td><td>左窗格复制到右窗格（克隆整个显示状态）</td></tr>
-<tr><td><kbd>Ctrl+Shift+←</kbd></td><td>右窗格复制到左窗格（克隆整个显示状态）</td></tr>
+<tr><td><kbd>Ctrl+Shift+→</kbd></td><td>复制左窗格内容到右窗格打开的目录</td></tr>
+<tr><td><kbd>Ctrl+Shift+←</kbd></td><td>复制右窗格内容到左窗格打开的目录</td></tr>
 <tr><td><kbd>Ctrl+Shift+S</kbd></td><td>左右窗格整体对调（连同全部标签页，焦点跟随内容）</td></tr>
 </table>
-<p>「镜像」只让目标窗格跳转到源窗格的当前目录（显示同步），视图、排序与选中状态仍各自保留；「复制窗格」则把源窗格的全部标签页、路径、视图、排序、筛选、选中项、光标与滚动位置一并克隆到目标窗格，让两个窗格显示完全相同的内容，便于并排比对。两种操作都只同步界面显示，不会改动磁盘上的任何文件。</p>
+<p>「镜像」只让目标窗格跳转到源窗格的当前目录（显示同步），视图、排序与选中状态仍各自保留，不会改动磁盘文件；「克隆窗格显示状态」则把源窗格的全部标签页、路径、视图、排序、筛选、选中项、光标与滚动位置一并克隆到目标窗格，让两个窗格显示完全相同的内容，便于并排比对，同样不改动磁盘文件。克隆命令可在「查看 → 窗格操作」与命令面板中找到（「克隆左/右窗格显示状态到…」），不占用中栏的符号按钮。</p>
 <p>双窗之间 40px 宽的竖排图标列分为上下两组：上组为操作类（搜索、查看、新建、移动右→左、移动左→右、批量改名），下组为文档/媒体/图片与视图类；正中竖排 5 行符号化传输按钮，顺序为 <code>L→R · R→L · SWP · CP→R · CP→L</code>（<code>SWP</code> 蓝色高亮），悬停即显示详细说明与快捷键：</p>
-<p>中栏的两个「移动」按钮按固定方向搬运磁盘文件：右→左把右窗格选中项移到左窗格，左→右把左窗格选中项移到右窗格；<b>未选中任何项目时，移动该侧窗格内的全部文件与文件夹</b>。顶部的「复制 / 移动 / 删除」按钮已取消，顶部「搜索」紧邻「全盘搜索」。</p>
+<p>中栏的两个「移动」按钮按固定方向搬运磁盘文件：右→左把右窗格选中项移到左窗格，左→右把左窗格选中项移到右窗格；<b>未选中任何项目时，移动该侧窗格内的全部文件与文件夹</b>。中栏的 <code>CP→R</code> / <code>CP→L</code> 两个按钮则是<b>真正的文件复制</b>：<code>CP→L</code> 把右窗格内容复制到左边窗格当前打开的目录，<code>CP→R</code> 把左窗格内容复制到右边窗格当前打开的目录；同样<b>选中则只复制选中项，未选中则复制该侧当前目录的全部文件与文件夹</b>，源文件保留，遇到同名文件弹出冲突处理对话框。顶部的「复制 / 移动 / 删除」按钮已取消，顶部「搜索」紧邻「全盘搜索」。</p>
 <table>
 <tr><th>符号</th><th>含义</th><th>快捷键</th></tr>
 <tr><td><code>L→R</code></td><td>右窗格跟随左窗格（仅同步显示目录）</td><td><kbd>Ctrl+Shift+L</kbd></td></tr>
 <tr><td><code>R→L</code></td><td>左窗格跟随右窗格（仅同步显示目录）</td><td><kbd>Ctrl+Shift+R</kbd></td></tr>
 <tr><td><code>SWP</code></td><td>左右窗格对调（连同全部标签页）</td><td><kbd>Ctrl+Shift+S</kbd></td></tr>
-<tr><td><code>CP→R</code></td><td>左边内容复制到右边（两窗格显示相同内容）</td><td><kbd>Ctrl+Shift+→</kbd></td></tr>
-<tr><td><code>CP→L</code></td><td>右边内容复制到左边（两窗格显示相同内容）</td><td><kbd>Ctrl+Shift+←</kbd></td></tr>
+<tr><td><code>CP→R</code></td><td>把左窗格内容复制到右边窗格打开的目录（文件复制）</td><td><kbd>Ctrl+Shift+→</kbd></td></tr>
+<tr><td><code>CP→L</code></td><td>把右窗格内容复制到左边窗格打开的目录（文件复制）</td><td><kbd>Ctrl+Shift+←</kbd></td></tr>
 </table>
-<p>无前缀 = 显示同步；<code>CP</code> = 内容复制；<code>SWP</code> = 对调；箭头指向目标侧。这五个按钮已从顶部工具栏移出，顶部保留精简的一行菜单与带小图例的工具按钮（不再含复制、移动、删除）；窗格操作也见于「查看 → 窗格操作」、窗格右键菜单和命令面板。</p>
+<p>无前缀 = 显示同步；<code>CP</code> = 文件复制（写入目标窗格打开的目录）；<code>SWP</code> = 对调；箭头指向目标侧。这五个按钮已从顶部工具栏移出，顶部保留精简的一行菜单与带小图例的工具按钮（不再含复制、移动、删除）；窗格操作也见于「查看 → 窗格操作」、窗格右键菜单和命令面板。</p>
 
 <h3 id="memory">单实例与目录记忆</h3>
 <p>再次双击 exe，或从资源管理器打开文件夹时，不会开出第二个窗口：已有窗口会被激活并跳转到该文件夹，与 Windows 资源管理器一致。左右窗格分别记住各自最后停留的目录，下次启动分别恢复；某个目录被删除或盘符消失时，只有对应窗格退回「下载」目录，不会互相覆盖。</p>
@@ -206,7 +206,7 @@ figcaption { margin-top: 8px; font-size: 13px; color: #667; }
 <tr><td><kbd>Ctrl+P</kbd></td><td>命令面板</td><td><kbd>Ctrl+M</kbd></td><td>批量重命名</td></tr>
 <tr><td><kbd>Alt+F7</kbd></td><td>当前目录查找</td><td><kbd>Ctrl+Shift+A</kbd></td><td>媒体标签（音频/视频）</td></tr>
 <tr><td><kbd>Ctrl+Shift+D</kbd></td><td>目录对比与同步</td><td><kbd>Ctrl+Shift+L / R / S</kbd></td><td>镜像 / 对调窗格</td></tr>
-<tr><td><kbd>Ctrl+Shift+→ / ←</kbd></td><td>复制窗格显示状态（左→右 / 右→左）</td><td></td><td></td></tr>
+<tr><td><kbd>Ctrl+Shift+→ / ←</kbd></td><td>复制左/右窗格内容到另一窗格目录</td><td></td><td></td></tr>
 </table>
 
 <h2 id="system">系统与安全</h2>

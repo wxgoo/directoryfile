@@ -197,19 +197,22 @@ operation icons (search, view, new folder, move right→left, move left→right,
 batch rename) and a lower group of document / media / picture / view icons.
 Five symbolic transfer buttons are stacked in five rows in the middle:
 L→R, R→L, SWP, CP→R, CP→L (SWP highlighted); hover any button for its
-explanation and shortcut. No prefix = display sync, CP = content copy,
-SWP = swap, and the arrow points to the target side. The top toolbar stays on
-one compact row with small icons on every button; Copy, Move and Delete are no
-longer on it, and Search sits next to Fast search.
+explanation and shortcut. No prefix = display sync, CP = file copy into the
+other pane's open folder, SWP = swap, and the arrow points to the target side.
+The top toolbar stays on one compact row with small icons on every button;
+Copy, Move and Delete are no longer on it, and Search sits next to Fast search.
 
 Pane linking (View > Pane actions, command palette, transfer strip):
   Ctrl+Shift+L / R   L→R / R→L: mirror the current folder only (each pane keeps
                      its own view, sort and selection)
-  Ctrl+Shift+→ / ←   CP→R / CP→L: copy one pane's full display state into the
-                     other (tabs, path, view, sort, filter, selection, cursor,
-                     scroll), so both panes show identical content for
-                     side-by-side comparison; no files on disk are changed
+  Ctrl+Shift+→ / ←   CP→R / CP→L: copy the left/right pane's contents into the
+                     folder currently open in the other pane (selected items
+                     only, or all files and folders when nothing is selected);
+                     sources are preserved and conflicts open the dialog
   Ctrl+Shift+S       SWP: swap the two panes (all tabs, focus follows content)
+  (View > Pane actions and command palette also offer "Clone left/right pane
+   display to..." to clone tabs, view, sort, selection and scroll without
+   modifying files on disk.)
 
 The right-click menu on an empty place reads like Explorer's: 查看 (view),
 排序方式 (sort by), 刷新 (refresh), 粘贴 (paste), 新建 (new), 属性
