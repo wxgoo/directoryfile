@@ -200,15 +200,16 @@ Five combined icons are stacked in five rows in the middle:
 explanation and shortcut. Arrow = direction (pointing to the target side),
 folder = paths/folders only, sheets = copy files, scissors = move files,
 two-way arrows = swap.
-The top toolbar stays on one compact row with small icons on every button and
-starts with seven labelled transfer buttons: Left→right project, Right→left
-project, Left→right copy, Right→left copy, Left→right move, Right→left move,
-Swap paths. Tooltips state source → target and whether files are copied;
-copy/move first validates that the opposite pane's destination is a real
-folder. Copy, Move and Delete are no longer on it, and Search sits next to
-Fast search.
+The Edit menu carries the seven labelled icon commands (Left→right project,
+Right→left project, Left→right copy, Right→left copy, Left→right move,
+Right→left move, Swap paths), replacing the old F5 / F6 "Copy / Move to other
+pane" items. Hover tooltips state source → target and whether files are
+copied; copy/move first validates that the opposite pane's destination is a
+real folder. The top toolbar stays on one compact row with small icons on
+every button; Copy, Move and Delete are no longer on it, and Search sits next
+to Fast search.
 
-Pane linking (View > Pane actions, command palette, transfer strip):
+Pane linking (Edit menu, command palette, transfer strip):
   Ctrl+Shift+L / R   →📁 / ←📁 project: send the current path to the other
                      pane's display only (no file copy)
   Ctrl+Shift+→ / ←   →⧉ / ←⧉ copy: copy the left/right pane's contents into the

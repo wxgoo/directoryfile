@@ -3564,7 +3564,7 @@ impl App {
                         }
                     });
                     ui.menu_button(lang::t(lang::Key::MenuEdit), |ui| {
-                        ui.set_min_width(210.0);
+                        ui.set_min_width(285.0);
                         if ui::menu_item(ui, &lang::t(lang::Key::Cut), "Ctrl+X") {
                             actions.push(Action::Cut);
                             ui.close_menu();
@@ -3586,12 +3586,29 @@ impl App {
                             ui.close_menu();
                         }
                         ui.separator();
-                        if ui::menu_item(ui, &lang::t(lang::Key::CopyToOther), "F5") {
-                            actions.push(Action::CopyToOther(false));
+                        let tips = pane_transfer_tips(lang::cur() == lang::Lang::Zh);
+                        let pane_items: [(&str, &str, &str, &str, Action); 7] = [
+                            ("左→右 投射", "Left→right project", "Ctrl+Shift+L", tips[0], Action::MirrorLeftToRight),
+                            ("右→左 投射", "Right→left project", "Ctrl+Shift+R", tips[1], Action::MirrorRightToLeft),
+                            ("左→右 复制", "Left→right copy", "Ctrl+Shift+→", tips[2], Action::CopyPaneContents { from: 0 }),
+                            ("右→左 复制", "Right→left copy", "Ctrl+Shift+←", tips[3], Action::CopyPaneContents { from: 1 }),
+                            ("左→右 移动", "Left→right move", "", tips[4], Action::MovePaneContents { from: 0 }),
+                            ("右→左 移动", "Right→left move", "", tips[5], Action::MovePaneContents { from: 1 }),
+                            ("左右路径交换", "Swap paths", "Ctrl+Shift+S", tips[6], Action::SwapPanes),
+                        ];
+                        for (zh, en, key, tip, action) in pane_items {
+                            if ui::menu_item_with_tip(ui, &lang::bi(zh, en), key, tip) {
+                                actions.push(action);
+                                ui.close_menu();
+                            }
+                        }
+                        ui.separator();
+                        if ui::menu_item(ui, &lang::bi("克隆左窗格显示状态到右窗格", "Clone left pane display to right"), "") {
+                            actions.push(Action::CopyPaneLeftToRight);
                             ui.close_menu();
                         }
-                        if ui::menu_item(ui, &lang::t(lang::Key::MoveToOther), "F6") {
-                            actions.push(Action::CopyToOther(true));
+                        if ui::menu_item(ui, &lang::bi("克隆右窗格显示状态到左窗格", "Clone right pane display to left"), "") {
+                            actions.push(Action::CopyPaneRightToLeft);
                             ui.close_menu();
                         }
                         ui.separator();
@@ -3664,43 +3681,6 @@ impl App {
                             actions.push(Action::ToggleDual);
                             ui.close_menu();
                         }
-                        ui.menu_button(
-                            if lang::cur() == lang::Lang::Zh { "窗格操作  >" } else { "Pane actions  >" },
-                            |ui| {
-                                ui.set_min_width(210.0);
-                                if ui::menu_item(ui, &lang::bi("左窗格跟随右窗格", "Left pane follows right"), "") {
-                                    actions.push(Action::MirrorRightToLeft);
-                                    ui.close_menu();
-                                }
-                                if ui::menu_item(ui, &lang::bi("右窗格跟随左窗格", "Right pane follows left"), "") {
-                                    actions.push(Action::MirrorLeftToRight);
-                                    ui.close_menu();
-                                }
-                                ui.separator();
-                                if ui::menu_item(ui, &lang::bi("复制左窗格内容到右窗格目录", "Copy left pane contents to right folder"), "Ctrl+Shift+→") {
-                                    actions.push(Action::CopyPaneContents { from: 0 });
-                                    ui.close_menu();
-                                }
-                                if ui::menu_item(ui, &lang::bi("复制右窗格内容到左窗格目录", "Copy right pane contents to left folder"), "Ctrl+Shift+←") {
-                                    actions.push(Action::CopyPaneContents { from: 1 });
-                                    ui.close_menu();
-                                }
-                                ui.separator();
-                                if ui::menu_item(ui, &lang::bi("克隆左窗格显示状态到右窗格", "Clone left pane display to right"), "") {
-                                    actions.push(Action::CopyPaneLeftToRight);
-                                    ui.close_menu();
-                                }
-                                if ui::menu_item(ui, &lang::bi("克隆右窗格显示状态到左窗格", "Clone right pane display to left"), "") {
-                                    actions.push(Action::CopyPaneRightToLeft);
-                                    ui.close_menu();
-                                }
-                                ui.separator();
-                                if ui::menu_item(ui, &lang::bi("左右窗格对调", "Swap the two panes"), "") {
-                                    actions.push(Action::SwapPanes);
-                                    ui.close_menu();
-                                }
-                            },
-                        );
                         if ui::menu_selectable(
                             ui,
                             &lang::t(lang::Key::FolderTree),
@@ -4028,25 +4008,8 @@ if std::env::var_os("FILEPILOT_EXTRACT_MENU_DEMO").is_some() {
             }
             last_group = Some(btn.group);
             let label = if en { btn.en } else { btn.zh }.to_string();
-            let tips = pane_transfer_tips(!en);
-            let tip = match btn.id {
-                "pane_project_lr" => tips[0],
-                "pane_project_rl" => tips[1],
-                "pane_copy_lr" => tips[2],
-                "pane_copy_rl" => tips[3],
-                "pane_move_lr" => tips[4],
-                "pane_move_rl" => tips[5],
-                "pane_swap" => tips[6],
-                _ => if btn.shortcut.is_empty() { &label } else { btn.shortcut },
-            }.to_string();
+            let tip = if btn.shortcut.is_empty() { label.clone() } else { btn.shortcut.to_string() };
             let (enabled, selected, action): (bool, bool, Option<Action>) = match btn.id {
-                "pane_project_lr" => (self.dual, false, Some(Action::MirrorLeftToRight)),
-                "pane_project_rl" => (self.dual, false, Some(Action::MirrorRightToLeft)),
-                "pane_copy_lr" => (self.dual, false, Some(Action::CopyPaneContents { from: 0 })),
-                "pane_copy_rl" => (self.dual, false, Some(Action::CopyPaneContents { from: 1 })),
-                "pane_move_lr" => (self.dual, false, Some(Action::MovePaneContents { from: 0 })),
-                "pane_move_rl" => (self.dual, false, Some(Action::MovePaneContents { from: 1 })),
-                "pane_swap" => (self.dual, false, Some(Action::SwapPanes)),
                 "new" => (true, false, Some(Action::NewFolderDialog(PathBuf::new()))),
                 "search" => (true, false, Some(Action::SearchFiles)),
                 "fast_search" => (true, false, Some(Action::FastSearch)),

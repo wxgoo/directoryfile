@@ -3741,8 +3741,15 @@ pub fn toolbar_icon(label: &str) -> Option<Icon> {
 /// A compact menu row with a leading vector glyph and a right-aligned shortcut.
 /// Used by the top menu bar so its dropdowns match the toolbar's icon style.
 pub fn menu_item(ui: &mut egui::Ui, label: &str, shortcut: &str) -> bool {
+    menu_item_with_tip(ui, label, shortcut, "")
+}
+
+/// A menu row with a leading glyph and an optional hover explanation (used by
+/// the seven pane-transfer commands to state source → target and file copying).
+pub fn menu_item_with_tip(ui: &mut egui::Ui, label: &str, shortcut: &str, tip: &str) -> bool {
     let font = FontId::proportional(12.5);
     let icon = toolbar_icon(label);
+    let wide_icon = icon.map(icons::is_combined).unwrap_or(false);
     let tw = ui
         .fonts(|f| f.layout_no_wrap(label.to_owned(), font.clone(), TEXT()).size().x);
     let sw = if shortcut.is_empty() {
@@ -3754,31 +3761,41 @@ pub fn menu_item(ui: &mut egui::Ui, label: &str, shortcut: &str) -> bool {
                 .x
         })
     };
-    let width = ui.available_width().max(tw + sw + 56.0);
+    let width = ui.available_width().max(tw + sw + if wide_icon { 72.0 } else { 56.0 });
     let (rect, resp) = ui.allocate_exact_size(Vec2::new(width, 24.0), Sense::click());
     let painter = ui.painter().clone();
     if resp.hovered() {
         painter.rect_filled(rect, cr(3), HOVER());
     }
-    if let Some(icon) = icon {
-        icons::paint_weighted(
-            &painter,
-            icon,
-            Rect::from_center_size(
-                egui::pos2(rect.left() + 15.0, rect.center().y),
-                Vec2::splat(14.0),
-            ),
-            TEXT(),
-            1.1,
-        );
-    }
-    let ink = if resp.hovered() { TEXT() } else { TEXT() };
+    let text_x = if let Some(icon) = icon {
+        let (icon_rect, text_x) = if wide_icon {
+            (
+                Rect::from_center_size(
+                    egui::pos2(rect.left() + 17.0, rect.center().y),
+                    Vec2::new(28.0, 16.0),
+                ),
+                rect.left() + 34.0,
+            )
+        } else {
+            (
+                Rect::from_center_size(
+                    egui::pos2(rect.left() + 15.0, rect.center().y),
+                    Vec2::splat(14.0),
+                ),
+                rect.left() + 28.0,
+            )
+        };
+        icons::paint_weighted(&painter, icon, icon_rect, TEXT(), 1.1);
+        text_x
+    } else {
+        rect.left() + 10.0
+    };
     painter.text(
-        egui::pos2(rect.left() + 28.0, rect.center().y),
+        egui::pos2(text_x, rect.center().y),
         Align2::LEFT_CENTER,
         label,
         font,
-        ink,
+        TEXT(),
     );
     if !shortcut.is_empty() {
         painter.text(
@@ -3789,6 +3806,7 @@ pub fn menu_item(ui: &mut egui::Ui, label: &str, shortcut: &str) -> bool {
             TEXT_DIM(),
         );
     }
+    let resp = if tip.is_empty() { resp } else { resp.on_hover_text(tip) };
     resp.clicked()
 }
 
