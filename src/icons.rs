@@ -79,6 +79,14 @@ pub enum Icon {
     CutRight,
     /// Scissors + left arrow: move files right to left (←✂).
     CutLeft,
+    /// L + checked box: select all in the left pane (L☑).
+    SelectLeft,
+    /// R + checked box: select all in the right pane (R☑).
+    SelectRight,
+    /// L + two-way arrow + empty box: invert selection in the left pane (L⇄☐).
+    InvertLeft,
+    /// R + two-way arrow + empty box: invert selection in the right pane (R⇄☐).
+    InvertRight,
 }
 
 fn pt(rect: Rect, x: f32, y: f32) -> Pos2 {
@@ -153,6 +161,34 @@ fn rail_sheets(p: &Painter, rect: Rect, right: bool, w: f32, c: Color32) {
     }
 }
 
+/// A small "L" or "R" pane marker on the left of a wide combined icon.
+fn rail_pane_letter(p: &Painter, rect: Rect, right: bool, w: f32, c: Color32) {
+    line(p, rect, (0.05, 0.20), (0.05, 0.80), w, c);
+    if right {
+        poly(p, rect, &[(0.05, 0.20), (0.16, 0.20), (0.19, 0.32), (0.16, 0.48), (0.05, 0.48)], w, c);
+        line(p, rect, (0.12, 0.48), (0.21, 0.80), w, c);
+    } else {
+        line(p, rect, (0.05, 0.80), (0.20, 0.80), w, c);
+    }
+}
+
+/// A checked or empty box on the right of a wide combined icon.
+fn rail_checkbox(p: &Painter, rect: Rect, x0: f32, checked: bool, w: f32, c: Color32) {
+    poly(p, rect, &[(x0, 0.14), (0.95, 0.14), (0.95, 0.86), (x0, 0.86)], w, c);
+    if checked {
+        line(p, rect, (x0 + 0.10, 0.52), (x0 + 0.22, 0.68), w, c);
+        line(p, rect, (x0 + 0.22, 0.68), (0.88, 0.30), w, c);
+    }
+}
+
+/// Small horizontal two-way arrow for the invert-selection icons.
+fn rail_two_way(p: &Painter, rect: Rect, w: f32, c: Color32) {
+    line(p, rect, (0.26, 0.36), (0.64, 0.36), w, c);
+    poly(p, rect, &[(0.56, 0.26), (0.66, 0.36), (0.56, 0.46)], w, c);
+    line(p, rect, (0.28, 0.66), (0.66, 0.66), w, c);
+    poly(p, rect, &[(0.36, 0.56), (0.26, 0.66), (0.36, 0.76)], w, c);
+}
+
 /// Scissors in one half of a wide combined middle-rail symbol.
 fn rail_scissors(p: &Painter, rect: Rect, right: bool, w: f32, c: Color32, s: f32) {
     let hx = if right { 0.84 } else { 0.16 };
@@ -179,6 +215,10 @@ pub fn is_combined(icon: Icon) -> bool {
             | Icon::CopyLeft
             | Icon::CutRight
             | Icon::CutLeft
+            | Icon::SelectLeft
+            | Icon::SelectRight
+            | Icon::InvertLeft
+            | Icon::InvertRight
     )
 }
 
@@ -577,6 +617,24 @@ pub fn paint_weighted(p: &Painter, icon: Icon, rect: Rect, c: Color32, weight: f
         Icon::CutLeft => {
             rail_scissors(p, rect, false, w, c, s);
             rail_arrow(p, rect, false, w, c);
+        }
+        Icon::SelectLeft => {
+            rail_pane_letter(p, rect, false, w, c);
+            rail_checkbox(p, rect, 0.44, true, w, c);
+        }
+        Icon::SelectRight => {
+            rail_pane_letter(p, rect, true, w, c);
+            rail_checkbox(p, rect, 0.44, true, w, c);
+        }
+        Icon::InvertLeft => {
+            rail_pane_letter(p, rect, false, w, c);
+            rail_two_way(p, rect, w, c);
+            rail_checkbox(p, rect, 0.72, false, w, c);
+        }
+        Icon::InvertRight => {
+            rail_pane_letter(p, rect, true, w, c);
+            rail_two_way(p, rect, w, c);
+            rail_checkbox(p, rect, 0.72, false, w, c);
         }
     }
 }

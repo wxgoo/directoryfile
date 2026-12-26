@@ -194,7 +194,8 @@ change reach the desktop.
 
 The 40 px middle column between the two panes is split into an upper group of
 operation icons (search, view, new folder, scissors moves ←✂ / →✂, batch
-rename) and a lower group of document / media / picture / view icons.
+rename, directional select/invert L☑ / R☑ / L⇄☐ / R⇄☐) and a lower group of
+document / media / picture / view icons. Every icon has a hover explanation.
 Five combined icons are stacked in five rows in the middle:
 →📁, ←📁, ⇄📁, →⧉, ←⧉ (swap highlighted); hover any button for its
 explanation and shortcut. Arrow = direction (pointing to the target side),
@@ -217,9 +218,14 @@ Pane linking (Edit menu, command palette, transfer strip):
                      only, or all files and folders when nothing is selected);
                      sources are preserved and conflicts open the dialog
   Ctrl+Shift+S       ⇄📁 swap: exchange the two panes' current folders
-  (View > Pane actions and command palette also offer "Clone left/right pane
+  (The Edit menu and command palette also offer "Clone left/right pane
    display to..." to clone tabs, view, sort, selection and scroll without
    modifying files on disk.)
+
+Directional selection: the Edit menu's Select left / Select right / Invert
+left / Invert right (replacing the old Select all / Invert selection items)
+and the middle column's L☑ / R☑ / L⇄☐ / R⇄☐ icons target a specific pane.
+They only change the selection, never files on disk.
 
 The right-click menu on an empty place reads like Explorer's: 查看 (view),
 排序方式 (sort by), 刷新 (refresh), 粘贴 (paste), 新建 (new), 属性

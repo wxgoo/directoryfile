@@ -3679,6 +3679,14 @@ pub fn toolbar_icon(label: &str) -> Option<Icon> {
         Some(Icon::CutRight)
     } else if matches("右→左 移动", "Right→left move") {
         Some(Icon::CutLeft)
+    } else if matches("左全选", "Select left") {
+        Some(Icon::SelectLeft)
+    } else if matches("右全选", "Select right") {
+        Some(Icon::SelectRight)
+    } else if matches("左反选", "Invert left") {
+        Some(Icon::InvertLeft)
+    } else if matches("右反选", "Invert right") {
+        Some(Icon::InvertRight)
     } else if matches("新建文件夹", "New folder") || matches("新建", "New") || has("新建", "New ") {
         Some(Icon::NewFolder)
     } else if matches("复制", "Copy") || has("复制", "Copy") || has("到另一窗格", "other pane") {
@@ -4849,6 +4857,22 @@ mod tests {
             );
         }
         assert!(super::toolbar_icon("Customize...").is_some());
+        lang::set(prev);
+    }
+
+    #[test]
+    fn pane_selection_icons_match_direction_and_kind() {
+        let prev = lang::cur();
+        lang::set(lang::Lang::Zh);
+        assert_eq!(super::toolbar_icon("左全选"), Some(super::Icon::SelectLeft));
+        assert_eq!(super::toolbar_icon("右全选"), Some(super::Icon::SelectRight));
+        assert_eq!(super::toolbar_icon("左反选"), Some(super::Icon::InvertLeft));
+        assert_eq!(super::toolbar_icon("右反选"), Some(super::Icon::InvertRight));
+        lang::set(lang::Lang::En);
+        assert_eq!(super::toolbar_icon("Select left"), Some(super::Icon::SelectLeft));
+        assert_eq!(super::toolbar_icon("Select right"), Some(super::Icon::SelectRight));
+        assert_eq!(super::toolbar_icon("Invert left"), Some(super::Icon::InvertLeft));
+        assert_eq!(super::toolbar_icon("Invert right"), Some(super::Icon::InvertRight));
         lang::set(prev);
     }
 

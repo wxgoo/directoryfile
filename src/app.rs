@@ -3612,13 +3612,53 @@ impl App {
                             ui.close_menu();
                         }
                         ui.separator();
-                        if ui::menu_item(ui, &lang::t(lang::Key::SelectAll), "Ctrl+A") {
-                            actions.push(Action::SelectAll(self.active));
-                            ui.close_menu();
-                        }
-                        if ui::menu_item(ui, &lang::t(lang::Key::InvertSelection), "Ctrl+I") {
-                            actions.push(Action::InvertSelection(self.active));
-                            ui.close_menu();
+                        let sel_items: [(&str, &str, &str, Action); 4] = [
+                            (
+                                "左全选",
+                                "Select left",
+                                if lang::cur() == lang::Lang::Zh {
+                                    "选中左窗格当前目录的全部项目（仅改变选中状态，不改动文件）"
+                                } else {
+                                    "Select all items in the left pane (selection only, no file changes)"
+                                },
+                                Action::SelectAll(0),
+                            ),
+                            (
+                                "右全选",
+                                "Select right",
+                                if lang::cur() == lang::Lang::Zh {
+                                    "选中右窗格当前目录的全部项目（仅改变选中状态，不改动文件）"
+                                } else {
+                                    "Select all items in the right pane (selection only, no file changes)"
+                                },
+                                Action::SelectAll(1),
+                            ),
+                            (
+                                "左反选",
+                                "Invert left",
+                                if lang::cur() == lang::Lang::Zh {
+                                    "反转左窗格当前目录的选中状态（仅改变选中状态，不改动文件）"
+                                } else {
+                                    "Invert selection in the left pane (selection only, no file changes)"
+                                },
+                                Action::InvertSelection(0),
+                            ),
+                            (
+                                "右反选",
+                                "Invert right",
+                                if lang::cur() == lang::Lang::Zh {
+                                    "反转右窗格当前目录的选中状态（仅改变选中状态，不改动文件）"
+                                } else {
+                                    "Invert selection in the right pane (selection only, no file changes)"
+                                },
+                                Action::InvertSelection(1),
+                            ),
+                        ];
+                        for (zh, en, tip, action) in sel_items {
+                            if ui::menu_item_with_tip(ui, &lang::bi(zh, en), "", tip) {
+                                actions.push(action);
+                                ui.close_menu();
+                            }
                         }
                         ui.separator();
                         if ui::menu_item(ui, &lang::t(lang::Key::CopyPathAsText), "") {
@@ -4124,6 +4164,50 @@ if std::env::var_os("FILEPILOT_EXTRACT_MENU_DEMO").is_some() {
                 Action::MovePaneContents { from: 0 },
             ),
             (lang::bi("批量改名", "Rename"), crate::icons::Icon::BatchRename, "Ctrl+M", has_sel, Action::BatchRename(Vec::new())),
+            (
+                lang::bi("左全选", "Select left"),
+                crate::icons::Icon::SelectLeft,
+                if lang::cur() == lang::Lang::Zh {
+                    "选中左窗格当前目录的全部项目（仅改变选中状态，不改动文件）"
+                } else {
+                    "Select all items in the left pane (selection only, no file changes)"
+                },
+                true,
+                Action::SelectAll(0),
+            ),
+            (
+                lang::bi("右全选", "Select right"),
+                crate::icons::Icon::SelectRight,
+                if lang::cur() == lang::Lang::Zh {
+                    "选中右窗格当前目录的全部项目（仅改变选中状态，不改动文件）"
+                } else {
+                    "Select all items in the right pane (selection only, no file changes)"
+                },
+                true,
+                Action::SelectAll(1),
+            ),
+            (
+                lang::bi("左反选", "Invert left"),
+                crate::icons::Icon::InvertLeft,
+                if lang::cur() == lang::Lang::Zh {
+                    "反转左窗格当前目录的选中状态（仅改变选中状态，不改动文件）"
+                } else {
+                    "Invert selection in the left pane (selection only, no file changes)"
+                },
+                true,
+                Action::InvertSelection(0),
+            ),
+            (
+                lang::bi("右反选", "Invert right"),
+                crate::icons::Icon::InvertRight,
+                if lang::cur() == lang::Lang::Zh {
+                    "反转右窗格当前目录的选中状态（仅改变选中状态，不改动文件）"
+                } else {
+                    "Invert selection in the right pane (selection only, no file changes)"
+                },
+                true,
+                Action::InvertSelection(1),
+            ),
         ];
         let lower: Vec<(&str, crate::icons::Icon, &str, bool, Action)> = vec![
             (lang::bi("文档视图", "Document view"), crate::icons::Icon::Doc, "Ctrl+1", true, Action::SetView(pane, ViewMode::Details)),

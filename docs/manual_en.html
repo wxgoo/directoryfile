@@ -17,7 +17,7 @@ figcaption { margin-top: 8px; font-size: 13px; color: #667; }
 </head>
 <body>
 <h1>Directory File User Manual</h1>
-<p>Version 0.1.56 · A Windows two-pane file manager written in Rust with eframe/egui. The window, lists and icons are drawn by the program itself; it does not rely on Windows Explorer or any external runtime.</p>
+<p>Version 0.1.57 · A Windows two-pane file manager written in Rust with eframe/egui. The window, lists and icons are drawn by the program itself; it does not rely on Windows Explorer or any external runtime.</p>
 
 <h2 id="start">Getting started</h2>
 
@@ -36,12 +36,12 @@ figcaption { margin-top: 8px; font-size: 13px; color: #667; }
 <li><b>Top menu bar</b>: File, Edit, View, Go, Tools, Options, Language, About, with a <b>⬆ Admin mode / ⬇ Normal mode</b> toggle, <b>Donate</b> and <b>⟳ Auto update</b> at the right. Clicking the toggle restarts the program in the other privilege mode.</li>
 <li><b>Toolbar</b>: compact icon-led common actions, customizable via "Customize...". Copy, Move and Delete have been removed from the top bar, and Search sits right next to Fast search.</li>
 <li><b>Left navigation tree</b>: This PC as root, with Quick Access, Desktop/Documents/Downloads/Pictures, drives, Recycle Bin and Network.</li>
-<li><b>Middle command column</b>: a 40 px vertical strip. Its upper group holds Search, View, New folder, scissors move buttons (<code>←✂</code> / <code>→✂</code>) and Batch rename; five combined icons (<code>→📁 · ←📁 · ⇄📁 · →⧉ · ←⧉</code>) are stacked in the middle; document / media / picture and view icons sit below. Buttons act on the pane under the mouse.</li>
+<li><b>Middle command column</b>: a 40 px vertical strip. Its upper group holds Search, View, New folder, scissors move buttons (<code>←✂</code> / <code>→✂</code>), Batch rename and directional select/invert icons (<code>L☑ · R☑ · L⇄☐ · R⇄☐</code>); five combined icons (<code>→📁 · ←📁 · ⇄📁 · →⧉ · ←⧉</code>) are stacked in the middle; document / media / picture and view icons sit below. Every icon has a hover explanation, and buttons act on the pane under the mouse.</li>
 <li><b>Right panes</b>: two tabbed file lists with Details, List, Icons and Tiles views, each with its own bottom status bar (item count and total size).</li>
 </ul>
 <figure>
 <img src="main.jpg" alt="Directory File main window">
-<figcaption>0.1.56 main window in the default Candy stars theme: compact icon-led top bar with Fast search next to Search; the 40 px middle column with New folder and scissors moves above five stacked →📁 / ←📁 / ⇄📁 / →⧉ / ←⧉ icons; both bottom status bars visible</figcaption>
+<figcaption>0.1.57 main window in the default Candy stars theme: compact icon-led top bar with Fast search next to Search; the 40 px middle column with New folder and scissors moves above five stacked →📁 / ←📁 / ⇄📁 / →⧉ / ←⧉ icons; both bottom status bars visible</figcaption>
 </figure>
 
 <h2 id="panes">Panes and navigation</h2>
@@ -81,6 +81,7 @@ figcaption { margin-top: 8px; font-size: 13px; color: #667; }
 <tr><td>Swap paths</td><td><code>⇄📁</code></td><td>Exchange the two panes' current folders (no file copy)</td><td><kbd>Ctrl+Shift+S</kbd></td></tr>
 </table>
 <p>Symbol guide: arrows (→ / ←) show direction; 📁 folder means the target is the path/folder itself, not file contents; ⧉ means copy files; ✂ means move files (cut); ⇄ means swap. The arrow points to the target side. The seven labelled icon commands live in the Edit menu (replacing the old F5 / F6 "Copy / Move to other pane" items), with hover tooltips stating source → target and whether files are copied; copy/move first validates that the opposite pane's destination is a real folder and cancels with a notice otherwise. The top toolbar stays compact without Copy, Move or Delete. Pane actions also live in the pane context menu and the command palette.</p>
+<p>Directional selection: <code>L☑</code> select left, <code>R☑</code> select right, <code>L⇄☐</code> invert left, <code>R⇄☐</code> invert right (L / R marks the target pane, ☑ select all, ⇄☐ invert). These four icons sit in the middle column's upper group, with matching labelled commands "Select left / Select right / Invert left / Invert right" in the Edit menu (replacing the old Select all / Invert selection items). Each icon's hover text states which pane it affects and that only the selection changes, never files on disk.</p>
 
 <h3 id="memory">Single instance and folder memory</h3>
 <p>Launching the program again or opening a folder from Explorer does not create a second window: the existing window is activated and follows that folder. The left and right panes remember their own last folder and restore it separately; if a folder is deleted or a drive disappears, only that pane falls back to Downloads.</p>
@@ -88,7 +89,7 @@ figcaption { margin-top: 8px; font-size: 13px; color: #667; }
 <h2 id="files">File operations</h2>
 
 <h3 id="select">Selecting</h3>
-<p>Click to select, <kbd>Ctrl</kbd>+click to add, <kbd>Shift</kbd>+click for a range, drag on blank space for a selection rectangle. Files inside an expanded folder in the list are part of the selection too. <kbd>Ctrl+A</kbd> selects all, <kbd>Ctrl+I</kbd> inverts. Shortcuts keep working with the preview dock open; click the file list to give the keyboard back to it when a filter box has focus.</p>
+<p>Click to select, <kbd>Ctrl</kbd>+click to add, <kbd>Shift</kbd>+click for a range, drag on blank space for a selection rectangle. Files inside an expanded folder in the list are part of the selection too. <kbd>Ctrl+A</kbd> selects all and <kbd>Ctrl+I</kbd> inverts in the active pane; the Edit menu also offers Select left / Select right / Invert left / Invert right (and matching middle-column icons) to target a specific pane. Shortcuts keep working with the preview dock open; click the file list to give the keyboard back to it when a filter box has focus.</p>
 
 <h3 id="copy-move">Copy, move and drag and drop</h3>
 <ul>
