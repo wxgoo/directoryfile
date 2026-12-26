@@ -17,7 +17,7 @@ figcaption { margin-top: 8px; font-size: 13px; color: #667; }
 </head>
 <body>
 <h1>Directory File User Manual</h1>
-<p>Version 0.1.47 · A Windows two-pane file manager written in Rust with eframe/egui. The window, lists and icons are drawn by the program itself; it does not rely on Windows Explorer or any external runtime.</p>
+<p>Version 0.1.48 · A Windows two-pane file manager written in Rust with eframe/egui. The window, lists and icons are drawn by the program itself; it does not rely on Windows Explorer or any external runtime.</p>
 
 <h2 id="start">Getting started</h2>
 
@@ -67,7 +67,17 @@ figcaption { margin-top: 8px; font-size: 13px; color: #667; }
 <tr><td><kbd>Ctrl+Shift+←</kbd></td><td>Copy the right pane to the left pane (clone display state)</td></tr>
 <tr><td><kbd>Ctrl+Shift+S</kbd></td><td>Swap the two panes including all tabs</td></tr>
 </table>
-<p>Mirroring only navigates the target pane to the source folder, keeping each pane's own view, sort order and selection. Copying a pane clones the source's tabs, path, view, sort, filter, selection, cursor and scroll position into the target so both panes show identical content, aligned for side-by-side comparison; no files on disk are modified. These commands are also in View &gt; Pane actions, the pane context menu, the command palette and the toolbar.</p>
+<p>Mirroring only navigates the target pane to the source folder (display sync), keeping each pane's own view, sort order and selection. Copying a pane clones the source's tabs, path, view, sort, filter, selection, cursor and scroll position into the target so both panes show identical content, aligned for side-by-side comparison; no files on disk are modified.</p>
+<p>The 40 px icon column between the panes is split into two groups: operations on top (Search, View, Copy, Move, Batch rename), document / media / picture and view icons below. A symbolic transfer strip sits in the middle: <code>L→R · R→L · SWP · CP→R · CP→L</code>, with full explanations and shortcuts on hover:</p>
+<table>
+<tr><th>Symbol</th><th>Action</th><th>Key</th></tr>
+<tr><td><code>L→R</code></td><td>Right pane follows left (sync folder only)</td><td><kbd>Ctrl+Shift+L</kbd></td></tr>
+<tr><td><code>R→L</code></td><td>Left pane follows right (sync folder only)</td><td><kbd>Ctrl+Shift+R</kbd></td></tr>
+<tr><td><code>SWP</code></td><td>Swap the two panes including all tabs</td><td><kbd>Ctrl+Shift+S</kbd></td></tr>
+<tr><td><code>CP→R</code></td><td>Copy left pane contents to right (identical display)</td><td><kbd>Ctrl+Shift+→</kbd></td></tr>
+<tr><td><code>CP→L</code></td><td>Copy right pane contents to left (identical display)</td><td><kbd>Ctrl+Shift+←</kbd></td></tr>
+</table>
+<p>No prefix = display sync; <code>CP</code> = content copy; <code>SWP</code> = swap; the arrow points to the target side. These five buttons are no longer in the top toolbar, which now carries a compact row of menu items and icon-led tool buttons. Pane actions also live in View &gt; Pane actions, the pane context menu and the command palette.</p>
 
 <h3 id="memory">Single instance and folder memory</h3>
 <p>Launching the program again or opening a folder from Explorer does not create a second window: the existing window is activated and follows that folder. The left and right panes remember their own last folder and restore it separately; if a folder is deleted or a drive disappears, only that pane falls back to Downloads.</p>

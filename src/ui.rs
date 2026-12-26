@@ -3555,7 +3555,8 @@ fn quick_access_row(
 
 // -------------------------------------------------------------- toolbar bits
 
-/// One toolbar button: a word (or a few letters), drawn larger than an icon button would be.
+/// One compact toolbar button: a small vector glyph on the left and a short
+/// label on the right.
 ///
 /// `selected` marks the view mode in use, so it stays visible while still being clickable.
 /// The width grows with the word, so changing language never cuts a button's label off.
@@ -3567,11 +3568,11 @@ pub fn tool_button(
     selected: bool,
     tooltip: &str,
 ) -> bool {
-    let font = FontId::proportional(13.0);
+    let font = FontId::proportional(12.0);
     let tw = ui
         .fonts(|f| f.layout_no_wrap(label.to_owned(), font.clone(), TEXT()).size().x);
     let icon = toolbar_icon(label);
-    let width = (tw + if icon.is_some() { 38.0 } else { 22.0 }).max(46.0);
+    let width = (tw + if icon.is_some() { 27.0 } else { 14.0 }).max(34.0);
     let (rect, resp) = ui.allocate_exact_size(Vec2::new(width, height), Sense::click());
     let painter = ui.painter().clone();
 
@@ -3601,14 +3602,14 @@ pub fn tool_button(
             &painter,
             icon,
             Rect::from_center_size(
-                egui::pos2(rect.left() + 17.0, rect.center().y),
-                Vec2::splat(19.0),
+                egui::pos2(rect.left() + 12.0, rect.center().y),
+                Vec2::splat(16.0),
             ),
             ink,
-            1.2,
+            1.15,
         );
         painter.text(
-            egui::pos2(rect.left() + 28.0, rect.center().y),
+            egui::pos2(rect.left() + 21.0, rect.center().y),
             Align2::LEFT_CENTER,
             label,
             font,
@@ -3620,27 +3621,34 @@ pub fn tool_button(
     resp.on_hover_text(tooltip).clicked() && enabled
 }
 
-fn toolbar_icon(label: &str) -> Option<Icon> {
+/// Map a toolbar/menu label to a small vector glyph, so nearly every text
+/// item in the top bar carries a legend matching the middle icon column.
+pub fn toolbar_icon(label: &str) -> Option<Icon> {
     let zh = lang::cur() == lang::Lang::Zh;
     let matches = |cn: &str, en: &str| label == if zh { cn } else { en };
-    if matches("新建文件夹", "New folder") || matches("新建", "New") {
+    let low = label.to_lowercase();
+    let has = |cn: &str, en: &str| label.contains(cn) || low.contains(&en.to_lowercase());
+    let both = has;
+    if matches("新建文件夹", "New folder") || matches("新建", "New") || has("新建", "New ") {
         Some(Icon::NewFolder)
-    } else if matches("复制", "Copy") || label.contains("到另一窗格") || label.contains("other pane") {
+    } else if matches("复制", "Copy") || has("复制", "Copy") || has("到另一窗格", "other pane") {
         Some(Icon::Copy)
-    } else if matches("移动", "Move") {
+    } else if matches("移动", "Move") || has("移动", "Move") {
         Some(Icon::Move)
-    } else if matches("删除", "Delete") {
+    } else if matches("删除", "Delete") || has("删除", "Delete") {
         Some(Icon::Delete)
-    } else if matches("搜索", "Search") {
+    } else if matches("搜索", "Search") || has("搜索", "Search") {
         Some(Icon::Search)
-    } else if matches("查看", "View") {
+    } else if matches("查看", "View") || has("查看", "View") {
         Some(Icon::View)
-    } else if label.contains("批量") || label.contains("Batch") {
+    } else if has("批量", "Batch") || has("改名", "Rename") {
         Some(Icon::BatchRename)
-    } else if label.contains("音频") || label.contains("媒体") || label.contains("Audio") || label.contains("Media") {
+    } else if both("音频", "Audio") || both("媒体", "Media") {
         Some(Icon::Audio)
-    } else if matches("属性", "Properties") {
+    } else if matches("属性", "Properties") || has("属性", "Properties") {
         Some(Icon::Properties)
+    } else if has("对比", "Compare") || has("同步", "Sync") {
+        Some(Icon::Compare)
     } else if matches("详细信息", "Details") || matches("详细", "Details") {
         Some(Icon::Details)
     } else if matches("列表", "List") {
@@ -3649,27 +3657,158 @@ fn toolbar_icon(label: &str) -> Option<Icon> {
         Some(Icon::Icons)
     } else if matches("平铺", "Tiles") {
         Some(Icon::Tiles)
-    } else if matches("缩略图", "Thumbnails") {
+    } else if matches("缩略图", "Thumbnails") || matches("缩略图", "Thumbs") {
         Some(Icon::Thumbs)
-    } else if label.contains("双窗") || label.contains("Dual") {
+    } else if has("双窗", "Dual") {
         Some(Icon::Dual)
-    } else if label.contains("隐藏") || label.contains("Hidden") {
+    } else if has("三栏", "Triple") || has("三列", "Three") {
+        Some(Icon::Dual)
+    } else if has("隐藏", "Hidden") {
         Some(Icon::Hidden)
-    } else if label.contains("计算") || label.contains("sizes") {
+    } else if has("系统文件", "System files") || has("系统", "System") {
+        Some(Icon::System)
+    } else if has("路径追踪", "Path tracing") {
+        Some(Icon::PathTrace)
+    } else if has("着色", "Colour") || has("类型", "Type") {
+        Some(Icon::Colour)
+    } else if both("计算", "Calculate") || both("算大小", "Sizes") {
         Some(Icon::Calc)
+    } else if both("刷新", "Refresh") || both("更新", "Update") {
+        Some(Icon::Refresh)
+    } else if both("全选", "Select all") || both("选中", "Select") {
+        Some(Icon::Check)
+    } else if both("对齐", "Align") || both("选项", "Option") || both("自定义", "Customize") {
+        Some(Icon::Wrench)
+    } else if both("文档", "Document") {
+        Some(Icon::Doc)
+    } else if both("图片", "Image") {
+        Some(Icon::Image)
     } else {
         None
     }
 }
 
+/// A compact menu row with a leading vector glyph and a right-aligned shortcut.
+/// Used by the top menu bar so its dropdowns match the toolbar's icon style.
+pub fn menu_item(ui: &mut egui::Ui, label: &str, shortcut: &str) -> bool {
+    let font = FontId::proportional(12.5);
+    let icon = toolbar_icon(label);
+    let tw = ui
+        .fonts(|f| f.layout_no_wrap(label.to_owned(), font.clone(), TEXT()).size().x);
+    let sw = if shortcut.is_empty() {
+        0.0
+    } else {
+        ui.fonts(|f| {
+            f.layout_no_wrap(shortcut.to_owned(), FontId::proportional(11.5), TEXT_DIM())
+                .size()
+                .x
+        })
+    };
+    let width = ui.available_width().max(tw + sw + 56.0);
+    let (rect, resp) = ui.allocate_exact_size(Vec2::new(width, 24.0), Sense::click());
+    let painter = ui.painter().clone();
+    if resp.hovered() {
+        painter.rect_filled(rect, cr(3), HOVER());
+    }
+    if let Some(icon) = icon {
+        icons::paint_weighted(
+            &painter,
+            icon,
+            Rect::from_center_size(
+                egui::pos2(rect.left() + 15.0, rect.center().y),
+                Vec2::splat(14.0),
+            ),
+            TEXT(),
+            1.1,
+        );
+    }
+    let ink = if resp.hovered() { TEXT() } else { TEXT() };
+    painter.text(
+        egui::pos2(rect.left() + 28.0, rect.center().y),
+        Align2::LEFT_CENTER,
+        label,
+        font,
+        ink,
+    );
+    if !shortcut.is_empty() {
+        painter.text(
+            egui::pos2(rect.right() - 10.0, rect.center().y),
+            Align2::RIGHT_CENTER,
+            shortcut,
+            FontId::proportional(11.5),
+            TEXT_DIM(),
+        );
+    }
+    resp.clicked()
+}
+
+/// A compact selectable menu row with a leading glyph and a tick for the
+/// active option.
+pub fn menu_selectable(ui: &mut egui::Ui, label: &str, selected: bool, shortcut: &str) -> bool {
+    let font = FontId::proportional(12.5);
+    let icon = toolbar_icon(label);
+    let width = ui.available_width().max(180.0);
+    let (rect, resp) = ui.allocate_exact_size(Vec2::new(width, 24.0), Sense::click());
+    let painter = ui.painter().clone();
+    if selected {
+        painter.rect_filled(rect, cr(3), SEL_ACTIVE());
+    } else if resp.hovered() {
+        painter.rect_filled(rect, cr(3), HOVER());
+    }
+    let ink = if selected {
+        if crate::theme::is_sage() { TEXT() } else { Color32::WHITE }
+    } else {
+        TEXT()
+    };
+    if let Some(icon) = icon {
+        icons::paint_weighted(
+            &painter,
+            icon,
+            Rect::from_center_size(
+                egui::pos2(rect.left() + 15.0, rect.center().y),
+                Vec2::splat(14.0),
+            ),
+            ink,
+            1.1,
+        );
+    }
+    painter.text(
+        egui::pos2(rect.left() + 28.0, rect.center().y),
+        Align2::LEFT_CENTER,
+        label,
+        font,
+        ink,
+    );
+    if selected {
+        icons::paint(
+            &painter,
+            Icon::Check,
+            Rect::from_center_size(
+                egui::pos2(rect.right() - 15.0, rect.center().y),
+                Vec2::splat(12.0),
+            ),
+            ink,
+        );
+    } else if !shortcut.is_empty() {
+        painter.text(
+            egui::pos2(rect.right() - 10.0, rect.center().y),
+            Align2::RIGHT_CENTER,
+            shortcut,
+            FontId::proportional(11.5),
+            if selected { ink } else { TEXT_DIM() },
+        );
+    }
+    resp.clicked()
+}
+
 pub fn separator(ui: &mut egui::Ui) {
-    let h = 30.0_f32;
-    let (rect, _) = ui.allocate_exact_size(Vec2::new(9.0, h), Sense::hover());
+    let h = 22.0_f32;
+    let (rect, _) = ui.allocate_exact_size(Vec2::new(6.0, h), Sense::hover());
     let painter = ui.painter().clone();
     painter.line_segment(
         [
-            egui::pos2(rect.center().x, rect.top() + 3.0),
-            egui::pos2(rect.center().x, rect.bottom() - 3.0),
+            egui::pos2(rect.center().x, rect.top() + 2.0),
+            egui::pos2(rect.center().x, rect.bottom() - 2.0),
         ],
         Stroke::new(1.0_f32, crate::theme::current().border_strong),
     );
@@ -4619,6 +4758,30 @@ mod tests {
             super::native_menu_action(super::NATIVE_OPEN_WITH_OTHER, 0, Path::new("a.txt")),
             Some(Action::OpenWithDialog(p)) if p == Path::new("a.txt")
         ));
+    }
+
+    #[test]
+    fn every_top_toolbar_button_has_a_leading_icon() {
+        let prev = lang::cur();
+        lang::set(lang::Lang::Zh);
+        for b in crate::toolbar_config::BUTTONS {
+            assert!(
+                super::toolbar_icon(b.zh).is_some(),
+                "missing Chinese icon for {}",
+                b.zh
+            );
+        }
+        assert!(super::toolbar_icon("自定义…").is_some());
+        lang::set(lang::Lang::En);
+        for b in crate::toolbar_config::BUTTONS {
+            assert!(
+                super::toolbar_icon(b.en).is_some(),
+                "missing English icon for {}",
+                b.en
+            );
+        }
+        assert!(super::toolbar_icon("Customize...").is_some());
+        lang::set(prev);
     }
 }
 

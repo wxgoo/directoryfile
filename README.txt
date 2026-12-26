@@ -191,18 +191,22 @@ reads its handlers when it starts, so the menu has
 工具 > 重启资源管理器（让设置生效）/ Restart Windows Explorer to make the
 change reach the desktop.
 
-The middle column between the two file panes holds the commands - search,
-view, copy, move, batch rename, media tags (audio/video), new folder, properties - as
-icons without words; the name and the shortcut show up when the mouse rests
-on one.
+The 40 px middle column between the two panes is split into an upper group of
+operation icons (search, view, copy, move, batch rename) and a lower group of
+document / media / picture / view icons. A symbolic transfer strip sits in the
+middle: L→R · R→L · SWP · CP→R · CP→L (SWP highlighted); hover any button for
+its explanation and shortcut. No prefix = display sync, CP = content copy,
+SWP = swap, and the arrow points to the target side. The top toolbar stays on
+one compact row with small icons on every button.
 
-Pane linking (View > Pane actions, command palette, toolbar):
-  Ctrl+Shift+L / R   mirror the current folder only (each pane keeps its own view)
-  Ctrl+Shift+→ / ←   copy one pane's full display state into the other (tabs,
-                     path, view, sort, filter, selection, cursor, scroll), so
-                     both panes show identical content for side-by-side
-                     comparison; no files on disk are changed
-  Ctrl+Shift+S       swap the two panes (all tabs, focus follows the content)
+Pane linking (View > Pane actions, command palette, transfer strip):
+  Ctrl+Shift+L / R   L→R / R→L: mirror the current folder only (each pane keeps
+                     its own view, sort and selection)
+  Ctrl+Shift+→ / ←   CP→R / CP→L: copy one pane's full display state into the
+                     other (tabs, path, view, sort, filter, selection, cursor,
+                     scroll), so both panes show identical content for
+                     side-by-side comparison; no files on disk are changed
+  Ctrl+Shift+S       SWP: swap the two panes (all tabs, focus follows content)
 
 The right-click menu on an empty place reads like Explorer's: 查看 (view),
 排序方式 (sort by), 刷新 (refresh), 粘贴 (paste), 新建 (new), 属性

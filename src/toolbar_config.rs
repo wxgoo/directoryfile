@@ -39,11 +39,6 @@ pub const BUTTONS: &[ToolButton] = &[
     ToolButton { id: "tiles", zh: "平铺", en: "Tiles", shortcut: "Ctrl+4", group: 1 },
     ToolButton { id: "thumbs", zh: "缩略图", en: "Thumbs", shortcut: "Ctrl+5", group: 1 },
     ToolButton { id: "dual", zh: "双窗", en: "Dual", shortcut: "Ctrl+D", group: 2 },
-    ToolButton { id: "mirror_lr", zh: "左→右", en: "L→R", shortcut: "", group: 2 },
-    ToolButton { id: "mirror_rl", zh: "右→左", en: "R→L", shortcut: "", group: 2 },
-    ToolButton { id: "copy_pane_lr", zh: "复制左→右", en: "Copy L→R", shortcut: "Ctrl+Shift+→", group: 2 },
-    ToolButton { id: "copy_pane_rl", zh: "复制右→左", en: "Copy R→L", shortcut: "Ctrl+Shift+←", group: 2 },
-    ToolButton { id: "swap", zh: "对调", en: "Swap", shortcut: "", group: 2 },
     ToolButton { id: "hidden", zh: "隐藏", en: "Hidden", shortcut: "Ctrl+H", group: 2 },
     ToolButton { id: "system_files", zh: "系统文件", en: "System files", shortcut: "", group: 2 },
     ToolButton { id: "path_tracing", zh: "路径追踪", en: "Path tracing", shortcut: "", group: 2 },
@@ -246,6 +241,13 @@ mod tests {
         let d = default_buttons();
         assert_eq!(d.len(), BUTTONS.len());
         assert!(d.iter().all(|s| s.enabled));
+    }
+
+    #[test]
+    fn transfer_actions_are_not_in_the_top_toolbar() {
+        for id in ["mirror_lr", "mirror_rl", "swap", "copy_pane_lr", "copy_pane_rl"] {
+            assert!(!BUTTONS.iter().any(|b| b.id == id), "{id} must stay in the middle strip");
+        }
     }
 
     #[test]

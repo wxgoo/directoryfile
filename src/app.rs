@@ -1061,6 +1061,102 @@ pub fn diag_log_path() -> std::path::PathBuf {
     std::env::temp_dir().join("directoryfile-diag.log")
 }
 
+/// The five symbolic transfer buttons in their original order, with the tooltip
+/// shown on hover. `L→R` / `R→L` sync the displayed folder (mirror); `CP→R` /
+/// `CP→L` copy one pane's content state into the other; `SWP` exchanges panes.
+pub fn transfer_specs(zh: bool) -> [(&'static str, &'static str, Action); 5] {
+    [
+        (
+            "L→R",
+            if zh {
+                "L→R  右窗格跟随左窗格（仅同步显示目录）  Ctrl+Shift+L"
+            } else {
+                "L→R  Right pane follows left (sync folder only)  Ctrl+Shift+L"
+            },
+            Action::MirrorLeftToRight,
+        ),
+        (
+            "R→L",
+            if zh {
+                "R→L  左窗格跟随右窗格（仅同步显示目录）  Ctrl+Shift+R"
+            } else {
+                "R→L  Left pane follows right (sync folder only)  Ctrl+Shift+R"
+            },
+            Action::MirrorRightToLeft,
+        ),
+        (
+            "SWP",
+            if zh {
+                "SWP  左右窗格对调（连同全部标签页）  Ctrl+Shift+S"
+            } else {
+                "SWP  Swap the two panes including all tabs  Ctrl+Shift+S"
+            },
+            Action::SwapPanes,
+        ),
+        (
+            "CP→R",
+            if zh {
+                "CP→R  左边内容复制到右边（两窗格显示相同内容）  Ctrl+Shift+→"
+            } else {
+                "CP→R  Copy left pane contents to right (identical display)  Ctrl+Shift+→"
+            },
+            Action::CopyPaneLeftToRight,
+        ),
+        (
+            "CP→L",
+            if zh {
+                "CP→L  右边内容复制到左边（两窗格显示相同内容）  Ctrl+Shift+←"
+            } else {
+                "CP→L  Copy right pane contents to left (identical display)  Ctrl+Shift+←"
+            },
+            Action::CopyPaneRightToLeft,
+        ),
+    ]
+}
+
+/// One vertical group inside the 40 px middle command column. The group is
+/// centred inside its zone, so the symbolic transfer strip can sit between the
+/// operation icons and the document / media / view icons.
+fn draw_rail_group(
+    ui: &mut egui::Ui,
+    painter: &egui::Painter,
+    width: f32,
+    zone: Rect,
+    commands: &[(&str, crate::icons::Icon, &str, bool, Action)],
+    button_h: f32,
+    gap: f32,
+    actions: &mut Vec<Action>,
+) {
+    let total_h = commands.len() as f32 * (button_h + gap) - gap;
+    let mut y = zone.top() + ((zone.height() - total_h).max(0.0) * 0.5);
+    for (label, icon, shortcut, enabled, action) in commands {
+        let r = Rect::from_min_size(
+            egui::pos2(zone.center().x - (width - 8.0) * 0.5, y),
+            Vec2::new(width - 8.0, button_h),
+        );
+        let resp = ui.interact(r, ui.id().with(("middle-command", label)), Sense::click());
+        if *enabled && resp.hovered() {
+            painter.rect_filled(r, ui::cr(4), ui::HOVER());
+        }
+        if *enabled && resp.is_pointer_button_down_on() {
+            painter.rect_filled(r, ui::cr(4), crate::theme::current().dialog_accent);
+        }
+        let ink = if *enabled { ui::TEXT() } else { ui::ICON_OFF() };
+        crate::icons::paint(
+            painter,
+            *icon,
+            Rect::from_center_size(r.center(), Vec2::splat(if button_h < 32.0 { 17.0 } else { 19.0 })),
+            ink,
+        );
+        let clicked = *enabled && resp.clicked();
+        resp.on_hover_text(format!("{label}  {shortcut}"));
+        if clicked {
+            actions.push(action.clone());
+        }
+        y += button_h + gap;
+    }
+}
+
 impl App {
     fn properties_dialog(paths: Vec<PathBuf>) -> Dialog {
         let rx = crate::tools::start_properties_stats(&paths);
@@ -3362,11 +3458,11 @@ impl App {
 
     fn menu_bar(&mut self, ctx: &egui::Context, actions: &mut Vec<Action>) {
         egui::TopBottomPanel::top("menubar")
-            .exact_height(26.0)
+            .exact_height(24.0)
             .frame(
                 egui::Frame::NONE
                     .fill(ui::BG_TOOLBAR())
-                    .inner_margin(egui::Margin::symmetric(6, 2)),
+                    .inner_margin(egui::Margin::symmetric(4, 1)),
             )
             .show(ctx, |ui| {
                 let r = ui.max_rect();
@@ -3376,136 +3472,95 @@ impl App {
                     Stroke::new(1.0_f32, ui::BORDER()),
                 );
                 egui::menu::bar(ui, |ui| {
-                    // Spread the menu items a little so the bar breathes instead
-                    // of bunching every label into the left corner.
-                    ui.spacing_mut().item_spacing.x = 10.0;
+                    ui.style_mut().spacing.button_padding = Vec2::new(5.0, 2.0);
+                    ui.spacing_mut().item_spacing.x = 5.0;
                     ui.menu_button(lang::t(lang::Key::MenuFile), |ui| {
-                        if ui
-                            .button(format!("{}    F7", lang::t(lang::Key::NewFolder)))
-                            .clicked()
-                        {
+                        ui.set_min_width(200.0);
+                        if ui::menu_item(ui, &lang::t(lang::Key::NewFolder), "F7") {
                             actions.push(Action::NewFolderDialog(PathBuf::new()));
                             ui.close_menu();
                         }
-                        if ui
-                            .button(format!("{}    Ctrl+T", lang::t(lang::Key::NewTab)))
-                            .clicked()
-                        {
+                        if ui::menu_item(ui, &lang::t(lang::Key::NewTab), "Ctrl+T") {
                             actions.push(Action::NewTab(self.active));
                             ui.close_menu();
                         }
-                        if ui
-                            .button(format!("{}    Ctrl+W", lang::t(lang::Key::CloseTab)))
-                            .clicked()
-                        {
+                        if ui::menu_item(ui, &lang::t(lang::Key::CloseTab), "Ctrl+W") {
                             actions.push(Action::CloseTab(self.active, self.panes[self.active].current));
                             ui.close_menu();
                         }
                         ui.separator();
-                        if ui
-                            .button(format!("{}    F2", lang::t(lang::Key::Rename)))
-                            .clicked()
-                        {
+                        if ui::menu_item(ui, &lang::t(lang::Key::Rename), "F2") {
                             actions.push(Action::RenameDialog(Vec::new()));
                             ui.close_menu();
                         }
-                        if ui
-                            .button(format!("{}    Del", lang::t(lang::Key::Delete)))
-                            .clicked()
-                        {
+                        if ui::menu_item(ui, &lang::t(lang::Key::Delete), "Del") {
                             actions.push(Action::DeleteDialog(Vec::new()));
                             ui.close_menu();
                         }
                         ui.separator();
-                        if ui.button(lang::t(lang::Key::Exit)).clicked() {
+                        if ui::menu_item(ui, &lang::t(lang::Key::Exit), "") {
                             actions.push(Action::Quit);
                             ui.close_menu();
                         }
                     });
                     ui.menu_button(lang::t(lang::Key::MenuEdit), |ui| {
-                        if ui
-                            .button(format!("{}    Ctrl+X", lang::t(lang::Key::Cut)))
-                            .clicked()
-                        {
+                        ui.set_min_width(210.0);
+                        if ui::menu_item(ui, &lang::t(lang::Key::Cut), "Ctrl+X") {
                             actions.push(Action::Cut);
                             ui.close_menu();
                         }
-                        if ui
-                            .button(format!("{}    Ctrl+C", lang::t(lang::Key::Copy)))
-                            .clicked()
-                        {
+                        if ui::menu_item(ui, &lang::t(lang::Key::Copy), "Ctrl+C") {
                             actions.push(Action::Copy);
                             ui.close_menu();
                         }
-                        if ui
-                            .button(format!("{}    Ctrl+V", lang::t(lang::Key::Paste)))
-                            .clicked()
-                        {
+                        if ui::menu_item(ui, &lang::t(lang::Key::Paste), "Ctrl+V") {
                             actions.push(Action::Paste);
                             ui.close_menu();
                         }
-                        if ui
-                            .button(format!(
-                                "{}    Ctrl+Shift+V",
-                                lang::bi("粘贴到另一窗格", "Paste into the other pane")
-                            ))
-                            .clicked()
-                        {
+                        if ui::menu_item(
+                            ui,
+                            &lang::bi("粘贴到另一窗格", "Paste into the other pane"),
+                            "Ctrl+Shift+V",
+                        ) {
                             actions.push(Action::PasteToOther);
                             ui.close_menu();
                         }
                         ui.separator();
-                        if ui
-                            .button(format!("{}    F5", lang::t(lang::Key::CopyToOther)))
-                            .clicked()
-                        {
+                        if ui::menu_item(ui, &lang::t(lang::Key::CopyToOther), "F5") {
                             actions.push(Action::CopyToOther(false));
                             ui.close_menu();
                         }
-                        if ui
-                            .button(format!("{}    F6", lang::t(lang::Key::MoveToOther)))
-                            .clicked()
-                        {
+                        if ui::menu_item(ui, &lang::t(lang::Key::MoveToOther), "F6") {
                             actions.push(Action::CopyToOther(true));
                             ui.close_menu();
                         }
                         ui.separator();
-                        if ui
-                            .button(format!("{}    Ctrl+A", lang::t(lang::Key::SelectAll)))
-                            .clicked()
-                        {
+                        if ui::menu_item(ui, &lang::t(lang::Key::SelectAll), "Ctrl+A") {
                             actions.push(Action::SelectAll(self.active));
                             ui.close_menu();
                         }
-                        if ui
-                            .button(format!(
-                                "{}    Ctrl+I",
-                                lang::t(lang::Key::InvertSelection)
-                            ))
-                            .clicked()
-                        {
+                        if ui::menu_item(ui, &lang::t(lang::Key::InvertSelection), "Ctrl+I") {
                             actions.push(Action::InvertSelection(self.active));
                             ui.close_menu();
                         }
                         ui.separator();
-                        if ui.button(lang::t(lang::Key::CopyPathAsText)).clicked() {
+                        if ui::menu_item(ui, &lang::t(lang::Key::CopyPathAsText), "") {
                             let paths = self.panes[self.active].tab().selected_paths();
                             actions.push(Action::CopyPath(paths));
                             ui.close_menu();
                         }
                     });
                     ui.menu_button(lang::t(lang::Key::MenuView), |ui| {
+                        ui.set_min_width(220.0);
                         let view = self.panes[self.active].tab().view;
                         for v in ViewMode::ALL {
-                            if ui.selectable_label(view == v, lang::view(v)).clicked() {
+                            if ui::menu_selectable(ui, &lang::view(v), view == v, "") {
                                 actions.push(Action::SetView(self.active, v));
                                 ui.close_menu();
                             }
                         }
                         ui.separator();
-                        let tab = self.panes[self.active].tab();
-                        let sort = tab.sort;
-                        let reverse = tab.reverse;
+                        let sort = self.panes[self.active].tab().sort;
                         for key in [
                             model::SortKey::Name,
                             model::SortKey::Size,
@@ -3513,78 +3568,76 @@ impl App {
                             model::SortKey::Modified,
                         ] {
                             let label = match lang::cur() {
-                                lang::Lang::Zh => format!(
-                                    "按{}排序",
-                                    lang::sort(key)
-                                ),
+                                lang::Lang::Zh => format!("按{}排序", lang::sort(key)),
                                 lang::Lang::En => format!("Sort by {}", lang::sort(key)),
                             };
-                            if ui.selectable_label(sort == key, label).clicked() {
+                            if ui::menu_selectable(ui, &label, sort == key, "") {
                                 actions.push(Action::SetSort(self.active, key));
                                 ui.close_menu();
                             }
                         }
-                        let _ = reverse;
-                        if ui
-                            .checkbox(&mut self.opts.folders_first, lang::t(lang::Key::FoldersFirst))
-                            .changed()
-                        {
-                            actions.push(Action::ToggleFoldersFirst);
+                        if ui::menu_selectable(
+                            ui,
+                            &lang::t(lang::Key::FoldersFirst),
+                            self.opts.folders_first,
+                            "",
+                        ) {
                             actions.push(Action::ToggleFoldersFirst);
                             ui.close_menu();
                         }
-                        if ui
-                            .checkbox(&mut self.opts.numeric, lang::t(lang::Key::NaturalSort))
-                            .changed()
-                        {
-                            actions.push(Action::ToggleNumeric);
+                        if ui::menu_selectable(
+                            ui,
+                            &lang::t(lang::Key::NaturalSort),
+                            self.opts.numeric,
+                            "",
+                        ) {
                             actions.push(Action::ToggleNumeric);
                             ui.close_menu();
                         }
                         ui.separator();
-                        let dual = self.dual;
-                        if ui
-                            .selectable_label(
-                                dual,
-                                format!("{}    Ctrl+D", lang::t(lang::Key::DualPane)),
-                            )
-                            .clicked()
-                        {
+                        if ui::menu_selectable(
+                            ui,
+                            &lang::t(lang::Key::DualPane),
+                            self.dual,
+                            "Ctrl+D",
+                        ) {
                             actions.push(Action::ToggleDual);
                             ui.close_menu();
                         }
                         ui.menu_button(
                             if lang::cur() == lang::Lang::Zh { "窗格操作  >" } else { "Pane actions  >" },
                             |ui| {
-                                if ui.button(lang::bi("左窗格跟随右窗格", "Left pane follows right")).clicked() {
+                                ui.set_min_width(210.0);
+                                if ui::menu_item(ui, &lang::bi("左窗格跟随右窗格", "Left pane follows right"), "") {
                                     actions.push(Action::MirrorRightToLeft);
                                     ui.close_menu();
                                 }
-                                if ui.button(lang::bi("右窗格跟随左窗格", "Right pane follows left")).clicked() {
+                                if ui::menu_item(ui, &lang::bi("右窗格跟随左窗格", "Right pane follows left"), "") {
                                     actions.push(Action::MirrorLeftToRight);
                                     ui.close_menu();
                                 }
                                 ui.separator();
-                                if ui.button(lang::bi("左窗格复制到右窗格  (Ctrl+Shift+→)", "Copy left pane to right  (Ctrl+Shift+→)")).clicked() {
+                                if ui::menu_item(ui, &lang::bi("左窗格复制到右窗格", "Copy left pane to right"), "Ctrl+Shift+→") {
                                     actions.push(Action::CopyPaneLeftToRight);
                                     ui.close_menu();
                                 }
-                                if ui.button(lang::bi("右窗格复制到左窗格  (Ctrl+Shift+←)", "Copy right pane to left  (Ctrl+Shift+←)")).clicked() {
+                                if ui::menu_item(ui, &lang::bi("右窗格复制到左窗格", "Copy right pane to left"), "Ctrl+Shift+←") {
                                     actions.push(Action::CopyPaneRightToLeft);
                                     ui.close_menu();
                                 }
                                 ui.separator();
-                                if ui.button(lang::bi("左右窗格对调", "Swap the two panes")).clicked() {
+                                if ui::menu_item(ui, &lang::bi("左右窗格对调", "Swap the two panes"), "") {
                                     actions.push(Action::SwapPanes);
                                     ui.close_menu();
                                 }
                             },
                         );
-                        let tree = self.show_tree;
-                        if ui
-                            .selectable_label(tree, lang::t(lang::Key::FolderTree))
-                            .clicked()
-                        {
+                        if ui::menu_selectable(
+                            ui,
+                            &lang::t(lang::Key::FolderTree),
+                            self.show_tree,
+                            "",
+                        ) {
                             actions.push(Action::ToggleTree);
                             ui.close_menu();
                         }
@@ -3601,96 +3654,104 @@ impl App {
                                 }
                             },
                         );
-                        let hidden = self.opts.show_hidden;
-                        if ui
-                            .selectable_label(
-                                hidden,
-                                format!("{}    Ctrl+H", lang::t(lang::Key::ShowHidden)),
-                            )
-                            .clicked()
-                        {
+                        if ui::menu_selectable(
+                            ui,
+                            &lang::t(lang::Key::ShowHidden),
+                            self.opts.show_hidden,
+                            "Ctrl+H",
+                        ) {
                             actions.push(Action::ToggleHidden);
                             ui.close_menu();
                         }
+                        if ui::menu_selectable(
+                            ui,
+                            &lang::bi("系统文件", "System files"),
+                            !self.opts.hide_system_metadata,
+                            "",
+                        ) {
+                            actions.push(Action::ToggleSystemMetadata);
+                            ui.close_menu();
+                        }
                         ui.separator();
-                        if ui
-                            .button(format!(
-                                "{}    Ctrl+E",
-                                lang::t(lang::Key::CalculateSizes)
-                            ))
-                            .clicked()
-                        {
+                        if ui::menu_item(
+                            ui,
+                            &lang::t(lang::Key::CalculateSizes),
+                            "Ctrl+E",
+                        ) {
                             actions.push(Action::CalcSizes(self.active));
                             ui.close_menu();
                         }
-                        if ui
-                            .button(format!("{}    Ctrl+R", lang::t(lang::Key::Refresh)))
-                            .clicked()
-                        {
+                        if ui::menu_item(ui, &lang::t(lang::Key::Refresh), "Ctrl+R") {
                             actions.push(Action::Refresh(self.active));
                             ui.close_menu();
                         }
                     });
                     ui.menu_button(lang::t(lang::Key::MenuGo), |ui| {
-                        let tab = self.panes[self.active].tab();
-                        if ui
-                            .button(format!("{}    Alt+Left", lang::t(lang::Key::Back)))
-                            .clicked()
-                        {
+                        ui.set_min_width(205.0);
+                        if ui::menu_item(ui, &lang::t(lang::Key::Back), "Alt+Left") {
                             actions.push(Action::Back(self.active));
                             ui.close_menu();
                         }
-                        if ui
-                            .button(format!("{}    Alt+Right", lang::t(lang::Key::Forward)))
-                            .clicked()
-                        {
+                        if ui::menu_item(ui, &lang::t(lang::Key::Forward), "Alt+Right") {
                             actions.push(Action::Forward(self.active));
                             ui.close_menu();
                         }
-                        if tab.parent().is_some()
-                            && ui
-                                .button(format!("{}    Backspace", lang::t(lang::Key::Up)))
-                                .clicked()
+                        if self.panes[self.active].tab().parent().is_some()
+                            && ui::menu_item(ui, &lang::t(lang::Key::Up), "Backspace")
                         {
                             actions.push(Action::Up(self.active));
                             ui.close_menu();
                         }
                         ui.separator();
-                        if ui.button(lang::t(lang::Key::HomeFolder)).clicked() {
+                        if ui::menu_item(ui, &lang::t(lang::Key::HomeFolder), "") {
                             actions.push(Action::Navigate(self.active, model::home_dir()));
                             ui.close_menu();
                         }
                         ui.menu_button(lang::t(lang::Key::ThisComputer), |ui| {
                             for d in model::drive_roots() {
-                                if ui.button(pretty_path(&d)).clicked() {
+                                if ui::menu_item(ui, &pretty_path(&d), "") {
                                     actions.push(Action::Navigate(self.active, d));
                                     ui.close_menu();
                                 }
                             }
                         });
                         ui.separator();
-                        if ui
-                            .button(format!("{}    Ctrl+L", lang::t(lang::Key::TypePath)))
-                            .clicked()
-                        {
+                        if ui::menu_item(ui, &lang::t(lang::Key::TypePath), "Ctrl+L") {
                             actions.push(Action::PathDialog(self.active));
                             ui.close_menu();
                         }
                     });
                     ui.menu_button(lang::t(lang::Key::MenuTools), |ui| {
-                        if ui.button(format!("{}   Ctrl+F", lang::bi("全盘极速搜索…", "Fast full-disk search..."))).clicked() {
+                        ui.set_min_width(230.0);
+                        if ui::menu_item(
+                            ui,
+                            &lang::bi("全盘极速搜索…", "Fast full-disk search..."),
+                            "Ctrl+F",
+                        ) {
                             actions.push(Action::FastSearch);
                             ui.close_menu();
                         }
-                        if ui.button(format!("{}   Ctrl+P", lang::bi("命令面板…", "Command palette..."))).clicked() {
+                        if ui::menu_item(
+                            ui,
+                            &lang::bi("命令面板…", "Command palette..."),
+                            "Ctrl+P",
+                        ) {
                             actions.push(Action::CommandPalette);
                             ui.close_menu();
                         }
-                        if ui.button(format!("{}   Ctrl+Shift+D", lang::bi("对比与同步文件夹…", "Compare and sync folders..."))).clicked() {
+                        if ui::menu_item(
+                            ui,
+                            &lang::bi("对比与同步文件夹…", "Compare and sync folders..."),
+                            "Ctrl+Shift+D",
+                        ) {
                             actions.push(Action::CompareFolders);
                             ui.close_menu();
                         }
-                        if ui.button(lang::bi("默认文件管理器 / Shell 集成…", "Default file manager / Shell integration...")).clicked() {
+                        if ui::menu_item(
+                            ui,
+                            &lang::bi("默认文件管理器 / Shell 集成…", "Default file manager / Shell integration..."),
+                            "",
+                        ) {
                             actions.push(Action::ShellIntegration);
                             ui.close_menu();
                         }
@@ -3719,28 +3780,21 @@ impl App {
                     // The About menu lists updates, the tree-shaped HTML user
                     // manual, and the short About window (F1).
                     ui.menu_button(lang::t(lang::Key::MenuHelp), |ui| {
-                        if ui
-                            .button(lang::bi("检查更新…", "Check for updates..."))
-                            .clicked()
-                        {
+                        ui.set_min_width(210.0);
+                        if ui::menu_item(ui, &lang::bi("检查更新…", "Check for updates..."), "") {
                             actions.push(Action::CheckUpdate);
                             ui.close_menu();
                         }
                         ui.separator();
-                        if ui
-                            .button(lang::bi("使用手册…", "User manual..."))
-                            .clicked()
-                        {
+                        if ui::menu_item(ui, &lang::bi("使用手册…", "User manual..."), "") {
                             actions.push(Action::Manual);
                             ui.close_menu();
                         }
-                        if ui
-                            .button(format!(
-                                "{}    F1",
-                                lang::bi("关于 Directory File", "About Directory File")
-                            ))
-                            .clicked()
-                        {
+                        if ui::menu_item(
+                            ui,
+                            &lang::bi("关于 Directory File", "About Directory File"),
+                            "F1",
+                        ) {
                             actions.push(Action::About);
                             ui.close_menu();
                         }
@@ -3924,11 +3978,6 @@ if std::env::var_os("FILEPILOT_EXTRACT_MENU_DEMO").is_some() {
                 "tiles" => (true, view == ViewMode::Tiles, Some(Action::SetView(pane, ViewMode::Tiles))),
                 "thumbs" => (true, view == ViewMode::Thumbnails, Some(Action::SetView(pane, ViewMode::Thumbnails))),
                 "dual" => (true, self.dual, Some(Action::ToggleDual)),
-                "mirror_lr" => (true, false, Some(Action::MirrorLeftToRight)),
-                "mirror_rl" => (true, false, Some(Action::MirrorRightToLeft)),
-                "copy_pane_lr" => (self.dual, false, Some(Action::CopyPaneLeftToRight)),
-                "copy_pane_rl" => (self.dual, false, Some(Action::CopyPaneRightToLeft)),
-                "swap" => (true, false, Some(Action::SwapPanes)),
                 "hidden" => (true, self.opts.show_hidden, Some(Action::ToggleHidden)),
                 "system_files" => (true, !self.opts.hide_system_metadata, Some(Action::ToggleSystemMetadata)),
                 "path_tracing" => (true, self.opts.tree_path_tracing, Some(Action::ToggleTreePathTracing)),
@@ -3943,11 +3992,11 @@ if std::env::var_os("FILEPILOT_EXTRACT_MENU_DEMO").is_some() {
 
     fn toolbar(&mut self, ctx: &egui::Context, actions: &mut Vec<Action>) {
         egui::TopBottomPanel::top("toolbar")
-            .exact_height(50.0)
+            .exact_height(38.0)
             .frame(
                 egui::Frame::NONE
                     .fill(ui::BG_TOOLBAR())
-                    .inner_margin(egui::Margin::symmetric(6, 7)),
+                    .inner_margin(egui::Margin::symmetric(4, 4)),
             )
             .show(ctx, |ui| {
                 let r = ui.max_rect();
@@ -3957,12 +4006,12 @@ if std::env::var_os("FILEPILOT_EXTRACT_MENU_DEMO").is_some() {
                     Stroke::new(1.0_f32, ui::BORDER()),
                 );
                 let specs = self.build_tool_specs();
-                let h = 34.0;
+                let h = 28.0;
                 egui::ScrollArea::horizontal()
                     .id_salt("toolbar_scroll")
                     .show(ui, |ui| {
                         ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
-                            ui.spacing_mut().item_spacing = Vec2::new(3.0, 0.0);
+                            ui.spacing_mut().item_spacing = Vec2::new(2.0, 0.0);
                             for (label, enabled, selected, tip, action) in specs {
                                 if label.is_empty() {
                                     ui::separator(ui);
@@ -3994,61 +4043,113 @@ if std::env::var_os("FILEPILOT_EXTRACT_MENU_DEMO").is_some() {
         rect: Rect,
         actions: &mut Vec<Action>,
     ) -> Rect {
+        // The column keeps its original 40 px width so neither pane loses room.
         let width = 40.0;
         let bar = Rect::from_min_size(
             egui::pos2(rect.center().x - width * 0.5, rect.top()),
             Vec2::new(width, rect.height()),
         );
         let painter = ui.painter().clone();
-        // The column has no frame of its own: the hairline of the splitter
-        // beside it is enough. Two lines side by side only take up space.
         painter.rect_filled(bar, ui::cr(0), crate::theme::current().dialog_bar);
         let selected_count = self.panes[self.active].tab().selected_paths().len();
-        let has_sel = selected_count > 0 || self.panes[self.active].tab().entry_at(self.panes[self.active].tab().cursor).is_some();
-        let commands: Vec<(&str, crate::icons::Icon, &str, bool, Action)> = vec![
+        let has_sel = selected_count > 0
+            || self.panes[self.active].tab().entry_at(self.panes[self.active].tab().cursor).is_some();
+        let pane = self.active;
+        // Upper half: file operations. Lower half: document / media / picture
+        // and view icons. The symbolic transfer strip sits between them.
+        let upper: Vec<(&str, crate::icons::Icon, &str, bool, Action)> = vec![
             (lang::bi("搜索", "Search"), crate::icons::Icon::Search, "Alt+F7", true, Action::SearchFiles),
             (lang::bi("查看", "View"), crate::icons::Icon::View, "F3", has_sel, Action::ViewFile(Vec::new())),
             (lang::bi("复制", "Copy"), crate::icons::Icon::Copy, "F5", has_sel, Action::CopyToOther(false)),
             (lang::bi("移动", "Move"), crate::icons::Icon::Move, "F6", has_sel, Action::CopyToOther(true)),
             (lang::bi("批量改名", "Rename"), crate::icons::Icon::BatchRename, "Ctrl+M", has_sel, Action::BatchRename(Vec::new())),
+        ];
+        let lower: Vec<(&str, crate::icons::Icon, &str, bool, Action)> = vec![
+            (lang::bi("文档视图", "Document view"), crate::icons::Icon::Doc, "Ctrl+1", true, Action::SetView(pane, ViewMode::Details)),
             (lang::bi("媒体标签", "Media tags"), crate::icons::Icon::Audio, "Ctrl+Shift+A", has_sel, Action::AudioTags(Vec::new())),
-            (lang::bi("新文件夹", "New folder"), crate::icons::Icon::NewFolder, "F7", true, Action::NewFolderDialog(PathBuf::new())),
-            (lang::bi("属性", "Properties"), crate::icons::Icon::Properties, "Alt+Enter", has_sel, Action::Properties(Vec::new())),
+            (lang::bi("图片视图", "Picture view"), crate::icons::Icon::Image, "Ctrl+5", true, Action::SetView(pane, ViewMode::Thumbnails)),
+            (lang::bi("平铺视图", "Tiles view"), crate::icons::Icon::Tiles, "Ctrl+4", true, Action::SetView(pane, ViewMode::Tiles)),
         ];
         let gap = 3.0;
-        // Only the icons are drawn. The text would make the column wide and
-        // it stands in the middle of the window; hovering an icon tells what
-        // it does.
-        let button_h = if bar.height() < 560.0 { 34.0 } else if bar.height() < 680.0 { 38.0 } else { 42.0 };
-        let total_h = commands.len() as f32 * (button_h + gap);
-        let mut y = bar.top() + ((bar.height() - total_h).max(8.0) * 0.5).min(18.0);
-        for (label, icon, shortcut, enabled, action) in commands {
-            let r = Rect::from_min_size(egui::pos2(bar.left() + 4.0, y), Vec2::new(width - 8.0, button_h));
-            let resp = ui.interact(r, ui.id().with(("middle-command", label)), Sense::click());
-            if enabled && resp.hovered() {
-                painter.rect_filled(r, ui::cr(4), ui::HOVER());
-            }
-            if enabled && resp.is_pointer_button_down_on() {
-                painter.rect_filled(r, ui::cr(4), crate::theme::current().dialog_accent);
-            }
-            let ink = if enabled { ui::TEXT() } else { ui::ICON_OFF() };
-            crate::icons::paint(
-                &painter,
-                icon,
-                Rect::from_center_size(
-                    r.center(),
-                    Vec2::splat(if button_h < 38.0 { 19.0 } else { 21.0 }),
-                ),
-                ink,
-            );
-            let clicked = enabled && resp.clicked();
-            resp.on_hover_text(format!("{label}  {shortcut}"));
-            if clicked {
-                actions.push(action);
-            }
-            y += button_h + gap;
-        }
+        let button_h = if bar.height() < 560.0 { 28.0 } else if bar.height() < 680.0 { 32.0 } else { 34.0 };
+        let mid = bar.center().y;
+        let upper_zone = Rect::from_min_max(
+            egui::pos2(bar.left(), bar.top()),
+            egui::pos2(bar.right(), mid - 24.0),
+        );
+        let lower_zone = Rect::from_min_max(
+            egui::pos2(bar.left(), mid + 24.0),
+            egui::pos2(bar.right(), bar.bottom()),
+        );
+        draw_rail_group(ui, &painter, width, upper_zone, &upper, button_h, gap, actions);
+        draw_rail_group(ui, &painter, width, lower_zone, &lower, button_h, gap, actions);
         bar
+    }
+
+    /// The five symbolic pane-transfer actions, centred on the middle column
+    /// at its vertical midpoint. Drawn above the panes only when dual mode is on;
+    /// tooltips carry the full explanation so no caption eats vertical space.
+    fn transfer_strip(&self, ctx: &egui::Context, dock: Rect, actions: &mut Vec<Action>) {
+        let items = transfer_specs(self.lang == lang::Lang::Zh);
+        let font = FontId::proportional(11.5);
+        let widths: Vec<f32> = items
+            .iter()
+            .map(|(s, _, _)| {
+                ctx.fonts(|f| {
+                    f.layout_no_wrap((*s).to_owned(), font.clone(), ui::TEXT()).size().x + 14.0
+                })
+                .max(38.0)
+            })
+            .collect();
+        let gap = 3.0;
+        let total_w: f32 = widths.iter().sum::<f32>() + gap * 4.0 + 10.0;
+        let origin = egui::pos2(dock.center().x - total_w * 0.5, dock.center().y - 17.0);
+        egui::Area::new(egui::Id::new("pane_transfer_strip"))
+            .fixed_pos(origin)
+            .order(egui::Order::Middle)
+            .show(ctx, |ui| {
+                egui::Frame::NONE
+                    .fill(ui::BG_TOOLBAR())
+                    .stroke(Stroke::new(1.0, ui::BORDER()))
+                    .corner_radius(ui::cr(6))
+                    .inner_margin(egui::Margin::symmetric(5, 3))
+                    .show(ui, |ui| {
+                        ui.spacing_mut().item_spacing = Vec2::new(gap, 0.0);
+                        ui.horizontal(|ui| {
+                            for ((label, tip, action), w) in items.iter().zip(widths) {
+                                let (r, resp) =
+                                    ui.allocate_exact_size(Vec2::new(w, 24.0), Sense::click());
+                                let painter = ui.painter().clone();
+                                let is_swp = *label == "SWP";
+                                let down = resp.is_pointer_button_down_on();
+                                if is_swp {
+                                    painter.rect_filled(r, ui::cr(4), ui::SEL_ACTIVE());
+                                } else if down {
+                                    painter.rect_filled(r, ui::cr(4), ui::ACCENT());
+                                } else if resp.hovered() {
+                                    painter.rect_filled(r, ui::cr(4), ui::HOVER());
+                                }
+                                let ink = if is_swp || down {
+                                    if crate::theme::is_sage() { ui::TEXT() } else { Color32::WHITE }
+                                } else {
+                                    ui::TEXT()
+                                };
+                                painter.text(
+                                    r.center(),
+                                    Align2::CENTER_CENTER,
+                                    *label,
+                                    font.clone(),
+                                    ink,
+                                );
+                                let clicked = resp.clicked();
+                                resp.on_hover_text(*tip);
+                                if clicked {
+                                    actions.push(action.clone());
+                                }
+                            }
+                        });
+                    });
+            });
     }
 
     // ----------------------------------------------------------------- panes
@@ -4190,6 +4291,7 @@ if std::env::var_os("FILEPILOT_EXTRACT_MENU_DEMO").is_some() {
                     },
                 );
             }
+            self.transfer_strip(ctx, dock_rect, actions);
         } else {
             self.pane_rects = [Some(rect), None];
             self.last_pane = active;
@@ -6578,6 +6680,33 @@ impl eframe::App for App {
         self.finish_pending_rename(ctx);
         self.persist_last_dir();
         self.screenshot_tick(ctx);
+    }
+}
+
+#[cfg(test)]
+mod transfer_strip_tests {
+    use super::*;
+
+    #[test]
+    fn symbolic_transfer_order_and_meanings() {
+        let zh = transfer_specs(true);
+        assert_eq!(
+            [zh[0].0, zh[1].0, zh[2].0, zh[3].0, zh[4].0],
+            ["L→R", "R→L", "SWP", "CP→R", "CP→L"]
+        );
+        assert!(zh[0].1.contains("同步显示目录"));
+        assert!(zh[1].1.contains("同步显示目录"));
+        assert!(zh[2].1.contains("对调"));
+        assert!(zh[3].1.contains("左边内容复制到右边"));
+        assert!(zh[4].1.contains("右边内容复制到左边"));
+        assert!(matches!(zh[0].2, Action::MirrorLeftToRight));
+        assert!(matches!(zh[1].2, Action::MirrorRightToLeft));
+        assert!(matches!(zh[2].2, Action::SwapPanes));
+        assert!(matches!(zh[3].2, Action::CopyPaneLeftToRight));
+        assert!(matches!(zh[4].2, Action::CopyPaneRightToLeft));
+        let en = transfer_specs(false);
+        assert_eq!(en[0].0, "L→R");
+        assert!(en[3].1.contains("Ctrl+Shift+→"));
     }
 }
 

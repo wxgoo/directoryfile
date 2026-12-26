@@ -47,6 +47,20 @@ pub enum Icon {
     Properties,
     Audio,
     BatchRename,
+    /// Two facing panels with a divider: folder comparison.
+    Compare,
+    /// Shield / cube: system and protected files.
+    System,
+    /// Branching path: tree path tracing.
+    PathTrace,
+    /// Palette grid: colour by file type.
+    Colour,
+    /// Sliders: toolbar / options customisation.
+    Wrench,
+    /// Document sheet: text and document types.
+    Doc,
+    /// Framed picture: image types.
+    Image,
 }
 
 fn pt(rect: Rect, x: f32, y: f32) -> Pos2 {
@@ -343,6 +357,91 @@ pub fn paint_weighted(p: &Painter, icon: Icon, rect: Rect, c: Color32, weight: f
             );
             line(p, rect, (0.47, 0.52), (0.73, 0.52), w, c);
             line(p, rect, (0.47, 0.66), (0.65, 0.66), w, c);
+        }
+        Icon::Compare => {
+            poly(
+                p,
+                rect,
+                &[(0.10, 0.18), (0.90, 0.18), (0.90, 0.82), (0.10, 0.82)],
+                w,
+                c,
+            );
+            line(p, rect, (0.50, 0.18), (0.50, 0.82), w, c);
+            line(p, rect, (0.20, 0.42), (0.40, 0.42), w, c);
+            line(p, rect, (0.20, 0.58), (0.36, 0.58), w, c);
+            line(p, rect, (0.60, 0.42), (0.80, 0.42), w, c);
+            line(p, rect, (0.64, 0.58), (0.80, 0.58), w, c);
+        }
+        Icon::System => {
+            poly(
+                p,
+                rect,
+                &[(0.50, 0.12), (0.82, 0.26), (0.82, 0.54), (0.50, 0.88), (0.18, 0.54), (0.18, 0.26)],
+                w,
+                c,
+            );
+            line(p, rect, (0.36, 0.50), (0.46, 0.62), w, c);
+            line(p, rect, (0.46, 0.62), (0.66, 0.36), w, c);
+        }
+        Icon::PathTrace => {
+            line(p, rect, (0.22, 0.20), (0.22, 0.80), w, c);
+            line(p, rect, (0.22, 0.50), (0.56, 0.50), w, c);
+            line(p, rect, (0.56, 0.50), (0.56, 0.24), w, c);
+            line(p, rect, (0.56, 0.50), (0.80, 0.50), w, c);
+            p.circle_filled(pt(rect, 0.80, 0.50), s * 0.06, c);
+            p.circle_filled(pt(rect, 0.56, 0.24), s * 0.06, c);
+        }
+        Icon::Colour => {
+            poly(
+                p,
+                rect,
+                &[(0.16, 0.16), (0.84, 0.16), (0.84, 0.84), (0.16, 0.84)],
+                w,
+                c,
+            );
+            fill(p, rect, 0.22, 0.22, 0.44, 0.44, 1, c);
+            fill(p, rect, 0.56, 0.22, 0.78, 0.44, 1, c);
+            fill(p, rect, 0.22, 0.56, 0.44, 0.78, 1, c);
+            line(p, rect, (0.56, 0.67), (0.78, 0.67), w, c);
+        }
+        Icon::Wrench => {
+            line(p, rect, (0.18, 0.30), (0.82, 0.30), w, c);
+            line(p, rect, (0.18, 0.50), (0.82, 0.50), w, c);
+            line(p, rect, (0.18, 0.70), (0.82, 0.70), w, c);
+            p.circle_stroke(pt(rect, 0.36, 0.30), s * 0.06, Stroke::new(w, c));
+            p.circle_stroke(pt(rect, 0.64, 0.50), s * 0.06, Stroke::new(w, c));
+            p.circle_stroke(pt(rect, 0.44, 0.70), s * 0.06, Stroke::new(w, c));
+        }
+        Icon::Doc => {
+            poly(
+                p,
+                rect,
+                &[(0.20, 0.12), (0.62, 0.12), (0.80, 0.30), (0.80, 0.88), (0.20, 0.88)],
+                w,
+                c,
+            );
+            line(p, rect, (0.62, 0.12), (0.62, 0.30), w, c);
+            line(p, rect, (0.62, 0.30), (0.80, 0.30), w, c);
+            line(p, rect, (0.32, 0.48), (0.68, 0.48), w, c);
+            line(p, rect, (0.32, 0.62), (0.68, 0.62), w, c);
+            line(p, rect, (0.32, 0.76), (0.56, 0.76), w, c);
+        }
+        Icon::Image => {
+            poly(
+                p,
+                rect,
+                &[(0.12, 0.18), (0.88, 0.18), (0.88, 0.82), (0.12, 0.82)],
+                w,
+                c,
+            );
+            p.circle_stroke(pt(rect, 0.34, 0.36), s * 0.06, Stroke::new(w, c));
+            poly(
+                p,
+                rect,
+                &[(0.16, 0.76), (0.38, 0.52), (0.54, 0.68), (0.68, 0.52), (0.84, 0.76)],
+                w,
+                c,
+            );
         }
     }
 }
