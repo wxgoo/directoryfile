@@ -204,6 +204,10 @@ pub enum Action {
     MirrorLeftToRight,
     /// Copy the right pane's folder to the left pane (left follows right).
     MirrorRightToLeft,
+    /// Clone the left pane's full display state into the right pane.
+    CopyPaneLeftToRight,
+    /// Clone the right pane's full display state into the left pane.
+    CopyPaneRightToLeft,
     /// Exchange the two panes' folders and active tab.
     SwapPanes,
     /// Switch the whole window to another colour theme.
@@ -2503,6 +2507,15 @@ pub fn background_menu(ui: &mut egui::Ui, actions: &mut Vec<Action>, index: usiz
             }
             if ui.button(lang::bi("右窗格跟随左窗格", "Right pane follows left")).clicked() {
                 actions.push(Action::MirrorLeftToRight);
+                menu_close(ui);
+            }
+            ui.separator();
+            if ui.button(lang::bi("左窗格复制到右窗格  (Ctrl+Shift+→)", "Copy left pane to right  (Ctrl+Shift+→)")).clicked() {
+                actions.push(Action::CopyPaneLeftToRight);
+                menu_close(ui);
+            }
+            if ui.button(lang::bi("右窗格复制到左窗格  (Ctrl+Shift+←)", "Copy right pane to left  (Ctrl+Shift+←)")).clicked() {
+                actions.push(Action::CopyPaneRightToLeft);
                 menu_close(ui);
             }
             ui.separator();

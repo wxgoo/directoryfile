@@ -196,6 +196,14 @@ view, copy, move, batch rename, media tags (audio/video), new folder, properties
 icons without words; the name and the shortcut show up when the mouse rests
 on one.
 
+Pane linking (View > Pane actions, command palette, toolbar):
+  Ctrl+Shift+L / R   mirror the current folder only (each pane keeps its own view)
+  Ctrl+Shift+→ / ←   copy one pane's full display state into the other (tabs,
+                     path, view, sort, filter, selection, cursor, scroll), so
+                     both panes show identical content for side-by-side
+                     comparison; no files on disk are changed
+  Ctrl+Shift+S       swap the two panes (all tabs, focus follows the content)
+
 The right-click menu on an empty place reads like Explorer's: 查看 (view),
 排序方式 (sort by), 刷新 (refresh), 粘贴 (paste), 新建 (new), 属性
 (properties), and the commands that work on the folder. It opens both in an

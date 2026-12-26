@@ -1947,6 +1947,27 @@ impl App {
                     "Right folder mirrored to the left pane"
                 }.to_string());
             }
+            Action::CopyPaneLeftToRight => {
+                // Clone the whole display state (tabs, path, view, sort,
+                // filter, selection, cursor, scroll) so both panes show the
+                // same content, aligned for side-by-side comparison.
+                let src = self.panes[0].clone();
+                self.panes[1].copy_display_from(&src, &self.opts);
+                self.toast(ctx, if lang::cur() == lang::Lang::Zh {
+                    "已将左窗格复制到右窗格（显示状态）"
+                } else {
+                    "Left pane copied to the right pane (display state)"
+                }.to_string());
+            }
+            Action::CopyPaneRightToLeft => {
+                let src = self.panes[1].clone();
+                self.panes[0].copy_display_from(&src, &self.opts);
+                self.toast(ctx, if lang::cur() == lang::Lang::Zh {
+                    "已将右窗格复制到左窗格（显示状态）"
+                } else {
+                    "Right pane copied to the left pane (display state)"
+                }.to_string());
+            }
             Action::SwapPanes => {
                 // Exchange the whole panes (all tabs, view state, history) so
                 // nothing is lost, then flip the focus to follow the content
@@ -2689,6 +2710,8 @@ impl App {
             "toggle_dual" => Action::ToggleDual,
             "mirror_left_to_right" => Action::MirrorLeftToRight,
             "mirror_right_to_left" => Action::MirrorRightToLeft,
+            "copy_pane_left_to_right" => Action::CopyPaneLeftToRight,
+            "copy_pane_right_to_left" => Action::CopyPaneRightToLeft,
             "swap_panes" => Action::SwapPanes,
             "toggle_tree" => Action::ToggleTree,
             "toggle_hidden" => Action::ToggleHidden,
@@ -3260,6 +3283,10 @@ impl App {
                     }
                 }
                 K::Backspace if !typing => actions.push(Action::Up(active)),
+                // Ctrl+Shift+→/←: clone the full pane display state in the
+                // arrow's direction, so both panes show identical content.
+                K::ArrowRight if ctrl && shift && !typing => actions.push(Action::CopyPaneLeftToRight),
+                K::ArrowLeft if ctrl && shift && !typing => actions.push(Action::CopyPaneRightToLeft),
                 K::ArrowLeft if alt => actions.push(Action::Back(active)),
                 K::ArrowRight if alt => actions.push(Action::Forward(active)),
                 K::ArrowUp if alt => actions.push(Action::Up(active)),
@@ -3535,6 +3562,15 @@ impl App {
                                 }
                                 if ui.button(lang::bi("右窗格跟随左窗格", "Right pane follows left")).clicked() {
                                     actions.push(Action::MirrorLeftToRight);
+                                    ui.close_menu();
+                                }
+                                ui.separator();
+                                if ui.button(lang::bi("左窗格复制到右窗格  (Ctrl+Shift+→)", "Copy left pane to right  (Ctrl+Shift+→)")).clicked() {
+                                    actions.push(Action::CopyPaneLeftToRight);
+                                    ui.close_menu();
+                                }
+                                if ui.button(lang::bi("右窗格复制到左窗格  (Ctrl+Shift+←)", "Copy right pane to left  (Ctrl+Shift+←)")).clicked() {
+                                    actions.push(Action::CopyPaneRightToLeft);
                                     ui.close_menu();
                                 }
                                 ui.separator();
@@ -3890,6 +3926,8 @@ if std::env::var_os("FILEPILOT_EXTRACT_MENU_DEMO").is_some() {
                 "dual" => (true, self.dual, Some(Action::ToggleDual)),
                 "mirror_lr" => (true, false, Some(Action::MirrorLeftToRight)),
                 "mirror_rl" => (true, false, Some(Action::MirrorRightToLeft)),
+                "copy_pane_lr" => (self.dual, false, Some(Action::CopyPaneLeftToRight)),
+                "copy_pane_rl" => (self.dual, false, Some(Action::CopyPaneRightToLeft)),
                 "swap" => (true, false, Some(Action::SwapPanes)),
                 "hidden" => (true, self.opts.show_hidden, Some(Action::ToggleHidden)),
                 "system_files" => (true, !self.opts.hide_system_metadata, Some(Action::ToggleSystemMetadata)),
@@ -7780,6 +7818,36 @@ mod pane_tests {
         let _ = std::fs::remove_dir_all(&left);
         let _ = std::fs::remove_dir_all(&right);
         let _ = std::fs::remove_dir_all(&target);
+    }
+
+    #[test]
+    fn copy_pane_actions_clone_display_both_ways() {
+        let left = temp_folder("copy-action-left");
+        let right = temp_folder("copy-action-right");
+        std::fs::write(left.join("only-left.txt"), b"L").expect("write left file");
+        std::fs::write(right.join("only-right.txt"), b"R").expect("write right file");
+        let mut app = app_with(left.clone(), right.clone());
+        let ctx = egui::Context::default();
+
+        app.panes[0].tab_mut().view = ViewMode::Icons;
+        app.panes[0].tab_mut().sort = crate::model::SortKey::Size;
+        app.panes[0].tab_mut().selected.insert(left.join("only-left.txt"));
+        app.panes[1].tab_mut().view = ViewMode::Details;
+
+        app.apply(&ctx, Action::CopyPaneLeftToRight);
+        assert_eq!(app.panes[1].tab().path, left, "right follows left's folder");
+        assert_eq!(app.panes[1].tab().view, ViewMode::Icons, "view is cloned");
+        assert_eq!(app.panes[1].tab().sort, crate::model::SortKey::Size, "sort is cloned");
+        assert!(app.panes[1].tab().selected.contains(&left.join("only-left.txt")));
+        assert!(right.join("only-right.txt").exists(), "right folder is untouched on disk");
+
+        app.panes[1].tab_mut().view = ViewMode::Tiles;
+        app.apply(&ctx, Action::CopyPaneRightToLeft);
+        assert_eq!(app.panes[0].tab().path, left, "left follows right's folder");
+        assert_eq!(app.panes[0].tab().view, ViewMode::Tiles, "left gets right's view");
+
+        let _ = std::fs::remove_dir_all(&left);
+        let _ = std::fs::remove_dir_all(&right);
     }
 
     /// Clicking a Quick access folder opens it in the pane but must not make

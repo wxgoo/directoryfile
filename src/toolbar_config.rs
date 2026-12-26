@@ -41,6 +41,8 @@ pub const BUTTONS: &[ToolButton] = &[
     ToolButton { id: "dual", zh: "双窗", en: "Dual", shortcut: "Ctrl+D", group: 2 },
     ToolButton { id: "mirror_lr", zh: "左→右", en: "L→R", shortcut: "", group: 2 },
     ToolButton { id: "mirror_rl", zh: "右→左", en: "R→L", shortcut: "", group: 2 },
+    ToolButton { id: "copy_pane_lr", zh: "复制左→右", en: "Copy L→R", shortcut: "Ctrl+Shift+→", group: 2 },
+    ToolButton { id: "copy_pane_rl", zh: "复制右→左", en: "Copy R→L", shortcut: "Ctrl+Shift+←", group: 2 },
     ToolButton { id: "swap", zh: "对调", en: "Swap", shortcut: "", group: 2 },
     ToolButton { id: "hidden", zh: "隐藏", en: "Hidden", shortcut: "Ctrl+H", group: 2 },
     ToolButton { id: "system_files", zh: "系统文件", en: "System files", shortcut: "", group: 2 },

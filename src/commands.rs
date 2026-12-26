@@ -85,6 +85,8 @@ pub const ALL: &[Command] = &[
     Command { id: "toggle_dual", zh: "切换双窗口", en: "Toggle dual pane", shortcut: "Ctrl+D", category: Category::View },
     Command { id: "mirror_left_to_right", zh: "右窗格跟随左窗格", en: "Right pane follows left", shortcut: "", category: Category::View },
     Command { id: "mirror_right_to_left", zh: "左窗格跟随右窗格", en: "Left pane follows right", shortcut: "", category: Category::View },
+    Command { id: "copy_pane_left_to_right", zh: "左窗格复制到右窗格（显示状态）", en: "Copy left pane to right (display)", shortcut: "Ctrl+Shift+→", category: Category::View },
+    Command { id: "copy_pane_right_to_left", zh: "右窗格复制到左窗格（显示状态）", en: "Copy right pane to left (display)", shortcut: "Ctrl+Shift+←", category: Category::View },
     Command { id: "swap_panes", zh: "左右窗格对调", en: "Swap the two panes", shortcut: "", category: Category::View },
     Command { id: "toggle_tree", zh: "显示/隐藏文件夹树", en: "Toggle folder tree", shortcut: "", category: Category::View },
     Command { id: "toggle_hidden", zh: "显示/隐藏隐藏文件", en: "Toggle hidden files", shortcut: "Ctrl+H", category: Category::View },

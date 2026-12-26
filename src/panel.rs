@@ -48,12 +48,34 @@ impl Default for Options {
     }
 }
 
+#[derive(Clone, Debug)]
 pub struct Pane {
     pub tabs: Vec<Tab>,
     pub current: usize,
 }
 
 impl Pane {
+    /// Clone the source pane's entire display state into this pane: every tab,
+    /// the active tab, path, view/sort/filter, selection, cursor, inline
+    /// expansions, column widths and scroll alignment. Transient editing and
+    /// keyboard-focus fields are cleared so the target does not steal focus,
+    /// and the active tab is refreshed from disk. No files are modified.
+    pub fn copy_display_from(&mut self, src: &Pane, opts: &Options) {
+        self.tabs = src.tabs.clone();
+        self.current = src.current.min(self.tabs.len().saturating_sub(1));
+        for tab in &mut self.tabs {
+            tab.renaming = None;
+            tab.rename_rect = None;
+            tab.rename_focus = false;
+            tab.path_editing = false;
+            tab.path_focus = false;
+            tab.loading = false;
+        }
+        let tab = self.tab_mut();
+        tab.reload(opts);
+        tab.scroll_to = Some(tab.cursor);
+    }
+
     pub fn new(path: PathBuf, opts: &Options) -> Self {
         let mut tab = Tab::new(path);
         tab.reload(opts);
@@ -90,6 +112,7 @@ impl Pane {
     }
 }
 
+#[derive(Clone, Debug)]
 pub struct Tab {
     pub path: PathBuf,
     /// Every entry of the folder, sorted.
@@ -654,6 +677,80 @@ mod tests {
         assert_eq!(panes[1].tab().path, a, "target follows the source folder");
         assert_eq!(panes[0].tab().path, a, "source is unchanged");
         assert_eq!(panes[1].tab().view, ViewMode::Icons, "target keeps its own view");
+
+        for p in [a, b] {
+            let _ = std::fs::remove_dir_all(&p);
+        }
+    }
+
+    #[test]
+    fn copying_a_pane_clones_display_state_without_touching_files() {
+        let a = temp_folder("copy-pane-a");
+        let b = temp_folder("copy-pane-b");
+        std::fs::write(a.join("alpha.txt"), b"a").expect("write alpha");
+        std::fs::write(a.join("beta.txt"), b"bb").expect("write beta");
+        std::fs::write(b.join("only-in-b.txt"), b"b").expect("write b file");
+        let opts = Options::default();
+        let mut left = Pane::new(a.clone(), &opts);
+        let mut right = Pane::new(b.clone(), &opts);
+
+        let c = temp_folder("copy-pane-c");
+        std::fs::write(c.join("alpha.txt"), b"c").expect("write c file");
+        left.add_tab(c.clone(), &opts);
+        left.current = 1;
+        let t = left.tab_mut();
+        t.view = ViewMode::Icons;
+        t.sort = SortKey::Size;
+        t.reverse = true;
+        t.filter = "a".into();
+        t.apply_filter(&opts);
+        t.selected.insert(c.join("alpha.txt"));
+        t.cursor = 0;
+        t.size_fmt = 2;
+        right.tab_mut().view = ViewMode::Details;
+
+        right.copy_display_from(&left, &opts);
+
+        assert_eq!(right.tabs.len(), 2, "all tabs are cloned");
+        assert_eq!(right.current, 1, "active tab index is cloned");
+        assert_eq!(right.tab().path, c, "target follows the source active tab");
+        assert_eq!(left.tabs[0].path, a, "source's first tab is cloned too");
+        assert_eq!(right.tabs[0].path, a, "source's first tab is cloned too");
+        assert_eq!(right.tab().view, ViewMode::Icons, "view is cloned");
+        assert_eq!(right.tab().sort, SortKey::Size, "sort is cloned");
+        assert!(right.tab().reverse, "sort direction is cloned");
+        assert_eq!(right.tab().filter, "a", "filter is cloned");
+        assert_eq!(right.tab().size_fmt, 2, "size format is cloned");
+        assert!(right.tab().selected.contains(&c.join("alpha.txt")), "selection is cloned");
+        assert_eq!(right.tab().cursor, 0, "cursor is cloned");
+        assert_eq!(right.tab().scroll_to, Some(0), "scroll is aligned to the cursor");
+        assert_eq!(left.tab().view, ViewMode::Icons, "source is unchanged");
+        assert_eq!(left.tabs.len(), 2, "source tabs are unchanged");
+        assert!(b.join("only-in-b.txt").exists(), "target folder on disk is untouched");
+        assert!(!a.join("only-in-b.txt").exists(), "no files were copied between folders");
+
+        for p in [a, b, c] {
+            let _ = std::fs::remove_dir_all(&p);
+        }
+    }
+
+    #[test]
+    fn copying_a_pane_clears_transient_edit_state() {
+        let a = temp_folder("copy-pane-edit-a");
+        let b = temp_folder("copy-pane-edit-b");
+        let opts = Options::default();
+        let mut left = Pane::new(a.clone(), &opts);
+        let mut right = Pane::new(b.clone(), &opts);
+        left.tab_mut().renaming = Some((a.join("x.txt"), "x".into()));
+        left.tab_mut().path_editing = true;
+        left.tab_mut().path_focus = true;
+
+        right.copy_display_from(&left, &opts);
+
+        assert_eq!(right.tab().renaming, None, "inline rename is not cloned");
+        assert!(!right.tab().path_editing, "path editing is not cloned");
+        assert!(!right.tab().path_focus, "path focus is not cloned");
+        assert!(left.tab().renaming.is_some(), "source edit state is unchanged");
 
         for p in [a, b] {
             let _ = std::fs::remove_dir_all(&p);

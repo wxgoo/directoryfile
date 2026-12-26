@@ -17,7 +17,7 @@ figcaption { margin-top: 8px; font-size: 13px; color: #667; }
 </head>
 <body>
 <h1>Directory File User Manual</h1>
-<p>Version 0.1.46 · A Windows two-pane file manager written in Rust with eframe/egui. The window, lists and icons are drawn by the program itself; it does not rely on Windows Explorer or any external runtime.</p>
+<p>Version 0.1.47 · A Windows two-pane file manager written in Rust with eframe/egui. The window, lists and icons are drawn by the program itself; it does not rely on Windows Explorer or any external runtime.</p>
 
 <h2 id="start">Getting started</h2>
 
@@ -57,15 +57,17 @@ figcaption { margin-top: 8px; font-size: 13px; color: #667; }
 <li><b>Path tracing</b> highlights the full ancestor chain of the active folder and expands it automatically, matching whole path components so "UsersX" is never treated as under "Users".</li>
 </ul>
 
-<h3 id="tabs">Tabs, mirroring and swap</h3>
+<h3 id="tabs">Tabs, mirroring, copying and swap</h3>
 <p>Each pane supports multiple tabs with their own path and view. Panes can also be linked:</p>
 <table>
 <tr><th>Key</th><th>Action</th></tr>
-<tr><td><kbd>Ctrl+Shift+L</kbd></td><td>Mirror the right folder into the left pane</td></tr>
-<tr><td><kbd>Ctrl+Shift+R</kbd></td><td>Mirror the left folder into the right pane</td></tr>
+<tr><td><kbd>Ctrl+Shift+L</kbd></td><td>Mirror the left folder into the right pane (folder only)</td></tr>
+<tr><td><kbd>Ctrl+Shift+R</kbd></td><td>Mirror the right folder into the left pane (folder only)</td></tr>
+<tr><td><kbd>Ctrl+Shift+→</kbd></td><td>Copy the left pane to the right pane (clone display state)</td></tr>
+<tr><td><kbd>Ctrl+Shift+←</kbd></td><td>Copy the right pane to the left pane (clone display state)</td></tr>
 <tr><td><kbd>Ctrl+Shift+S</kbd></td><td>Swap the two panes including all tabs</td></tr>
 </table>
-<p>Mirroring keeps each pane's own view, sort order and selection. These commands are also in View &gt; Pane actions, the pane context menu, the command palette and the toolbar.</p>
+<p>Mirroring only navigates the target pane to the source folder, keeping each pane's own view, sort order and selection. Copying a pane clones the source's tabs, path, view, sort, filter, selection, cursor and scroll position into the target so both panes show identical content, aligned for side-by-side comparison; no files on disk are modified. These commands are also in View &gt; Pane actions, the pane context menu, the command palette and the toolbar.</p>
 
 <h3 id="memory">Single instance and folder memory</h3>
 <p>Launching the program again or opening a folder from Explorer does not create a second window: the existing window is activated and follows that folder. The left and right panes remember their own last folder and restore it separately; if a folder is deleted or a drive disappears, only that pane falls back to Downloads.</p>
@@ -193,6 +195,7 @@ figcaption { margin-top: 8px; font-size: 13px; color: #667; }
 <tr><td><kbd>Ctrl+P</kbd></td><td>Command palette</td><td><kbd>Ctrl+M</kbd></td><td>Batch rename</td></tr>
 <tr><td><kbd>Alt+F7</kbd></td><td>Filter current folder</td><td><kbd>Ctrl+Shift+A</kbd></td><td>Media tags (audio/video)</td></tr>
 <tr><td><kbd>Ctrl+Shift+D</kbd></td><td>Compare and sync</td><td><kbd>Ctrl+Shift+L / R / S</kbd></td><td>Mirror / Swap panes</td></tr>
+<tr><td><kbd>Ctrl+Shift+→ / ←</kbd></td><td>Copy pane display (L→R / R→L)</td><td></td><td></td></tr>
 </table>
 
 <h2 id="system">System and safety</h2>
