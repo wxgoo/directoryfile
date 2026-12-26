@@ -229,6 +229,8 @@ pub enum Action {
     ToggleFoldersFirst,
     ToggleNumeric,
     NewFolderDialog(PathBuf),
+    /// Open the new-folder dialog rooted at the given pane's current directory.
+    NewFolderInPane(usize),
     /// Create an empty text file in this folder.
     NewTextFile(PathBuf),
     RenameDialog(Vec<PathBuf>),
@@ -3687,6 +3689,16 @@ pub fn toolbar_icon(label: &str) -> Option<Icon> {
         Some(Icon::InvertLeft)
     } else if matches("右反选", "Invert right") {
         Some(Icon::InvertRight)
+    } else if matches("左新建文件夹", "New folder in left pane")
+        || matches("左新建", "Left new folder")
+        || matches("左新建夹", "Left new folder")
+    {
+        Some(Icon::NewFolderLeft)
+    } else if matches("右新建文件夹", "New folder in right pane")
+        || matches("右新建", "Right new folder")
+        || matches("右新建夹", "Right new folder")
+    {
+        Some(Icon::NewFolderRight)
     } else if matches("新建文件夹", "New folder") || matches("新建", "New") || has("新建", "New ") {
         Some(Icon::NewFolder)
     } else if matches("复制", "Copy") || has("复制", "Copy") || has("到另一窗格", "other pane") {
@@ -4873,6 +4885,23 @@ mod tests {
         assert_eq!(super::toolbar_icon("Select right"), Some(super::Icon::SelectRight));
         assert_eq!(super::toolbar_icon("Invert left"), Some(super::Icon::InvertLeft));
         assert_eq!(super::toolbar_icon("Invert right"), Some(super::Icon::InvertRight));
+        lang::set(prev);
+    }
+
+    #[test]
+    fn directional_new_folder_icons_not_generic_new_folder() {
+        let prev = lang::cur();
+        lang::set(lang::Lang::Zh);
+        assert_eq!(super::toolbar_icon("左新建"), Some(super::Icon::NewFolderLeft));
+        assert_eq!(super::toolbar_icon("右新建"), Some(super::Icon::NewFolderRight));
+        assert_eq!(super::toolbar_icon("左新建文件夹"), Some(super::Icon::NewFolderLeft));
+        assert_eq!(super::toolbar_icon("右新建文件夹"), Some(super::Icon::NewFolderRight));
+        lang::set(lang::Lang::En);
+        assert_eq!(super::toolbar_icon("Left new folder"), Some(super::Icon::NewFolderLeft));
+        assert_eq!(super::toolbar_icon("Right new folder"), Some(super::Icon::NewFolderRight));
+        assert_eq!(super::toolbar_icon("New folder in left pane"), Some(super::Icon::NewFolderLeft));
+        assert_eq!(super::toolbar_icon("New folder in right pane"), Some(super::Icon::NewFolderRight));
+        assert_eq!(super::toolbar_icon("New folder"), Some(super::Icon::NewFolder));
         lang::set(prev);
     }
 

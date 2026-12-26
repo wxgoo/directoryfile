@@ -118,6 +118,7 @@ fn plain_path_key(p: &Path) -> String {
 enum Dialog {
     NewFolder {
         dir: PathBuf,
+        pane: usize,
         buf: String,
         focus: bool,
     },
@@ -1105,9 +1106,24 @@ pub fn transfer_specs(zh: bool) -> [(crate::icons::Icon, &'static str, Action); 
     ]
 }
 
-/// One vertical group inside the 40 px middle command column. The group is
-/// centred inside its zone, so the symbolic transfer strip can sit between the
-/// operation icons and the document / media / view icons.
+/// Width of the vertical command column between the two panes.
+const MIDDLE_DOCK_W: f32 = 46.0;
+const TRANSFER_BTN_W: f32 = 38.0;
+const TRANSFER_BTN_H: f32 = 26.0;
+const TRANSFER_GAP: f32 = 3.0;
+const TRANSFER_STRIP_H: f32 = 5.0 * TRANSFER_BTN_H + 4.0 * TRANSFER_GAP;
+
+/// Uniform icon box for every middle-rail button. Ordinary glyphs are square,
+/// combined arrow/object glyphs use the wider rectangle, and all share the same
+/// height so no group looks oversized next to the five-row symbolic strip.
+fn rail_icon_rect(center: egui::Pos2, icon: crate::icons::Icon, icon_h: f32) -> Rect {
+    let w = if crate::icons::is_combined(icon) { 34.0 } else { icon_h };
+    Rect::from_center_size(center, Vec2::new(w, icon_h))
+}
+
+/// One vertical group inside the middle command column. The group is centred
+/// inside its zone, with the symbolic transfer strip sitting between the upper
+/// operation icons and the lower selection / view icons.
 fn draw_rail_group(
     ui: &mut egui::Ui,
     painter: &egui::Painter,
@@ -1118,9 +1134,10 @@ fn draw_rail_group(
     gap: f32,
     actions: &mut Vec<Action>,
 ) {
+    let n = commands.len().max(1) as f32;
     let button_h = button_h
-        .min(((zone.height() - gap * 2.0) / commands.len().max(1) as f32).max(22.0));
-    let total_h = commands.len() as f32 * (button_h + gap) - gap;
+        .min(((zone.height() - gap * (n - 1.0)) / n).max(22.0));
+    let total_h = n * (button_h + gap) - gap;
     let mut y = zone.top() + ((zone.height() - total_h).max(0.0) * 0.5);
     for (label, icon, shortcut, enabled, action) in commands {
         let r = Rect::from_min_size(
@@ -1135,13 +1152,8 @@ fn draw_rail_group(
             painter.rect_filled(r, ui::cr(4), crate::theme::current().dialog_accent);
         }
         let ink = if *enabled { ui::TEXT() } else { ui::ICON_OFF() };
-        let icon_h = if button_h < 32.0 { 16.0 } else { 18.0 };
-        crate::icons::paint(
-            painter,
-            *icon,
-            Rect::from_center_size(r.center(), Vec2::new(28.0, icon_h)),
-            ink,
-        );
+        let icon_h = if button_h < 30.0 { 20.0 } else { 22.0 };
+        crate::icons::paint(painter, *icon, rail_icon_rect(r.center(), *icon, icon_h), ink);
         let clicked = *enabled && resp.clicked();
         resp.on_hover_text(format!("{label}  {shortcut}"));
         if clicked {
@@ -1155,6 +1167,22 @@ impl App {
     fn properties_dialog(paths: Vec<PathBuf>) -> Dialog {
         let rx = crate::tools::start_properties_stats(&paths);
         Dialog::Properties { paths, stats: None, rx }
+    }
+
+    /// Open the new-folder name prompt for the given pane's current directory.
+    fn open_new_folder_dialog(&mut self, pane: usize, dir: PathBuf) {
+        let default_name = lang::t(lang::Key::NewFolderTitle);
+        let buf = self
+            .unique_child(&dir, default_name)
+            .file_name()
+            .map(|n| n.to_string_lossy().to_string())
+            .unwrap_or_else(|| default_name.to_string());
+        self.dialog = Some(Dialog::NewFolder {
+            dir,
+            pane,
+            buf,
+            focus: false,
+        });
     }
 
     pub fn new(
@@ -2136,22 +2164,24 @@ impl App {
                 }
             }
             Action::NewFolderDialog(into) => {
+                let pane = if into.as_os_str().is_empty() {
+                    self.active
+                } else {
+                    (0..2)
+                        .find(|&i| plain_path_key(&self.panes[i].tab().path) == plain_path_key(&into))
+                        .unwrap_or(self.active)
+                };
                 let dir = if into.as_os_str().is_empty() {
-                    self.panes[self.active].tab().path.clone()
+                    self.panes[pane].tab().path.clone()
                 } else {
                     into
                 };
-                let default_name = lang::t(lang::Key::NewFolderTitle);
-                let buf = self
-                    .unique_child(&dir, default_name)
-                    .file_name()
-                    .map(|n| n.to_string_lossy().to_string())
-                    .unwrap_or_else(|| default_name.to_string());
-                self.dialog = Some(Dialog::NewFolder {
-                    dir,
-                    buf,
-                    focus: false,
-                });
+                self.open_new_folder_dialog(pane, dir);
+            }
+            Action::NewFolderInPane(pane) => {
+                let pane = pane.clamp(0, 1);
+                let dir = self.panes[pane].tab().path.clone();
+                self.open_new_folder_dialog(pane, dir);
             }
             Action::BatchRename(items) => {
                 let supplied = items.len();
@@ -3586,6 +3616,35 @@ impl App {
                             ui.close_menu();
                         }
                         ui.separator();
+                        let new_folder_items: [(&str, &str, &str, Action); 2] = [
+                            (
+                                "左新建文件夹",
+                                "New folder in left pane",
+                                if lang::cur() == lang::Lang::Zh {
+                                    "在左侧当前目录新建文件夹（L+📁）"
+                                } else {
+                                    "Create a folder in the left pane's current directory (L+📁)"
+                                },
+                                Action::NewFolderInPane(0),
+                            ),
+                            (
+                                "右新建文件夹",
+                                "New folder in right pane",
+                                if lang::cur() == lang::Lang::Zh {
+                                    "在右侧当前目录新建文件夹（R+📁）"
+                                } else {
+                                    "Create a folder in the right pane's current directory (R+📁)"
+                                },
+                                Action::NewFolderInPane(1),
+                            ),
+                        ];
+                        for (zh, en, tip, action) in new_folder_items {
+                            if ui::menu_item_with_tip(ui, &lang::bi(zh, en), "", tip) {
+                                actions.push(action);
+                                ui.close_menu();
+                            }
+                        }
+                        ui.separator();
                         let tips = pane_transfer_tips(lang::cur() == lang::Lang::Zh);
                         let pane_items: [(&str, &str, &str, &str, Action); 7] = [
                             ("左→右 投射", "Left→right project", "Ctrl+Shift+L", tips[0], Action::MirrorLeftToRight),
@@ -4128,9 +4187,9 @@ if std::env::var_os("FILEPILOT_EXTRACT_MENU_DEMO").is_some() {
         ui: &mut egui::Ui,
         rect: Rect,
         actions: &mut Vec<Action>,
-    ) -> Rect {
-        // The column keeps its original 40 px width so neither pane loses room.
-        let width = 40.0;
+    ) -> f32 {
+        // A slightly wider column gives all icons room to grow uniformly.
+        let width = MIDDLE_DOCK_W;
         let bar = Rect::from_min_size(
             egui::pos2(rect.center().x - width * 0.5, rect.top()),
             Vec2::new(width, rect.height()),
@@ -4148,7 +4207,28 @@ if std::env::var_os("FILEPILOT_EXTRACT_MENU_DEMO").is_some() {
         let upper: Vec<(&str, crate::icons::Icon, &str, bool, Action)> = vec![
             (lang::bi("搜索", "Search"), crate::icons::Icon::Search, "Alt+F7", true, Action::SearchFiles),
             (lang::bi("查看", "View"), crate::icons::Icon::View, "F3", has_sel, Action::ViewFile(Vec::new())),
-            (lang::bi("新建", "New folder"), crate::icons::Icon::NewFolder, "F7", true, Action::NewFolderDialog(PathBuf::new())),
+            (
+                lang::bi("左新建", "Left new folder"),
+                crate::icons::Icon::NewFolderLeft,
+                if lang::cur() == lang::Lang::Zh {
+                    "在左侧当前目录新建文件夹"
+                } else {
+                    "Create a folder in the left pane's current directory"
+                },
+                true,
+                Action::NewFolderInPane(0),
+            ),
+            (
+                lang::bi("右新建", "Right new folder"),
+                crate::icons::Icon::NewFolderRight,
+                if lang::cur() == lang::Lang::Zh {
+                    "在右侧当前目录新建文件夹"
+                } else {
+                    "Create a folder in the right pane's current directory"
+                },
+                true,
+                Action::NewFolderInPane(1),
+            ),
             (
                 lang::bi("右→左 移动", "Right→left move"),
                 crate::icons::Icon::CutLeft,
@@ -4217,33 +4297,46 @@ if std::env::var_os("FILEPILOT_EXTRACT_MENU_DEMO").is_some() {
         ];
         let gap = 3.0;
         let button_h = if bar.height() < 560.0 { 28.0 } else if bar.height() < 680.0 { 32.0 } else { 34.0 };
-        let mid = bar.center().y;
-        // The five symbolic transfer buttons are stacked in 5 rows at the
-        // column's midpoint (~132 px high), so leave room above and below.
+        // Split the space around the five-row symbolic strip in proportion to
+        // the number of buttons in each group, so both groups stay comfortable
+        // even with the two directional new-folder commands added.
+        let pad = 8.0;
+        let avail = (bar.height() - TRANSFER_STRIP_H - pad * 2.0).max(0.0);
+        let total_cmds = (upper.len() + lower.len()).max(1) as f32;
+        let upper_h = avail * upper.len() as f32 / total_cmds;
+        let strip_top = bar.top() + upper_h + pad;
+        let strip_center_y = strip_top + TRANSFER_STRIP_H * 0.5;
         let upper_zone = Rect::from_min_max(
             egui::pos2(bar.left(), bar.top()),
-            egui::pos2(bar.right(), mid - 72.0),
+            egui::pos2(bar.right(), strip_top - pad),
         );
         let lower_zone = Rect::from_min_max(
-            egui::pos2(bar.left(), mid + 72.0),
+            egui::pos2(bar.left(), strip_top + TRANSFER_STRIP_H + pad),
             egui::pos2(bar.right(), bar.bottom()),
         );
         draw_rail_group(ui, &painter, width, upper_zone, &upper, button_h, gap, actions);
         draw_rail_group(ui, &painter, width, lower_zone, &lower, button_h, gap, actions);
-        bar
+        strip_center_y
     }
 
     /// The five symbolic pane-transfer actions, stacked in five rows inside the
     /// 40 px middle column at its vertical midpoint. Drawn above the panes only
     /// when dual mode is on; tooltips carry the full explanation so no caption
     /// takes vertical space.
-    fn transfer_strip(&self, ctx: &egui::Context, dock: Rect, actions: &mut Vec<Action>) {
+    fn transfer_strip(
+        &self,
+        ctx: &egui::Context,
+        dock: Rect,
+        center_y: f32,
+        actions: &mut Vec<Action>,
+    ) {
         let items = transfer_specs(self.lang == lang::Lang::Zh);
-        let btn_w = 36.0;
-        let btn_h = 24.0;
-        let gap = 3.0;
+        let btn_w = TRANSFER_BTN_W;
+        let btn_h = TRANSFER_BTN_H;
+        let gap = TRANSFER_GAP;
         let total_h = items.len() as f32 * btn_h + (items.len() - 1) as f32 * gap;
-        let origin = egui::pos2(dock.center().x - 20.0, dock.center().y - total_h * 0.5 - 2.0);
+        let frame_w = btn_w + 6.0;
+        let origin = egui::pos2(dock.center().x - frame_w * 0.5, center_y - total_h * 0.5 - 2.0);
         egui::Area::new(egui::Id::new("pane_transfer_strip"))
             .fixed_pos(origin)
             .order(egui::Order::Middle)
@@ -4277,7 +4370,7 @@ if std::env::var_os("FILEPILOT_EXTRACT_MENU_DEMO").is_some() {
                                 crate::icons::paint(
                                     &painter,
                                     *icon,
-                                    Rect::from_center_size(r.center(), Vec2::new(30.0, 18.0)),
+                                    rail_icon_rect(r.center(), *icon, 22.0),
                                     ink,
                                 );
                                 let clicked = resp.clicked();
@@ -4298,7 +4391,7 @@ if std::env::var_os("FILEPILOT_EXTRACT_MENU_DEMO").is_some() {
         let mut active = self.active;
         let dual = self.dual;
         if dual {
-            let dock_w = 40.0;
+            let dock_w = MIDDLE_DOCK_W;
             let splitter_w = 4.0;
             let usable = (rect.width() - dock_w - splitter_w * 2.0).max(400.0);
             let left_w = (usable * self.split).clamp(180.0, usable - 180.0);
@@ -4409,7 +4502,7 @@ if std::env::var_os("FILEPILOT_EXTRACT_MENU_DEMO").is_some() {
                 ],
                 egui::Stroke::new(1.0_f32, ui::BORDER()),
             );
-            self.middle_command_bar(ui, dock_rect, actions);
+            let strip_center_y = self.middle_command_bar(ui, dock_rect, actions);
             {
                 let App { panes, thumbs, sizes, tree_open, opts, .. } = self;
                 ui.scope_builder(
@@ -4430,7 +4523,7 @@ if std::env::var_os("FILEPILOT_EXTRACT_MENU_DEMO").is_some() {
                     },
                 );
             }
-            self.transfer_strip(ctx, dock_rect, actions);
+            self.transfer_strip(ctx, dock_rect, strip_center_y, actions);
         } else {
             self.pane_rects = [Some(rect), None];
             self.last_pane = active;
@@ -5360,7 +5453,7 @@ if std::env::var_os("FILEPILOT_EXTRACT_MENU_DEMO").is_some() {
                         }
                     }
                 }
-                Dialog::NewFolder { dir, buf, focus } => {
+                Dialog::NewFolder { dir, pane, buf, focus } => {
                     let dir = dir.clone();
                     let mut go = false;
                     let mut win_open = true;
@@ -5409,7 +5502,7 @@ if std::env::var_os("FILEPILOT_EXTRACT_MENU_DEMO").is_some() {
                             let target = dir.join(&name);
                             match std::fs::create_dir(&target) {
                                 Ok(_) => {
-                                    actions.push(Action::Refresh(active));
+                                    actions.push(Action::Refresh(*pane));
                                     close = true;
                                 }
                                 Err(e) => {
@@ -6865,6 +6958,25 @@ mod transfer_strip_tests {
         assert!(tips[4].contains("移动文件"));
         assert!(tips[5].contains("源=右侧 → 目标=左侧当前目录"));
     }
+
+    #[test]
+    fn middle_rail_icons_share_one_height_and_combined_are_wider() {
+        let center = egui::pos2(600.0, 300.0);
+        let plain = rail_icon_rect(center, crate::icons::Icon::Search, 22.0);
+        let combined = rail_icon_rect(center, crate::icons::Icon::MirrorRight, 22.0);
+        let new_left = rail_icon_rect(center, crate::icons::Icon::NewFolderLeft, 22.0);
+        assert_eq!(plain.height(), 22.0);
+        assert_eq!(combined.height(), 22.0);
+        assert_eq!(new_left.height(), 22.0);
+        assert_eq!(plain.width(), 22.0);
+        assert!(combined.width() > plain.width());
+        assert_eq!(new_left.width(), combined.width());
+        assert!(crate::icons::is_combined(crate::icons::Icon::NewFolderLeft));
+        assert!(crate::icons::is_combined(crate::icons::Icon::NewFolderRight));
+        assert_eq!(MIDDLE_DOCK_W, 46.0);
+        assert!(TRANSFER_BTN_W <= MIDDLE_DOCK_W - 4.0);
+    }
+
 }
 
 #[cfg(test)]
@@ -7867,6 +7979,31 @@ mod pane_tests {
             elevated: None,
             instance: None,
             fast_index: crate::fast_search::FastIndexStore::new(),
+        }
+    }
+
+    #[test]
+    fn directional_new_folder_opens_the_requested_panes_directory() {
+        let left = temp_folder("new-folder-left");
+        let right = temp_folder("new-folder-right");
+        let mut app = app_with(left.clone(), right.clone());
+        let ctx = egui::Context::default();
+        app.apply(&ctx, Action::NewFolderInPane(1));
+        match &app.dialog {
+            Some(Dialog::NewFolder { pane, dir, .. }) => {
+                assert_eq!(*pane, 1);
+                assert_eq!(plain_path_key(dir), plain_path_key(&right));
+            }
+            _ => panic!("expected a NewFolder dialog for the right pane"),
+        }
+        app.dialog = None;
+        app.apply(&ctx, Action::NewFolderInPane(0));
+        match &app.dialog {
+            Some(Dialog::NewFolder { pane, dir, .. }) => {
+                assert_eq!(*pane, 0);
+                assert_eq!(plain_path_key(dir), plain_path_key(&left));
+            }
+            _ => panic!("expected a NewFolder dialog for the left pane"),
         }
     }
 

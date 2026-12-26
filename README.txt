@@ -192,10 +192,12 @@ reads its handlers when it starts, so the menu has
 工具 > 重启资源管理器（让设置生效）/ Restart Windows Explorer to make the
 change reach the desktop.
 
-The 40 px middle column between the two panes is split into an upper group of
-operation icons (search, view, new folder, scissors moves ←✂ / →✂, batch
-rename, directional select/invert L☑ / R☑ / L⇄☐ / R⇄☐) and a lower group of
-document / media / picture / view icons. Every icon has a hover explanation.
+The 46 px middle column between the two panes is split into an upper group of
+operation icons (search, view, directional new folder L+📁 / R+📁, scissors
+moves ←✂ / →✂, batch rename, directional select/invert L☑ / R☑ / L⇄☐ / R⇄☐)
+and a lower group of document / media / picture / view icons. All icons share
+a uniform 22 px height so none looks oversized next to the five-row strip,
+and every icon has a hover explanation.
 Five combined icons are stacked in five rows in the middle:
 →📁, ←📁, ⇄📁, →⧉, ←⧉ (swap highlighted); hover any button for its
 explanation and shortcut. Arrow = direction (pointing to the target side),
@@ -226,6 +228,11 @@ Directional selection: the Edit menu's Select left / Select right / Invert
 left / Invert right (replacing the old Select all / Invert selection items)
 and the middle column's L☑ / R☑ / L⇄☐ / R⇄☐ icons target a specific pane.
 They only change the selection, never files on disk.
+
+Directional new folder: L+📁 / R+📁 in the middle column and "New folder in
+left/right pane" in the Edit menu replace the single New folder button there;
+each opens the name prompt in that pane's current directory (F7 / File > New
+folder still creates in the active pane).
 
 The right-click menu on an empty place reads like Explorer's: 查看 (view),
 排序方式 (sort by), 刷新 (refresh), 粘贴 (paste), 新建 (new), 属性

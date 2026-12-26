@@ -87,6 +87,10 @@ pub enum Icon {
     InvertLeft,
     /// R + two-way arrow + empty box: invert selection in the right pane (R⇄☐).
     InvertRight,
+    /// L + plus + folder: create a folder in the left pane's current directory (L+📁).
+    NewFolderLeft,
+    /// R + plus + folder: create a folder in the right pane's current directory (R+📁).
+    NewFolderRight,
 }
 
 fn pt(rect: Rect, x: f32, y: f32) -> Pos2 {
@@ -172,6 +176,21 @@ fn rail_pane_letter(p: &Painter, rect: Rect, right: bool, w: f32, c: Color32) {
     }
 }
 
+/// L/R pane marker, a plus sign, then a folder: L+📁 / R+📁.
+fn rail_new_folder(p: &Painter, rect: Rect, right: bool, w: f32, c: Color32) {
+    rail_pane_letter(p, rect, right, w, c);
+    line(p, rect, (0.31, 0.34), (0.31, 0.66), w, c);
+    line(p, rect, (0.23, 0.50), (0.39, 0.50), w, c);
+    poly(
+        p,
+        rect,
+        &[(0.47, 0.26), (0.63, 0.26), (0.68, 0.36), (0.96, 0.36), (0.96, 0.82), (0.47, 0.82)],
+        w,
+        c,
+    );
+    line(p, rect, (0.47, 0.45), (0.96, 0.45), w * 0.7, c);
+}
+
 /// A checked or empty box on the right of a wide combined icon.
 fn rail_checkbox(p: &Painter, rect: Rect, x0: f32, checked: bool, w: f32, c: Color32) {
     poly(p, rect, &[(x0, 0.14), (0.95, 0.14), (0.95, 0.86), (x0, 0.86)], w, c);
@@ -219,6 +238,8 @@ pub fn is_combined(icon: Icon) -> bool {
             | Icon::SelectRight
             | Icon::InvertLeft
             | Icon::InvertRight
+            | Icon::NewFolderLeft
+            | Icon::NewFolderRight
     )
 }
 
@@ -636,6 +657,8 @@ pub fn paint_weighted(p: &Painter, icon: Icon, rect: Rect, c: Color32, weight: f
             rail_two_way(p, rect, w, c);
             rail_checkbox(p, rect, 0.72, false, w, c);
         }
+        Icon::NewFolderLeft => rail_new_folder(p, rect, false, w, c),
+        Icon::NewFolderRight => rail_new_folder(p, rect, true, w, c),
     }
 }
 
