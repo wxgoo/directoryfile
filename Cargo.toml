@@ -1,1 +1,45 @@
-W3BhY2thZ2VdCm5hbWUgPSAiZGlyZWN0b3J5LWZpbGUiCnZlcnNpb24gPSAiMC4xLjUxIgplZGl0aW9uID0gIjIwMjEiCmRlc2NyaXB0aW9uID0gIkRpcmVjdG9yeSBGaWxlIC0gYSBkdWFsLXBhbmUgZGVza3RvcCBmaWxlIG1hbmFnZXIsIHJlYnVpbHQgZnJvbSB0aGUgZXZpZGVuY2Ugb2YgYSBjbGFzc2ljIFdpbmRvd3MgZmlsZSBtYW5hZ2VyLiIKCltbYmluXV0KbmFtZSA9ICJEaXJlY3RvcnlGaWxlIgpwYXRoID0gInNyYy9tYWluLnJzIgoKW2RlcGVuZGVuY2llc10KZWZyYW1lID0geyB2ZXJzaW9uID0gIjAuMzEiLCBkZWZhdWx0LWZlYXR1cmVzID0gZmFsc2UsIGZlYXR1cmVzID0gWwogICAgImRlZmF1bHRfZm9udHMiLAogICAgImdsb3ciLApdIH0KZWd1aSA9ICIwLjMxIgppbWFnZSA9IHsgdmVyc2lvbiA9ICIwLjI1IiwgZGVmYXVsdC1mZWF0dXJlcyA9IGZhbHNlLCBmZWF0dXJlcyA9IFsKICAgICJwbmciLAogICAgImpwZWciLAogICAgImdpZiIsCiAgICAiYm1wIiwKXSB9CmNocm9ubyA9IHsgdmVyc2lvbiA9ICIwLjQiLCBkZWZhdWx0LWZlYXR1cmVzID0gZmFsc2UsIGZlYXR1cmVzID0gWyJjbG9jayIsICJzdGQiXSB9CnJlZ2V4ID0gIjEiCnNlcmRlID0geyB2ZXJzaW9uID0gIjEiLCBmZWF0dXJlcyA9IFsiZGVyaXZlIl0gfQpzZXJkZV9qc29uID0gIjEiCiMgQnVpbHQtaW4gcmVhZGluZzogRVBVQi9ET0NYL0NCWiBhcmUgemlwIGNvbnRhaW5lcnMsIFBERiBpcyBwYXJzZWQgZGlyZWN0bHkuCnppcCA9IHsgdmVyc2lvbiA9ICIyLjQiLCBkZWZhdWx0LWZlYXR1cmVzID0gZmFsc2UsIGZlYXR1cmVzID0gWyJkZWZsYXRlIl0gfQpsb3BkZiA9IHsgdmVyc2lvbiA9ICIwLjM2IiwgZGVmYXVsdC1mZWF0dXJlcyA9IGZhbHNlIH0KIyBCdWlsdC1pbiBleHRyYWN0aW9uOiBUQVIgYW5kIFRBUi5HWiBhcmUgcmVhZCBoZXJlOyA3ei9SQVIgbmVlZCBhbiBleHRlcm5hbCB0b29sLgp0YXIgPSB7IHZlcnNpb24gPSAiMC40IiwgZGVmYXVsdC1mZWF0dXJlcyA9IGZhbHNlIH0KZmxhdGUyID0gIjEiCgpbdGFyZ2V0LidjZmcod2luZG93cyknLmJ1aWxkLWRlcGVuZGVuY2llc10Kd2lucmVzb3VyY2UgPSAiMC4xIgoKIyBSZWdpc3RlcmluZyB0aGlzIHByb2dyYW0gYXMgdGhlIGZvbGRlciBoYW5kbGVyIFdpbmRvd3Mgb3BlbnMgb24gYSBkb3VibGUKIyBjbGljay4gVGhlIGtleXMgbGl2ZSB1bmRlciBIS0VZX0NVUlJFTlRfVVNFUiwgc28gbm8gYWRtaW5pc3RyYXRvciByaWdodHMKIyBhcmUgbmVlZGVkLgpbdGFyZ2V0LidjZmcod2luZG93cyknLmRlcGVuZGVuY2llc10Kd2lucmVnID0gIjAuNTIiCnJhdy13aW5kb3ctaGFuZGxlID0gIjAuNiIKCltwcm9maWxlLnJlbGVhc2VdCm9wdC1sZXZlbCA9IDIK
+[package]
+name = "directory-file"
+version = "0.1.51"
+edition = "2021"
+description = "Directory File - a dual-pane desktop file manager, rebuilt from the evidence of a classic Windows file manager."
+
+[[bin]]
+name = "DirectoryFile"
+path = "src/main.rs"
+
+[dependencies]
+eframe = { version = "0.31", default-features = false, features = [
+    "default_fonts",
+    "glow",
+] }
+egui = "0.31"
+image = { version = "0.25", default-features = false, features = [
+    "png",
+    "jpeg",
+    "gif",
+    "bmp",
+] }
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+regex = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+# Built-in reading: EPUB/DOCX/CBZ are zip containers, PDF is parsed directly.
+zip = { version = "2.4", default-features = false, features = ["deflate"] }
+lopdf = { version = "0.36", default-features = false }
+# Built-in extraction: TAR and TAR.GZ are read here; 7z/RAR need an external tool.
+tar = { version = "0.4", default-features = false }
+flate2 = "1"
+
+[target.'cfg(windows)'.build-dependencies]
+winresource = "0.1"
+
+# Registering this program as the folder handler Windows opens on a double
+# click. The keys live under HKEY_CURRENT_USER, so no administrator rights
+# are needed.
+[target.'cfg(windows)'.dependencies]
+winreg = "0.52"
+raw-window-handle = "0.6"
+
+[profile.release]
+opt-level = 2
