@@ -23,11 +23,8 @@ pub struct ToolButton {
 /// it fall back to the default enabled state.
 pub const BUTTONS: &[ToolButton] = &[
     ToolButton { id: "new", zh: "新建", en: "New", shortcut: "F7", group: 0 },
-    ToolButton { id: "copy", zh: "复制", en: "Copy", shortcut: "F5", group: 0 },
-    ToolButton { id: "move", zh: "移动", en: "Move", shortcut: "F6", group: 0 },
-    ToolButton { id: "delete", zh: "删除", en: "Delete", shortcut: "Del", group: 0 },
-    ToolButton { id: "search", zh: "搜索", en: "Search", shortcut: "Alt+F7", group: 0 },
     ToolButton { id: "fast_search", zh: "全盘搜索", en: "Fast search", shortcut: "Ctrl+F", group: 0 },
+    ToolButton { id: "search", zh: "搜索", en: "Search", shortcut: "Alt+F7", group: 0 },
     ToolButton { id: "view", zh: "查看", en: "View", shortcut: "F3", group: 0 },
     ToolButton { id: "batch_rename", zh: "批量改名", en: "Batch rename", shortcut: "Ctrl+M", group: 0 },
     ToolButton { id: "audio", zh: "媒体标签", en: "Media tags", shortcut: "Ctrl+Shift+A", group: 0 },
@@ -251,10 +248,25 @@ mod tests {
     }
 
     #[test]
+    fn top_toolbar_excludes_copy_move_delete() {
+        for id in ["copy", "move", "delete"] {
+            assert!(!BUTTONS.iter().any(|b| b.id == id), "{id} must not be on the top toolbar");
+        }
+    }
+
+    #[test]
+    fn search_sits_next_to_fast_search() {
+        let ids: Vec<&str> = BUTTONS.iter().map(|b| b.id).collect();
+        let a = ids.iter().position(|x| *x == "search").unwrap();
+        let b = ids.iter().position(|x| *x == "fast_search").unwrap();
+        assert_eq!((a as isize - b as isize).abs(), 1);
+    }
+
+    #[test]
     fn round_trip_buttons_preserves_order_and_visibility() {
         let mut states = default_buttons();
-        states[2].enabled = false; // hide Move
-        states.swap(0, 1); // Copy before New
+        states[2].enabled = false; // hide Search
+        states.swap(0, 1); // Fast search before New
         let text = serialise_buttons(&states);
         let back = parse_buttons(&text);
         assert_eq!(back, states);
@@ -262,19 +274,20 @@ mod tests {
 
     #[test]
     fn parse_ignores_unknown_duplicates_and_garbage() {
-        let text = "# comment\nnew=1\nunknown=1\nnew=0\nnot a line\ndelete=no\n";
+        let text = "# comment\nnew=1\nunknown=1\nnew=0\nnot a line\nview=no\n";
         let s = parse_buttons(text);
         assert_eq!(s.iter().filter(|x| x.id == "new").count(), 1);
-        assert!(!s.iter().find(|x| x.id == "new").unwrap().enabled || true);
-        assert!(!s.iter().find(|x| x.id == "delete").unwrap().enabled);
+        // The first occurrence wins for duplicate ids.
+        assert!(s.iter().find(|x| x.id == "new").unwrap().enabled);
+        assert!(!s.iter().find(|x| x.id == "view").unwrap().enabled);
         // Every catalogued button is still present after normalisation.
         assert_eq!(s.len(), BUTTONS.len());
     }
 
     #[test]
     fn omitted_buttons_are_appended_enabled() {
-        let s = parse_buttons("copy=0\n");
-        assert_eq!(s[0].id, "copy");
+        let s = parse_buttons("search=0\n");
+        assert_eq!(s[0].id, "search");
         assert!(!s[0].enabled);
         assert_eq!(s[1].id, "new");
         assert!(s[1].enabled);

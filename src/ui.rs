@@ -267,6 +267,9 @@ pub enum Action {
     FastSearch,
     /// Copy or move an explicit list of paths to the other pane.
     TransferItems(Vec<PathBuf>, bool),
+    /// Move selected files/folders from pane `from` to the other pane; when
+    /// nothing is selected, move every entry of the source pane.
+    MovePaneContents { from: usize },
     ViewFile(Vec<PathBuf>),
     Properties(Vec<PathBuf>),
     CopyToOther(bool),

@@ -10,7 +10,7 @@ How to build and run
 Install Rust (https://rustup.rs), then in this folder:
 
     cargo build                 # compile
-    cargo test                  # 340 unit tests (3 slow/live checks are ignored)
+    cargo test                  # 347 unit tests (3 slow/live checks are ignored)
     cargo run -- --screenshot shots/now.png
                                 # draw the window once, save it as a PNG, exit
 
@@ -158,10 +158,11 @@ double click always opens instead of renaming: the rename waits 330 ms (just
 past egui's 0.3 s double-click window) and is cancelled by the second click.
 
 Ctrl+click adds files to the selection, Shift+click takes a range, and a drag
-selects a block. The middle column's 复制 / 移动 buttons (F5 / F6) copy or move
-the whole selection to the other pane - including files inside a folder that
-was opened in place - and the panes keep that selection when they are
-refreshed.
+selects a block. The middle column's two Move buttons (right→left and
+left→right) move the whole selection in that direction - including files
+inside a folder that was opened in place - or, when nothing is selected,
+every file and folder in the source pane. F5 / F6 still copy / move the
+selection to the other pane from the keyboard and Edit menu.
 
 Copy (Ctrl+C) and cut (Ctrl+X) put the files on the Windows clipboard, so
 they can be pasted into Explorer or any other program; paste (Ctrl+V) takes
@@ -192,12 +193,14 @@ reads its handlers when it starts, so the menu has
 change reach the desktop.
 
 The 40 px middle column between the two panes is split into an upper group of
-operation icons (search, view, copy, move, batch rename) and a lower group of
-document / media / picture / view icons. A symbolic transfer strip sits in the
-middle: L→R · R→L · SWP · CP→R · CP→L (SWP highlighted); hover any button for
-its explanation and shortcut. No prefix = display sync, CP = content copy,
+operation icons (search, view, new folder, move right→left, move left→right,
+batch rename) and a lower group of document / media / picture / view icons.
+Five symbolic transfer buttons are stacked in five rows in the middle:
+L→R, R→L, SWP, CP→R, CP→L (SWP highlighted); hover any button for its
+explanation and shortcut. No prefix = display sync, CP = content copy,
 SWP = swap, and the arrow points to the target side. The top toolbar stays on
-one compact row with small icons on every button.
+one compact row with small icons on every button; Copy, Move and Delete are no
+longer on it, and Search sits next to Fast search.
 
 Pane linking (View > Pane actions, command palette, transfer strip):
   Ctrl+Shift+L / R   L→R / R→L: mirror the current folder only (each pane keeps

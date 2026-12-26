@@ -20,6 +20,10 @@ pub enum Icon {
     NewFolder,
     Copy,
     Move,
+    /// Right-to-left move arrow (middle rail: right pane -> left pane).
+    MoveLeft,
+    /// Left-to-right move arrow (middle rail: left pane -> right pane).
+    MoveRight,
     Delete,
     Details,
     List,
@@ -166,10 +170,15 @@ pub fn paint_weighted(p: &Painter, icon: Icon, rect: Rect, c: Color32, weight: f
                 c,
             );
         }
-        Icon::Move => {
+        Icon::Move | Icon::MoveRight => {
             line(p, rect, (0.14, 0.5), (0.78, 0.5), w, c);
             poly(p, rect, &[(0.60, 0.32), (0.84, 0.5), (0.60, 0.68)], w, c);
             line(p, rect, (0.14, 0.28), (0.14, 0.72), w, c);
+        }
+        Icon::MoveLeft => {
+            line(p, rect, (0.22, 0.5), (0.86, 0.5), w, c);
+            poly(p, rect, &[(0.40, 0.32), (0.16, 0.5), (0.40, 0.68)], w, c);
+            line(p, rect, (0.86, 0.28), (0.86, 0.72), w, c);
         }
         Icon::Delete => {
             line(p, rect, (0.18, 0.28), (0.82, 0.28), w, c);

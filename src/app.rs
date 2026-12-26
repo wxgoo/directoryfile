@@ -1127,6 +1127,8 @@ fn draw_rail_group(
     gap: f32,
     actions: &mut Vec<Action>,
 ) {
+    let button_h = button_h
+        .min(((zone.height() - gap * 2.0) / commands.len().max(1) as f32).max(22.0));
     let total_h = commands.len() as f32 * (button_h + gap) - gap;
     let mut y = zone.top() + ((zone.height() - total_h).max(0.0) * 0.5);
     for (label, icon, shortcut, enabled, action) in commands {
@@ -2523,6 +2525,49 @@ impl App {
                     return;
                 }
                 self.transfer_to_other(ctx, items, moving);
+            }
+            Action::MovePaneContents { from } => {
+                if !self.dual || from > 1 {
+                    self.toast(ctx, if self.lang == lang::Lang::Zh {
+                        "请先开启双窗格"
+                    } else {
+                        "Enable dual panes first"
+                    }.to_string());
+                    return;
+                }
+                let (items, dest, src) = {
+                    let tab = self.panes[from].tab();
+                    let selected = tab.selected_paths();
+                    let items = if !selected.is_empty() {
+                        selected
+                    } else {
+                        tab.entries.iter().map(|e| e.path.clone()).collect()
+                    };
+                    (items, self.panes[1 - from].tab().path.clone(), tab.path.clone())
+                };
+                if dest == src {
+                    self.toast(ctx, if self.lang == lang::Lang::Zh {
+                        "两个窗格目录相同，无需移动"
+                    } else {
+                        "Both panes show the same folder"
+                    }.to_string());
+                    return;
+                }
+                if items.is_empty() {
+                    self.toast(ctx, lang::t(lang::Key::NothingSelected).to_string());
+                    return;
+                }
+                let conflicts = ops::find_conflicts(&items, &dest);
+                if conflicts.is_empty() {
+                    self.start_transfer(items, dest, true);
+                } else {
+                    self.dialog = Some(Dialog::Conflict {
+                        items,
+                        dest,
+                        moving: true,
+                        conflicts,
+                    });
+                }
             }
             Action::Copy => {
                 let items = self.panes[self.active].tab().selected_paths();
@@ -3962,9 +4007,6 @@ if std::env::var_os("FILEPILOT_EXTRACT_MENU_DEMO").is_some() {
             let tip = if btn.shortcut.is_empty() { label.clone() } else { btn.shortcut.to_string() };
             let (enabled, selected, action): (bool, bool, Option<Action>) = match btn.id {
                 "new" => (true, false, Some(Action::NewFolderDialog(PathBuf::new()))),
-                "copy" => (has_sel, false, Some(Action::CopyToOther(false))),
-                "move" => (has_sel, false, Some(Action::CopyToOther(true))),
-                "delete" => (has_sel, false, Some(Action::DeleteDialog(Vec::new()))),
                 "search" => (true, false, Some(Action::SearchFiles)),
                 "fast_search" => (true, false, Some(Action::FastSearch)),
                 "view" => (has_sel, false, Some(Action::ViewFile(Vec::new()))),
@@ -4060,8 +4102,29 @@ if std::env::var_os("FILEPILOT_EXTRACT_MENU_DEMO").is_some() {
         let upper: Vec<(&str, crate::icons::Icon, &str, bool, Action)> = vec![
             (lang::bi("搜索", "Search"), crate::icons::Icon::Search, "Alt+F7", true, Action::SearchFiles),
             (lang::bi("查看", "View"), crate::icons::Icon::View, "F3", has_sel, Action::ViewFile(Vec::new())),
-            (lang::bi("复制", "Copy"), crate::icons::Icon::Copy, "F5", has_sel, Action::CopyToOther(false)),
-            (lang::bi("移动", "Move"), crate::icons::Icon::Move, "F6", has_sel, Action::CopyToOther(true)),
+            (lang::bi("新建", "New folder"), crate::icons::Icon::NewFolder, "F7", true, Action::NewFolderDialog(PathBuf::new())),
+            (
+                lang::bi("移动右→左", "Move right to left"),
+                crate::icons::Icon::MoveLeft,
+                if lang::cur() == lang::Lang::Zh {
+                    "移动右边→左边：选中项移动，未选中则移动右边全部"
+                } else {
+                    "Move selected from right to left; all if nothing selected"
+                },
+                true,
+                Action::MovePaneContents { from: 1 },
+            ),
+            (
+                lang::bi("移动左→右", "Move left to right"),
+                crate::icons::Icon::MoveRight,
+                if lang::cur() == lang::Lang::Zh {
+                    "移动左边→右边：选中项移动，未选中则移动左边全部"
+                } else {
+                    "Move selected from left to right; all if nothing selected"
+                },
+                true,
+                Action::MovePaneContents { from: 0 },
+            ),
             (lang::bi("批量改名", "Rename"), crate::icons::Icon::BatchRename, "Ctrl+M", has_sel, Action::BatchRename(Vec::new())),
         ];
         let lower: Vec<(&str, crate::icons::Icon, &str, bool, Action)> = vec![
@@ -4073,12 +4136,14 @@ if std::env::var_os("FILEPILOT_EXTRACT_MENU_DEMO").is_some() {
         let gap = 3.0;
         let button_h = if bar.height() < 560.0 { 28.0 } else if bar.height() < 680.0 { 32.0 } else { 34.0 };
         let mid = bar.center().y;
+        // The five symbolic transfer buttons are stacked in 5 rows at the
+        // column's midpoint (~132 px high), so leave room above and below.
         let upper_zone = Rect::from_min_max(
             egui::pos2(bar.left(), bar.top()),
-            egui::pos2(bar.right(), mid - 24.0),
+            egui::pos2(bar.right(), mid - 72.0),
         );
         let lower_zone = Rect::from_min_max(
-            egui::pos2(bar.left(), mid + 24.0),
+            egui::pos2(bar.left(), mid + 72.0),
             egui::pos2(bar.right(), bar.bottom()),
         );
         draw_rail_group(ui, &painter, width, upper_zone, &upper, button_h, gap, actions);
@@ -4086,24 +4151,18 @@ if std::env::var_os("FILEPILOT_EXTRACT_MENU_DEMO").is_some() {
         bar
     }
 
-    /// The five symbolic pane-transfer actions, centred on the middle column
-    /// at its vertical midpoint. Drawn above the panes only when dual mode is on;
-    /// tooltips carry the full explanation so no caption eats vertical space.
+    /// The five symbolic pane-transfer actions, stacked in five rows inside the
+    /// 40 px middle column at its vertical midpoint. Drawn above the panes only
+    /// when dual mode is on; tooltips carry the full explanation so no caption
+    /// takes vertical space.
     fn transfer_strip(&self, ctx: &egui::Context, dock: Rect, actions: &mut Vec<Action>) {
         let items = transfer_specs(self.lang == lang::Lang::Zh);
-        let font = FontId::proportional(11.5);
-        let widths: Vec<f32> = items
-            .iter()
-            .map(|(s, _, _)| {
-                ctx.fonts(|f| {
-                    f.layout_no_wrap((*s).to_owned(), font.clone(), ui::TEXT()).size().x + 14.0
-                })
-                .max(38.0)
-            })
-            .collect();
+        let font = FontId::proportional(10.5);
+        let btn_w = 36.0;
+        let btn_h = 24.0;
         let gap = 3.0;
-        let total_w: f32 = widths.iter().sum::<f32>() + gap * 4.0 + 10.0;
-        let origin = egui::pos2(dock.center().x - total_w * 0.5, dock.center().y - 17.0);
+        let total_h = items.len() as f32 * btn_h + (items.len() - 1) as f32 * gap;
+        let origin = egui::pos2(dock.center().x - 20.0, dock.center().y - total_h * 0.5 - 2.0);
         egui::Area::new(egui::Id::new("pane_transfer_strip"))
             .fixed_pos(origin)
             .order(egui::Order::Middle)
@@ -4111,14 +4170,14 @@ if std::env::var_os("FILEPILOT_EXTRACT_MENU_DEMO").is_some() {
                 egui::Frame::NONE
                     .fill(ui::BG_TOOLBAR())
                     .stroke(Stroke::new(1.0, ui::BORDER()))
-                    .corner_radius(ui::cr(6))
-                    .inner_margin(egui::Margin::symmetric(5, 3))
+                    .corner_radius(ui::cr(5))
+                    .inner_margin(egui::Margin::symmetric(2, 2))
                     .show(ui, |ui| {
-                        ui.spacing_mut().item_spacing = Vec2::new(gap, 0.0);
-                        ui.horizontal(|ui| {
-                            for ((label, tip, action), w) in items.iter().zip(widths) {
+                        ui.spacing_mut().item_spacing = Vec2::new(0.0, gap);
+                        ui.vertical(|ui| {
+                            for (label, tip, action) in items.iter() {
                                 let (r, resp) =
-                                    ui.allocate_exact_size(Vec2::new(w, 24.0), Sense::click());
+                                    ui.allocate_exact_size(Vec2::new(btn_w, btn_h), Sense::click());
                                 let painter = ui.painter().clone();
                                 let is_swp = *label == "SWP";
                                 let down = resp.is_pointer_button_down_on();
@@ -8046,6 +8105,73 @@ mod pane_tests {
                 "{name} should have been copied to the other pane"
             );
         }
+        let _ = std::fs::remove_dir_all(&left);
+        let _ = std::fs::remove_dir_all(&right);
+    }
+
+    fn wait_transfer(app: &mut App, ctx: &egui::Context) {
+        for _ in 0..400 {
+            app.poll_job(ctx);
+            if app.job.is_none() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+    }
+
+    #[test]
+    fn move_pane_contents_right_to_left_moves_selection_only() {
+        let left = temp_folder("move-rl-left");
+        let right = temp_folder("move-rl-right");
+        for name in ["a.txt", "b.txt", "c.txt"] {
+            std::fs::write(right.join(name), b"x").unwrap();
+        }
+        std::fs::create_dir_all(right.join("sub")).unwrap();
+        let opts = Options::default();
+        let mut app = app_with(left.clone(), right.clone());
+        {
+            let tab = app.panes[1].tab_mut();
+            tab.reload(&opts);
+            tab.selected.insert(right.join("a.txt"));
+            tab.selected.insert(right.join("sub"));
+        }
+        let ctx = egui::Context::default();
+        app.apply(&ctx, Action::MovePaneContents { from: 1 });
+        wait_transfer(&mut app, &ctx);
+        assert!(left.join("a.txt").exists(), "selected file moved left");
+        assert!(left.join("sub").is_dir(), "selected folder moved left");
+        assert!(!right.join("a.txt").exists(), "source file removed");
+        assert!(!right.join("sub").exists(), "source folder removed");
+        assert!(right.join("b.txt").exists(), "unselected files stay put");
+        assert!(right.join("c.txt").exists(), "unselected files stay put");
+        let _ = std::fs::remove_dir_all(&left);
+        let _ = std::fs::remove_dir_all(&right);
+    }
+
+    #[test]
+    fn move_pane_contents_without_selection_moves_everything() {
+        let left = temp_folder("move-all-left");
+        let right = temp_folder("move-all-right");
+        for name in ["a.txt", "b.txt"] {
+            std::fs::write(right.join(name), b"x").unwrap();
+        }
+        std::fs::create_dir_all(right.join("folder")).unwrap();
+        std::fs::write(right.join("folder").join("deep.txt"), b"y").unwrap();
+        let mut app = app_with(left.clone(), right.clone());
+        let ctx = egui::Context::default();
+        assert!(app.panes[1].tab().selected.is_empty());
+        app.apply(&ctx, Action::MovePaneContents { from: 1 });
+        wait_transfer(&mut app, &ctx);
+        assert!(left.join("a.txt").exists());
+        assert!(left.join("b.txt").exists());
+        assert!(left.join("folder").join("deep.txt").exists());
+        assert_eq!(std::fs::read_dir(&right).unwrap().count(), 0, "right pane is empty");
+        // Reverse direction: left -> right, also with no selection.
+        app.apply(&ctx, Action::MovePaneContents { from: 0 });
+        wait_transfer(&mut app, &ctx);
+        assert_eq!(std::fs::read_dir(&left).unwrap().count(), 0, "left pane is empty");
+        assert!(right.join("a.txt").exists());
+        assert!(right.join("folder").join("deep.txt").exists());
         let _ = std::fs::remove_dir_all(&left);
         let _ = std::fs::remove_dir_all(&right);
     }
