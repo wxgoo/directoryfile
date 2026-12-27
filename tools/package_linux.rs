@@ -112,6 +112,15 @@ fn main() {
     for d in dirs {
         fs::create_dir_all(stage.join(d)).expect("create stage dir");
     }
+    // Debian control wraps Description continuation lines with a single space;
+    // a Rust `\` line continuation would swallow that leading space and make
+    // dpkg-deb reject the file, so build the field as joined lines instead.
+    let description = [
+        "Description: Two-pane file manager written in Rust",
+        " A dual-pane desktop file manager with tabs, batch renaming, preview,",
+        " built-in archive browsing, bookmarks and customizable shortcuts.",
+    ]
+    .join("\n");
     let control = format!(
         "Package: directoryfile\n\
          Version: {ver}\n\
@@ -120,9 +129,7 @@ fn main() {
          Section: utils\n\
          Priority: optional\n\
          Depends: libc6, libx11-6, libxkbcommon0, libgtk-3-0\n\
-         Description: Two-pane file manager written in Rust\n\
-         A dual-pane desktop file manager with tabs, batch renaming, preview,\n\
-         built-in archive browsing, bookmarks and customizable shortcuts.\n"
+         {description}\n"
     );
     fs::write(stage.join("DEBIAN/control"), control).expect("write control");
     copy_file(&bin, &stage.join("usr/bin/directoryfile"), 0o755);
@@ -135,14 +142,16 @@ fn main() {
         }
     }
     let deb = dist.join(format!("directoryfile_{ver}_{arch}.deb"));
-    if let Ok(status) = Command::new("dpkg-deb").arg("--build").arg(&stage).arg(&deb).status() {
-        if status.success() {
-            println!("deb: {}", deb.display());
-        } else {
-            println!("dpkg-deb failed; staged tree left at {}", stage.display());
+    match Command::new("dpkg-deb").arg("--build").arg(&stage).arg(&deb).status() {
+        Ok(status) if status.success() => println!("deb: {}", deb.display()),
+        Ok(status) => {
+            eprintln!("dpkg-deb failed ({status}); staged tree left at {}", stage.display());
+            std::process::exit(1);
         }
-    } else {
-        println!("dpkg-deb not found; staged tree left at {}", stage.display());
+        Err(e) => {
+            eprintln!("cannot run dpkg-deb ({e}); staged tree left at {}", stage.display());
+            std::process::exit(1);
+        }
     }
 
     // ---- RPM spec (openEuler / Kylin RPM) ------------------------------------
