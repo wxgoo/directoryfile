@@ -40,6 +40,7 @@ mod shell_integration;
 mod shell_menu;
 mod single_instance;
 mod sysicons;
+mod system_dirs;
 mod theme;
 mod toolbar_config;
 mod tools;

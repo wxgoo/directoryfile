@@ -1,6 +1,6 @@
 [package]
 name = "directory-file"
-version = "0.1.59"
+version = "0.1.60"
 edition = "2021"
 description = "Directory File - a dual-pane desktop file manager, rebuilt from the evidence of a classic Windows file manager."
 
@@ -40,6 +40,15 @@ winresource = "0.1"
 [target.'cfg(windows)'.dependencies]
 winreg = "0.52"
 raw-window-handle = "0.6"
+
+# winit needs an explicit backend on Linux/BSD (including Kylin/UOS).
+[target.'cfg(not(any(target_os = "windows", target_os = "macos")))'.dependencies]
+eframe = { version = "0.31", default-features = false, features = [
+    "default_fonts",
+    "glow",
+    "x11",
+    "wayland",
+] }
 
 [profile.release]
 opt-level = 2

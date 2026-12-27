@@ -17,7 +17,7 @@ figcaption { margin-top: 8px; font-size: 13px; color: #667; }
 </head>
 <body>
 <h1>Directory File 使用手册</h1>
-<p>版本 0.1.59 · 一个用 Rust + eframe/egui 编写的 Windows 双栏文件管理器。窗口、列表与图标均由程序自绘，不依赖 Windows 资源管理器，也不需要额外安装任何运行库。</p>
+<p>版本 0.1.60 · 一个用 Rust + eframe/egui 编写的跨平台双栏文件管理器，支持 Windows、Linux（含银河麒麟、统信 UOS、openEuler 等信创环境）与 macOS。窗口、列表与图标均由程序自绘，不依赖系统文件管理器，也不需要额外安装任何运行库。</p>
 
 <h2 id="start">快速开始</h2>
 
@@ -41,7 +41,7 @@ figcaption { margin-top: 8px; font-size: 13px; color: #667; }
 </ul>
 <figure>
 <img src="main.jpg" alt="Directory File 主界面">
-<figcaption>默认「糖果星愿」主题下的 0.1.59 主界面：紧凑顶栏带小图例且「全盘搜索」与「搜索」相邻；46px 中栏图标统一放大、上组含 L+📁 / R+📁 定向新建与剪刀移动，正中 5 行 →📁 / ←📁 / ⇄📁 / →⧉ / ←⧉ 组合图标；左右窗格底部状态栏均完整显示并含所在盘剩余空间</figcaption>
+<figcaption>默认「糖果星愿」主题下的 0.1.60 主界面：紧凑顶栏带小图例且「全盘搜索」与「搜索」相邻；46px 中栏图标统一放大、上组含 L+📁 / R+📁 定向新建与剪刀移动，正中 5 行 →📁 / ←📁 / ⇄📁 / →⧉ / ←⧉ 组合图标；左右窗格底部状态栏均完整显示并含所在盘剩余空间</figcaption>
 </figure>
 
 <h2 id="panes">双栏与导航</h2>
@@ -227,13 +227,41 @@ figcaption { margin-top: 8px; font-size: 13px; color: #667; }
 </table>
 <p>上表为默认快捷键，其中 18 项可在「工具 → 快捷键设置…」中重绑或禁用，也可启用 Vim 的 h/j/k/l 导航；详见<a href="#keybindings">自定义快捷键与 Vim 键位</a>。</p>
 
+<h3 id="system-dirs">系统目录可见性</h3>
+<p>「工具 → 系统目录可见性…」（命令面板输入 <code>system_dirs</code>）提供两组复选框：</p>
+<ul>
+<li><b>导航树特殊文件夹</b>：桌面、我的文档、下载、图片、音乐、视频、本地磁盘、回收站、网络。其中「我的文档」「下载」「桌面」「图片」「本地磁盘」「回收站」「网络」默认可见，「音乐」「视频」默认隐藏，可随时勾选。</li>
+<li><b>磁盘系统目录</b>：<code>$Recycle.Bin</code>、<code>System Volume Information</code>、<code>Recovery</code>、<code>.Trash</code> 默认隐藏；<code>Windows</code>、<code>Program Files</code>、<code>ProgramData</code>、<code>AppData</code>、Unix 的 <code>/usr</code> / <code>/etc</code> / <code>/var</code> 等默认可见，可逐个取消勾选。还可输入任意绝对路径点「添加」纳入管理。</li>
+</ul>
+<p><b>勾选含子目录</b>：勾选某个目录后，它与它的全部子目录都会显示；取消勾选则隐藏该目录及其整棵子树（文件列表与左侧导航树同步生效）。自定义绝对路径规则优先于名称规则，最深匹配祖先生效，因此可以在已隐藏的系统目录内单独放行某个子目录。设置即时生效并保存为 <code>system_dirs.txt</code>，提供「全选 / 全不选 / 恢复默认」。</p>
+
+<h2 id="platform">跨平台与信创</h2>
+
+<h3 id="platform-os">支持的系统与处理器</h3>
+<p>同一份源码可在 <b>Windows</b>、<b>Linux</b>（含银河麒麟、统信 UOS、openEuler，适配 UKUI / DDE / GNOME / KDE 桌面）与 <b>macOS</b> 上编译运行，覆盖 <b>x86_64</b>（兆芯、海光）、<b>aarch64</b>（鲲鹏、飞腾）与 <b>loongarch64</b>（龙芯）架构。持续集成在三个系统执行编译与单元测试，并对 aarch64、loongarch64 做交叉编译检查。</p>
+
+<h3 id="platform-unix">Unix 下的系统对接</h3>
+<table>
+<tr><th>能力</th><th>Windows</th><th>Linux / 信创</th><th>macOS</th></tr>
+<tr><td>回收站</td><td><code>$Recycle.Bin</code></td><td>FreeDesktop Trash（<code>~/.local/share/Trash</code>，与 UKUI / DDE / GNOME / KDE 回收站互通）</td><td><code>~/.Trash</code></td></tr>
+<tr><td>剪贴板文件互通</td><td>CF_HDROP</td><td><code>text/uri-list</code>（wl-copy / xclip）</td><td><code>osascript</code> 文件 URI</td></tr>
+<tr><td>打开方式 / 终端 / 提权</td><td>注册表 / cmd / PowerShell / UAC</td><td><code>xdg-mime</code> + <code>.desktop</code> / 常见终端 + <code>pkexec</code></td><td><code>open -a</code> / <code>osascript</code></td></tr>
+<tr><td>原生文件选择框</td><td>Win32 对话框</td><td><code>zenity</code> / <code>kdialog</code></td><td><code>osascript</code></td></tr>
+<tr><td>磁盘余量与主题</td><td>盘符 / 注册表</td><td><code>/proc/mounts</code> + <code>df</code> / GTK 设置</td><td><code>df</code> / <code>defaults</code></td></tr>
+<tr><td>自动更新、Win+E、Explorer 接管、UAC、IME 子类化</td><td>✅</td><td>干净降级（不写注册表，不启用 UAC）</td><td>干净降级</td></tr>
+</table>
+<p>双栏、标签、预览、批量改名、内置压缩与解压、压缩包当目录浏览、书签、自定义快捷键、操作日志、F4 文本编辑器等核心功能在三个平台完全一致。配置文件位于 Windows 的 <code>%APPDATA%\DirectoryFile</code>，以及 Linux / macOS 的 <code>$XDG_CONFIG_HOME/DirectoryFile</code>（默认 <code>~/.config/DirectoryFile</code>）。</p>
+
+<h3 id="platform-build">Linux / 信创安装</h3>
+<p>在目标架构上执行 <code>cargo build --release</code> 后运行 <code>rustc --edition 2021 -O tools/package_linux.rs -o package_linux &amp;&amp; ./package_linux</code>，可生成 <code>directoryfile.desktop</code> 启动器、<code>.deb</code> 安装包（Debian / 银河麒麟 / 统信 UOS）以及 <code>directoryfile.spec</code>（供 <code>rpmbuild -bb</code> 构建 openEuler / 麒麟 RPM）。安装后可执行文件为 <code>/usr/bin/directoryfile</code>，图标为 <code>/usr/share/icons/hicolor/256x256/apps/directoryfile.png</code>。Linux / macOS 版不提供 Windows 自动更新，请通过发行包或手动替换二进制升级。Linux 编译需要 X11 / Wayland 与 GTK 开发库，具体命令见 README.md。</p>
+
 <h2 id="system">系统与安全</h2>
 
-<h3 id="update">自动更新</h3>
-<p>顶部菜单栏的「⟳ 自动更新」按钮（或「关于 → 检查更新…」、命令面板「检查更新」）同时查询 GitHub 与 Gitee 上本项目的最新发布，自动挑选较新版本，经系统自带的 WinHTTP 下载 <code>DirectoryFile.exe</code> 并按发布说明中的 SHA-256 校验。确认无误后由内置更新助手等待窗口退出、把旧程序改名为 <code>.old</code>、放入新版本并重新启动（下次启动自动清理 <code>.old</code>）。程序位于 Program Files 等需要管理员权限的目录时会弹出 UAC 提示；下载或校验失败会在对话框说明原因并可重试；已经是最新版本时只提示一句。</p>
+<h3 id="update">自动更新（仅 Windows）</h3>
+<p>Windows 版顶部菜单栏的「⟳ 自动更新」按钮（或「关于 → 检查更新…」、命令面板「检查更新」）同时查询 GitHub 与 Gitee 上本项目的最新发布，自动挑选较新版本，经系统自带的 WinHTTP 下载 <code>DirectoryFile.exe</code> 并按发布说明中的 SHA-256 校验。确认无误后由内置更新助手等待窗口退出、把旧程序改名为 <code>.old</code>、放入新版本并重新启动（下次启动自动清理 <code>.old</code>）。程序位于 Program Files 等需要管理员权限的目录时会弹出 UAC 提示；下载或校验失败会在对话框说明原因并可重试；已经是最新版本时只提示一句。</p>
 
-<h3 id="permissions">管理员权限与 Shell 兼容</h3>
-<p>复制/移动/覆盖遇到需要管理员权限的位置（如 Program Files）时会提示并以管理员身份重试（UAC），在隐藏的管理员进程中完成。交给系统的一切路径都是普通 Windows 路径：去掉 <code>canonicalize()</code> 带来的 <code>\\?\</code> 前缀并正确加引号，因此「在文件管理器中显示」「打开」「在此处打开命令行」「用外部程序解压」都能真正生效。</p>
+<h3 id="permissions">管理员权限与 Shell 兼容（仅 Windows）</h3>
+<p>Windows 下复制/移动/覆盖遇到需要管理员权限的位置（如 Program Files）时会提示并以管理员身份重试（UAC），在隐藏的管理员进程中完成。交给系统的一切路径都是普通 Windows 路径：去掉 <code>canonicalize()</code> 带来的 <code>\\?\</code> 前缀并正确加引号，因此「在文件管理器中显示」「打开」「在此处打开命令行」「用外部程序解压」都能真正生效。</p>
 
 <h3 id="manual-window">使用手册</h3>
 <p>「关于 → 使用手册…」或命令面板输入 <code>manual</code> 打开本手册。左侧是按章节组织的树形目录，支持展开/折叠与关键字筛选；右侧直接渲染内嵌 HTML 内容，可点击文内链接跳转，也可用「上一节 / 下一节」顺序阅读。手册文件为 <code>docs/manual_zh.html</code> 与 <code>docs/manual_en.html</code>，随程序语言自动切换，完全离线可用。</p>

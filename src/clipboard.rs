@@ -303,7 +303,7 @@ pub fn files() -> Vec<PathBuf> {
     }
     #[cfg(not(windows))]
     {
-        Vec::new()
+        unix::files()
     }
 }
 
@@ -320,11 +320,11 @@ pub fn is_cut() -> bool {
     }
     #[cfg(not(windows))]
     {
-        false
+        unix::is_cut()
     }
 }
 
-/// Put files on the Windows clipboard.
+/// Put files on the clipboard (Windows CF_HDROP, or `text/uri-list` on Unix).
 pub fn set_files(items: &[PathBuf], cut: bool) -> bool {
     #[cfg(windows)]
     {
@@ -336,8 +336,159 @@ pub fn set_files(items: &[PathBuf], cut: bool) -> bool {
     }
     #[cfg(not(windows))]
     {
-        let _ = (items, cut);
-        false
+        unix::set_files(items, cut)
+    }
+}
+
+/// X11 / Wayland `text/uri-list` interoperability with other file managers.
+#[cfg(not(windows))]
+mod unix {
+    use super::*;
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    static CUT: AtomicBool = AtomicBool::new(false);
+
+    pub(super) fn is_cut() -> bool {
+        CUT.load(Ordering::Relaxed)
+    }
+
+    fn encode_path(path: &str) -> String {
+        const HEX: &[u8; 16] = b"0123456789ABCDEF";
+        let mut out = String::with_capacity(path.len());
+        for &b in path.as_bytes() {
+            if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b'~' | b'/' | b':') {
+                out.push(b as char);
+            } else {
+                out.push('%');
+                out.push(HEX[(b >> 4) as usize] as char);
+                out.push(HEX[(b & 0xf) as usize] as char);
+            }
+        }
+        out
+    }
+
+    fn decode_uri(text: &str) -> Option<PathBuf> {
+        let rest = text.trim().strip_prefix("file://")?;
+        let bytes = rest.as_bytes();
+        let mut out = Vec::with_capacity(bytes.len());
+        let mut i = 0;
+        while i < bytes.len() {
+            if bytes[i] == b'%' && i + 2 < bytes.len() {
+                if let (Some(h), Some(l)) = (
+                    (bytes[i + 1] as char).to_digit(16),
+                    (bytes[i + 2] as char).to_digit(16),
+                ) {
+                    out.push((h * 16 + l) as u8);
+                    i += 3;
+                    continue;
+                }
+            }
+            out.push(bytes[i]);
+            i += 1;
+        }
+        Some(PathBuf::from(String::from_utf8_lossy(&out).into_owned()))
+    }
+
+    #[cfg(target_os = "macos")]
+    pub(super) fn files() -> Vec<PathBuf> {
+        // Finder puts a file URL on the clipboard as «class furl».
+        let Ok(out) = std::process::Command::new("osascript")
+            .args(["-e", "POSIX path of (the clipboard as «class furl»)"])
+            .output()
+        else {
+            return Vec::new();
+        };
+        if !out.status.success() {
+            return Vec::new();
+        }
+        let text = String::from_utf8_lossy(&out.stdout);
+        let path = text.trim();
+        if path.is_empty() { Vec::new() } else { vec![PathBuf::from(path)] }
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    pub(super) fn files() -> Vec<PathBuf> {
+        let output = if std::env::var_os("WAYLAND_DISPLAY").is_some() {
+            std::process::Command::new("wl-paste")
+                .args(["--no-newline", "--type", "text/uri-list"])
+                .output()
+                .ok()
+        } else {
+            std::process::Command::new("xclip")
+                .args(["-selection", "clipboard", "-o", "-t", "text/uri-list"])
+                .output()
+                .ok()
+        };
+        let Some(out) = output else { return Vec::new() };
+        if !out.status.success() {
+            return Vec::new();
+        }
+        String::from_utf8_lossy(&out.stdout)
+            .lines()
+            .filter_map(decode_uri)
+            .collect()
+    }
+
+    #[cfg(target_os = "macos")]
+    pub(super) fn set_files(items: &[PathBuf], cut: bool) -> bool {
+        let Some(first) = items.first() else { return false };
+        let script = format!(
+            "set the clipboard to (POSIX file \"{}\") as «class furl»",
+            first.to_string_lossy().replace('\\', "\\\\").replace('"', "\\\"")
+        );
+        let ok = std::process::Command::new("osascript")
+            .arg("-e")
+            .arg(script)
+            .status()
+            .map(|s| s.success())
+            .unwrap_or(false);
+        CUT.store(ok && cut, Ordering::Relaxed);
+        ok
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    pub(super) fn set_files(items: &[PathBuf], cut: bool) -> bool {
+        if items.is_empty() {
+            return false;
+        }
+        let mut payload = String::new();
+        for item in items {
+            let abs = if item.is_absolute() {
+                item.clone()
+            } else {
+                std::env::current_dir().unwrap_or_default().join(item)
+            };
+            payload.push_str("file://");
+            payload.push_str(&encode_path(&abs.to_string_lossy()));
+            payload.push_str("\r\n");
+        }
+        let ok = if std::env::var_os("WAYLAND_DISPLAY").is_some() {
+            use std::io::Write;
+            std::process::Command::new("wl-copy")
+                .args(["--type", "text/uri-list"])
+                .stdin(std::process::Stdio::piped())
+                .spawn()
+                .and_then(|mut child| {
+                    child.stdin.take().unwrap().write_all(payload.as_bytes())?;
+                    child.wait()
+                })
+                .map(|s| s.success())
+                .unwrap_or(false)
+        } else {
+            use std::io::Write;
+            std::process::Command::new("xclip")
+                .args(["-selection", "clipboard", "-t", "text/uri-list"])
+                .stdin(std::process::Stdio::piped())
+                .spawn()
+                .and_then(|mut child| {
+                    child.stdin.take().unwrap().write_all(payload.as_bytes())?;
+                    child.wait()
+                })
+                .map(|s| s.success())
+                .unwrap_or(false)
+        };
+        CUT.store(ok && cut, Ordering::Relaxed);
+        ok
     }
 }
 

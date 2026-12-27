@@ -186,19 +186,12 @@ pub fn columns_global() -> ColumnConfig {
     }
 }
 
-fn state_dir() -> PathBuf {
-    std::env::var_os("APPDATA")
-        .map(PathBuf::from)
-        .unwrap_or_else(std::env::temp_dir)
-        .join("DirectoryFile")
-}
-
 pub fn toolbar_path() -> PathBuf {
-    state_dir().join("toolbar.txt")
+    crate::model::state_dir().join("toolbar.txt")
 }
 
 pub fn columns_path() -> PathBuf {
-    state_dir().join("columns.txt")
+    crate::model::state_dir().join("columns.txt")
 }
 
 /// A user-defined toolbar button that runs an external command (Double
@@ -210,7 +203,7 @@ pub struct UserCommand {
 }
 
 pub fn user_commands_path() -> PathBuf {
-    state_dir().join("user_commands.txt")
+    crate::model::state_dir().join("user_commands.txt")
 }
 
 pub fn load_user_commands() -> Vec<UserCommand> {

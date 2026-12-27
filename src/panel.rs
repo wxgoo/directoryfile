@@ -253,9 +253,9 @@ impl Tab {
                 (opts.show_hidden || !e.hidden)
                     && (!opts.hide_system_metadata || !e.system)
                     && matches_filter(&e.name, &self.filter)
-                    // The folders Windows keeps for itself stay out of the
-                    // list; the Recycle Bin has its own place in the tree.
-                    && !crate::model::is_system_folder(&e.name)
+                    // System-directory visibility switches (checked includes
+                    // subdirectories; unchecked hides the whole subtree).
+                    && crate::system_dirs::visible_in_list(&e.path)
             })
             .map(|(i, _)| i)
             .collect();
@@ -277,6 +277,7 @@ impl Tab {
             (opts.show_hidden || !e.hidden)
                 && (!opts.hide_system_metadata || !e.system)
                 && matches_filter(&e.name, &self.filter)
+                && crate::system_dirs::visible_in_list(&e.path)
         });
         sort_entries(
             &mut list,

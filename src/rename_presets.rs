@@ -49,15 +49,8 @@ pub fn serialise(presets: &[NamedPreset]) -> String {
     serde_json::to_string_pretty(presets).unwrap_or_else(|_| "[]".to_string())
 }
 
-fn state_dir() -> PathBuf {
-    std::env::var_os("APPDATA")
-        .map(PathBuf::from)
-        .unwrap_or_else(std::env::temp_dir)
-        .join("DirectoryFile")
-}
-
 pub fn path() -> PathBuf {
-    state_dir().join("rename_presets.json")
+    crate::model::state_dir().join("rename_presets.json")
 }
 
 pub fn load() -> Vec<NamedPreset> {

@@ -355,13 +355,7 @@ impl FastIndex {
     }
 
     fn cache_path() -> PathBuf {
-        let mut dir = std::env::var_os("APPDATA")
-            .map(PathBuf::from)
-            .unwrap_or_else(std::env::temp_dir);
-        dir.push("DirectoryFile");
-        dir.push("fast_index");
-        dir.push("index.dat");
-        dir
+        crate::model::state_dir().join("fast_index").join("index.dat")
     }
 
     /// Compact binary cache: magic(8) + version(u32) + count(u32) +
@@ -460,32 +454,51 @@ fn write_str(buf: &mut Vec<u8>, s: &str) {
 
 const REG_AUTO_UPDATE: &str = "AutoUpdate";
 
+#[cfg(windows)]
 fn auto_update_reg_path() -> Option<winreg::RegKey> {
-    #[cfg(windows)]
-    {
-        use winreg::enums::HKEY_CURRENT_USER;
-        let hkcu = winreg::RegKey::predef(HKEY_CURRENT_USER);
-        let (key, _) = hkcu
-            .create_subkey(r"Software\DirectoryFile\FastIndex")
-            .ok()?;
-        Some(key)
-    }
-    #[cfg(not(windows))]
-    {
-        None
-    }
+    use winreg::enums::HKEY_CURRENT_USER;
+    let hkcu = winreg::RegKey::predef(HKEY_CURRENT_USER);
+    let (key, _) = hkcu
+        .create_subkey(r"Software\DirectoryFile\FastIndex")
+        .ok()?;
+    Some(key)
+}
+
+#[cfg(not(windows))]
+fn auto_update_flag_file() -> PathBuf {
+    crate::model::state_dir().join("fast_index").join("autoupdate.txt")
 }
 
 fn load_auto_update() -> bool {
-    auto_update_reg_path()
-        .and_then(|k| k.get_value::<u32, _>(REG_AUTO_UPDATE).ok())
-        .unwrap_or(0)
-        != 0
+    #[cfg(windows)]
+    {
+        auto_update_reg_path()
+            .and_then(|k| k.get_value::<u32, _>(REG_AUTO_UPDATE).ok())
+            .unwrap_or(0)
+            != 0
+    }
+    #[cfg(not(windows))]
+    {
+        std::fs::read_to_string(auto_update_flag_file())
+            .map(|s| s.trim() == "1")
+            .unwrap_or(false)
+    }
 }
 
 fn save_auto_update(enabled: bool) {
-    if let Some(key) = auto_update_reg_path() {
-        let _ = key.set_value(REG_AUTO_UPDATE, &(enabled as u32));
+    #[cfg(windows)]
+    {
+        if let Some(key) = auto_update_reg_path() {
+            let _ = key.set_value(REG_AUTO_UPDATE, &(enabled as u32));
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        let path = auto_update_flag_file();
+        if let Some(dir) = path.parent() {
+            let _ = std::fs::create_dir_all(dir);
+        }
+        let _ = std::fs::write(path, if enabled { "1" } else { "0" });
     }
 }
 

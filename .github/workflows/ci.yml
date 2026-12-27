@@ -9,12 +9,14 @@ jobs:
   windows:
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - run: set -o pipefail; cargo check --all-targets 2>&1 | tee check.log
         shell: bash
-      - run: set -o pipefail; cargo test --locked 2>&1 | tee test.log
+      # These two tests inject real Win/Shift keys or use the shell Recycle Bin,
+      # which need an interactive desktop session that CI runners do not have.
+      - run: set -o pipefail; cargo test --locked -- --skip recycle::tests::undo_route_round_trips_a_real_file --skip ime::tests::win_held_shift_leaves_ime_untouched_for_snipping_tool 2>&1 | tee test.log
         shell: bash
       - name: Publish failure summary
         if: failure()
@@ -27,12 +29,15 @@ jobs:
             echo '```' >> "$GITHUB_STEP_SUMMARY"
             grep -n -C 5 -iE '^error|error\[|failed|panicked' "$f" | head -120 >> "$GITHUB_STEP_SUMMARY" || true
             echo '```' >> "$GITHUB_STEP_SUMMARY"
+            sed -r 's/\x1B\[[0-9;]*[a-zA-Z]//g' "$f" | grep -m 20 -E '^error(\[|:)|error\[E[0-9]+\]|^test .* FAILED|panicked at|cannot find|unresolved import|No such file' | while read -r line; do
+              echo "::error title=$f::${line:0:400}"
+            done || true
           done
 
   linux:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Install system libraries
         run: |
           sudo apt-get update
@@ -59,12 +64,15 @@ jobs:
             echo '```' >> "$GITHUB_STEP_SUMMARY"
             grep -n -C 5 -iE '^error|error\[|failed|panicked|No such file' "$f" | head -120 >> "$GITHUB_STEP_SUMMARY" || true
             echo '```' >> "$GITHUB_STEP_SUMMARY"
+            sed -r 's/\x1B\[[0-9;]*[a-zA-Z]//g' "$f" | grep -m 20 -E '^error(\[|:)|error\[E[0-9]+\]|^test .* FAILED|panicked at|cannot find|unresolved import|No such file' | while read -r line; do
+              echo "::error title=$f::${line:0:400}"
+            done || true
           done
 
   macos:
     runs-on: macos-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - run: set -o pipefail; cargo check --all-targets 2>&1 | tee check.log
@@ -79,4 +87,7 @@ jobs:
             echo '```' >> "$GITHUB_STEP_SUMMARY"
             grep -n -C 5 -iE '^error|error\[|failed|panicked' "$f" | head -120 >> "$GITHUB_STEP_SUMMARY" || true
             echo '```' >> "$GITHUB_STEP_SUMMARY"
+            sed -r 's/\x1B\[[0-9;]*[a-zA-Z]//g' "$f" | grep -m 20 -E '^error(\[|:)|error\[E[0-9]+\]|^test .* FAILED|panicked at|cannot find|unresolved import|No such file' | while read -r line; do
+              echo "::error title=$f::${line:0:400}"
+            done || true
           done

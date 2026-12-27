@@ -167,8 +167,7 @@ pub fn apps_for(path: &Path) -> Vec<OpenWithApp> {
     }
     #[cfg(not(target_os = "windows"))]
     {
-        let _ = path;
-        Vec::new()
+        unix_apps_for(path)
     }
 }
 
@@ -180,11 +179,124 @@ pub fn open_with(path: &Path, app: &OpenWithApp) {
     }
     #[cfg(not(target_os = "windows"))]
     {
-        let _ = app;
         #[cfg(target_os = "macos")]
-        let _ = std::process::Command::new("open").arg(path).spawn();
-        #[cfg(all(unix, not(target_os = "macos")))]
-        let _ = std::process::Command::new("xdg-open").arg(path).spawn();
+        {
+            if std::process::Command::new("open")
+                .arg("-a")
+                .arg(&app.name)
+                .arg(path)
+                .spawn()
+                .is_ok()
+            {
+                return;
+            }
+            let _ = std::process::Command::new("open").arg(path).spawn();
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            if app.id.ends_with(".desktop")
+                && std::process::Command::new("gtk-launch")
+                    .arg(&app.id)
+                    .arg(path)
+                    .spawn()
+                    .is_ok()
+            {
+                return;
+            }
+            let _ = std::process::Command::new("xdg-open").arg(path).spawn();
+        }
+    }
+}
+
+/// Read MIME associations from the FreeDesktop `.desktop` files used by
+/// UKUI / DDE / GNOME / KDE, so "Open with" offers real applications.
+#[cfg(not(target_os = "windows"))]
+fn unix_apps_for(path: &Path) -> Vec<OpenWithApp> {
+    #[cfg(target_os = "macos")]
+    {
+        let _ = path;
+        return Vec::new();
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let mime = std::process::Command::new("xdg-mime")
+            .args(["query", "filetype"])
+            .arg(path)
+            .output()
+            .ok()
+            .filter(|o| o.status.success())
+            .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+            .unwrap_or_default();
+        if mime.is_empty() {
+            return Vec::new();
+        }
+        let default_id = std::process::Command::new("xdg-mime")
+            .args(["query", "default", &mime])
+            .output()
+            .ok()
+            .filter(|o| o.status.success())
+            .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+            .unwrap_or_default();
+        let mut dirs: Vec<std::path::PathBuf> = Vec::new();
+        if let Some(home) = std::env::var_os("HOME") {
+            dirs.push(std::path::PathBuf::from(home).join(".local/share/applications"));
+        }
+        if let Some(data) = std::env::var_os("XDG_DATA_HOME") {
+            let p = std::path::PathBuf::from(data).join("applications");
+            if !dirs.contains(&p) {
+                dirs.push(p);
+            }
+        }
+        dirs.push(std::path::PathBuf::from("/usr/share/applications"));
+        let mut out: Vec<OpenWithApp> = Vec::new();
+        let mut seen: Vec<String> = Vec::new();
+        for dir in dirs {
+            let Ok(entries) = std::fs::read_dir(&dir) else { continue };
+            for entry in entries.flatten() {
+                let p = entry.path();
+                if p.extension().and_then(|e| e.to_str()) != Some("desktop") {
+                    continue;
+                }
+                let id = p.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+                if seen.contains(&id) {
+                    continue;
+                }
+                let Ok(text) = std::fs::read_to_string(&p) else { continue };
+                let mut name = None;
+                let mut exec = None;
+                let mut mimes = String::new();
+                for line in text.lines() {
+                    if let Some(v) = line.strip_prefix("Name=") {
+                        if name.is_none() {
+                            name = Some(v.trim().to_string());
+                        }
+                    } else if let Some(v) = line.strip_prefix("Exec=") {
+                        if exec.is_none() {
+                            exec = Some(v.trim().to_string());
+                        }
+                    } else if let Some(v) = line.strip_prefix("MimeType=") {
+                        mimes.push_str(v);
+                    }
+                }
+                if name.is_none() || (!mimes.contains(&mime) && id != default_id) {
+                    continue;
+                }
+                seen.push(id.clone());
+                out.push(OpenWithApp {
+                    name: name.unwrap_or_else(|| id.clone()),
+                    id,
+                    exe: exec,
+                });
+                if out.len() >= 24 {
+                    break;
+                }
+            }
+        }
+        out.sort_by(|a, b| {
+            let rank = |id: &str| if id == default_id { 0 } else { 1 };
+            rank(&a.id).cmp(&rank(&b.id)).then_with(|| a.name.cmp(&b.name))
+        });
+        out
     }
 }
 
@@ -667,10 +779,16 @@ mod tests {
 
     #[test]
     fn extension_is_lowercased_without_dot() {
-        assert_eq!(extension_key(Path::new("C:\\a\\Photo.JPG")), Some("jpg".into()));
+        assert_eq!(
+            extension_key(&Path::new("C:").join("a").join("Photo.JPG")),
+            Some("jpg".into())
+        );
         assert_eq!(extension_key(Path::new("archive.tar.gz")), Some("gz".into()));
-        assert_eq!(extension_key(Path::new("C:\\README")), None);
-        assert_eq!(extension_key(Path::new("C:\\dir.name\\file")), None);
+        assert_eq!(extension_key(&Path::new("C:").join("README")), None);
+        assert_eq!(
+            extension_key(&Path::new("C:").join("dir.name").join("file")),
+            None
+        );
     }
 
     #[test]

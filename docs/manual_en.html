@@ -17,7 +17,7 @@ figcaption { margin-top: 8px; font-size: 13px; color: #667; }
 </head>
 <body>
 <h1>Directory File User Manual</h1>
-<p>Version 0.1.59 · A Windows two-pane file manager written in Rust with eframe/egui. The window, lists and icons are drawn by the program itself; it does not rely on Windows Explorer or any external runtime.</p>
+<p>Version 0.1.60 · A cross-platform two-pane file manager written in Rust with eframe/egui, supporting Windows, Linux (including Kylin, UOS and openEuler) and macOS. The window, lists and icons are drawn by the program itself; it does not rely on the system file manager or any external runtime.</p>
 
 <h2 id="start">Getting started</h2>
 
@@ -41,7 +41,7 @@ figcaption { margin-top: 8px; font-size: 13px; color: #667; }
 </ul>
 <figure>
 <img src="main.jpg" alt="Directory File main window">
-<figcaption>0.1.59 main window in the default Candy stars theme: compact icon-led top bar with Fast search next to Search; the 46 px middle column with uniformly enlarged icons, L+📁 / R+📁 directional new folder and scissors moves above five stacked →📁 / ←📁 / ⇄📁 / →⧉ / ←⧉ icons; both bottom status bars visible with free drive space</figcaption>
+<figcaption>0.1.60 main window in the default Candy stars theme: compact icon-led top bar with Fast search next to Search; the 46 px middle column with uniformly enlarged icons, L+📁 / R+📁 directional new folder and scissors moves above five stacked →📁 / ←📁 / ⇄📁 / →⧉ / ←⧉ icons; both bottom status bars visible with free drive space</figcaption>
 </figure>
 
 <h2 id="panes">Panes and navigation</h2>
@@ -227,13 +227,41 @@ figcaption { margin-top: 8px; font-size: 13px; color: #667; }
 </table>
 <p>These are the defaults; 18 commands can be rebound or disabled in Tools → Customize shortcuts..., and Vim h/j/k/l navigation can be enabled there. See <a href="#keybindings">Custom shortcuts and Vim keys</a>.</p>
 
+<h3 id="system-dirs">System directory visibility</h3>
+<p>Tools &gt; System directory visibility... (command palette: <code>system_dirs</code>) offers two checkbox groups:</p>
+<ul>
+<li><b>Navigation tree places</b>: Desktop, Documents, Downloads, Pictures, Music, Videos, local disks, Recycle Bin and Network. Desktop, Documents, Downloads, Pictures, local disks, Recycle Bin and Network are visible by default; Music and Videos are hidden until checked.</li>
+<li><b>Disk system directories</b>: <code>$Recycle.Bin</code>, <code>System Volume Information</code>, <code>Recovery</code> and <code>.Trash</code> are hidden by default; <code>Windows</code>, <code>Program Files</code>, <code>ProgramData</code>, <code>AppData</code> and Unix <code>/usr</code>, <code>/etc</code>, <code>/var</code> are visible by default. You can also add any absolute path.</li>
+</ul>
+<p><b>Checking includes subdirectories:</b> a checked directory and all of its subdirectories stay visible; unchecking hides the whole subtree in both file lists and the navigation tree. Custom absolute-path rules override name rules, with the deepest matching ancestor winning, so a single subdirectory can be allowed inside a hidden system directory. Changes apply immediately and are saved to <code>system_dirs.txt</code>, with All / None / Reset defaults buttons.</p>
+
+<h2 id="platform">Cross-platform and Xinchuang</h2>
+
+<h3 id="platform-os">Supported systems and CPUs</h3>
+<p>The same source builds on <b>Windows</b>, <b>Linux</b> (including Kylin, UOS and openEuler, with UKUI / DDE / GNOME / KDE desktops) and <b>macOS</b>, on <b>x86_64</b> (Zhaoxin / Hygon), <b>aarch64</b> (Kunpeng / Feiteng) and <b>loongarch64</b> (Loongson). CI checks and tests all three systems and cross-checks aarch64 and loongarch64.</p>
+
+<h3 id="platform-unix">Unix desktop integration</h3>
+<table>
+<tr><th>Feature</th><th>Windows</th><th>Linux / Xinchuang</th><th>macOS</th></tr>
+<tr><td>Recycle Bin</td><td><code>$Recycle.Bin</code></td><td>FreeDesktop Trash (<code>~/.local/share/Trash</code>, shared with UKUI / DDE / GNOME / KDE)</td><td><code>~/.Trash</code></td></tr>
+<tr><td>Clipboard file exchange</td><td>CF_HDROP</td><td><code>text/uri-list</code> (wl-copy / xclip)</td><td><code>osascript</code> file URIs</td></tr>
+<tr><td>Open with / terminal / elevation</td><td>Registry / cmd / PowerShell / UAC</td><td><code>xdg-mime</code> + <code>.desktop</code> / common terminals + <code>pkexec</code></td><td><code>open -a</code> / <code>osascript</code></td></tr>
+<tr><td>Native file picker</td><td>Win32 dialogs</td><td><code>zenity</code> / <code>kdialog</code></td><td><code>osascript</code></td></tr>
+<tr><td>Disk space and theme detection</td><td>Drive letters / registry</td><td><code>/proc/mounts</code> + <code>df</code> / GTK settings</td><td><code>df</code> / <code>defaults</code></td></tr>
+<tr><td>Auto-update, Win+E, Explorer replacement, UAC, IME subclass</td><td>✅</td><td>Cleanly disabled (no registry writes)</td><td>Cleanly disabled</td></tr>
+</table>
+<p>Core features — dual panes, tabs, preview, batch renaming, built-in archiving and extraction, archive browsing, bookmarks, custom shortcuts, operations log and the F4 text editor — behave identically on all three platforms. Settings live in <code>%APPDATA%\DirectoryFile</code> on Windows and <code>$XDG_CONFIG_HOME/DirectoryFile</code> (default <code>~/.config/DirectoryFile</code>) on Linux and macOS.</p>
+
+<h3 id="platform-build">Linux / Xinchuang installation</h3>
+<p>After <code>cargo build --release</code> on the target architecture, run <code>rustc --edition 2021 -O tools/package_linux.rs -o package_linux &amp;&amp; ./package_linux</code> to produce a <code>directoryfile.desktop</code> launcher, a <code>.deb</code> package (Debian / Kylin / UOS) and <code>directoryfile.spec</code> for <code>rpmbuild -bb</code> (openEuler / Kylin RPM). The binary installs to <code>/usr/bin/directoryfile</code> and the icon to <code>/usr/share/icons/hicolor/256x256/apps/directoryfile.png</code>. Linux / macOS builds do not use the Windows auto-updater; upgrade via your package manager or by replacing the binary. Linux builds need X11 / Wayland and GTK development libraries; see README.md for the exact command.</p>
+
 <h2 id="system">System and safety</h2>
 
-<h3 id="update">Automatic update</h3>
+<h3 id="update">Automatic update (Windows only)</h3>
 <p>The "⟳ Auto update" button in the top bar (also About &gt; Check for updates and the command palette) queries both GitHub and Gitee for the latest release, picks the newer one, downloads <code>DirectoryFile.exe</code> via WinHTTP and verifies its SHA-256 against the release notes. A hidden helper waits for the window to exit, renames the old program to <code>.old</code>, installs the new build and restarts it (cleaning <code>.old</code> on the next start). Protected locations such as Program Files trigger a UAC prompt. Failures are explained in a dialog with a retry button; when already up to date a single line says so.</p>
 
-<h3 id="permissions">Administrator rights and Shell compatibility</h3>
-<p>When a copy, move or overwrite needs administrator rights (such as Program Files), the program offers to retry elevated via UAC in a hidden helper process. Every path handed to the system is a plain Windows path: the <code>\\?\</code> prefix added by <code>canonicalize()</code> is stripped and paths are quoted, so "Show in File Explorer", "Open", "Open terminal here" and external extraction all work reliably.</p>
+<h3 id="permissions">Administrator rights and Shell compatibility (Windows only)</h3>
+<p>On Windows, when a copy, move or overwrite needs administrator rights (such as Program Files), the program offers to retry elevated via UAC in a hidden helper process. Every path handed to the system is a plain Windows path: the <code>\\?\</code> prefix added by <code>canonicalize()</code> is stripped and paths are quoted, so "Show in File Explorer", "Open", "Open terminal here" and external extraction all work reliably.</p>
 
 <h3 id="manual-window">User manual</h3>
 <p>Open <b>About &gt; User manual...</b> or type <code>manual</code> in the command palette. A collapsible chapter tree with keyword filtering sits on the left, while the right pane renders the embedded HTML content with in-document links and Previous / Next section navigation. The sources are <code>docs/manual_zh.html</code> and <code>docs/manual_en.html</code>, selected automatically by the program language and available fully offline.</p>

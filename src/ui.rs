@@ -325,6 +325,8 @@ pub enum Action {
     ExtractFromArchive(Vec<PathBuf>, PathBuf),
     /// Open the safe, reversible shell integration / default file manager dialog.
     ShellIntegration,
+    /// Open the system / special directory visibility settings dialog.
+    SystemDirs,
     /// Execute a folder-sync plan produced by the compare window.
     SyncFiles(Vec<crate::compare::SyncOp>),
     /// A command id chosen in the palette; `apply` maps it back to an Action.
@@ -1052,7 +1054,10 @@ fn drive_picker(
                 .width(rect.width())
                 .show_ui(ui, |ui| {
                     for drive in crate::drives::drives() {
+                        #[cfg(windows)]
                         let chosen = current == Some(drive.letter);
+                        #[cfg(not(windows))]
+                        let chosen = here.starts_with(&drive.root);
                         let row = ui.horizontal(|ui| {
                             let (dot, _) =
                                 ui.allocate_exact_size(Vec2::splat(8.0), Sense::hover());
@@ -1125,12 +1130,7 @@ fn status_bar(ui: &mut egui::Ui, tab: &Tab, rect: Rect, active: bool) {
     };
     // Oxide Explorer shows free disk space in the status bar. Derive it from
     // the drive that holds this pane's current directory.
-    let drive_free = crate::drives::drive_of(&tab.path)
-        .and_then(|letter| {
-            crate::drives::drives()
-                .into_iter()
-                .find(|d| d.letter == letter)
-        })
+    let drive_free = crate::drives::drive_for_path(&tab.path)
         .and_then(|d| {
             d.free.map(|free| {
                 format!(
@@ -3560,50 +3560,45 @@ fn tree_node(
         // order Windows Explorer uses, minus the shell folders nobody opens.
         let mut children: Vec<(String, PathBuf, TreeIcon)> = Vec::new();
         if model::is_this_pc(path) {
-            for (label, folder, kind) in [
-                (
-                    lang::bi("桌面", "Desktop"),
-                    model::known_folder("desktop"),
-                    TreeIcon::Desktop,
-                ),
-                (
-                    lang::bi("文档", "Documents"),
-                    model::known_folder("documents"),
-                    TreeIcon::Folder,
-                ),
-                (
-                    lang::bi("下载", "Downloads"),
-                    model::known_folder("downloads"),
-                    TreeIcon::Folder,
-                ),
-                (
-                    lang::bi("图片", "Pictures"),
-                    model::known_folder("pictures"),
-                    TreeIcon::Folder,
-                ),
+            use crate::system_dirs::special_visible;
+            for (id, label, folder, kind) in [
+                ("desktop", lang::bi("桌面", "Desktop"), model::known_folder("desktop"), TreeIcon::Desktop),
+                ("documents", lang::bi("文档", "Documents"), model::known_folder("documents"), TreeIcon::Folder),
+                ("downloads", lang::bi("下载", "Downloads"), model::known_folder("downloads"), TreeIcon::Folder),
+                ("pictures", lang::bi("图片", "Pictures"), model::known_folder("pictures"), TreeIcon::Folder),
+                ("music", lang::bi("音乐", "Music"), model::known_folder("music"), TreeIcon::Folder),
+                ("videos", lang::bi("视频", "Videos"), model::known_folder("videos"), TreeIcon::Folder),
             ] {
-                children.push((label.to_string(), folder, kind));
+                if special_visible(id) {
+                    children.push((label.to_string(), folder, kind));
+                }
             }
-            for drive in crate::drives::drives() {
-                let label = if lang::cur() == lang::Lang::Zh {
-                    format!("本地磁盘 ({})", drive.short())
-                } else {
-                    format!("Local Disk ({})", drive.short())
-                };
-                children.push((label, drive.root, TreeIcon::Drive));
+            if special_visible("drives") {
+                for drive in crate::drives::drives() {
+                    let label = if lang::cur() == lang::Lang::Zh {
+                        format!("本地磁盘 ({})", drive.short())
+                    } else {
+                        format!("Local Disk ({})", drive.short())
+                    };
+                    children.push((label, drive.root, TreeIcon::Drive));
+                }
             }
             // The Recycle Bin sits above the network, the way a file manager
             // puts it: what was deleted, and what can be brought back.
-            children.push((
-                lang::bi("回收站", "Recycle Bin").to_string(),
-                PathBuf::from(model::RECYCLE_BIN),
-                TreeIcon::Recycle,
-            ));
-            children.push((
-                lang::bi("网络", "Network").to_string(),
-                PathBuf::from("\\\\ "),
-                TreeIcon::Folder,
-            ));
+            if special_visible("recycle_bin") {
+                children.push((
+                    lang::bi("回收站", "Recycle Bin").to_string(),
+                    PathBuf::from(model::RECYCLE_BIN),
+                    TreeIcon::Recycle,
+                ));
+            }
+            if special_visible("network") {
+                children.push((
+                    lang::bi("网络", "Network").to_string(),
+                    PathBuf::from("\\\\ "),
+                    TreeIcon::Folder,
+                ));
+            }
         } else if let Ok(rd) = std::fs::read_dir(path) {
             for item in rd.flatten() {
                 let p = item.path();
@@ -3612,9 +3607,9 @@ fn tree_node(
                 let is_link = ft.as_ref().map(|t| t.is_symlink()).unwrap_or(false);
                 if is_dir && !is_link {
                     let n = item.file_name().to_string_lossy().to_string();
-                    // The folders Windows keeps for itself are noise here:
-                    // the Recycle Bin has its own entry in the tree.
-                    if n.starts_with('.') || model::is_system_folder(&n) {
+                    // Hidden dot-folders and unchecked system directories
+                    // (including their subdirectories) stay out of the tree.
+                    if n.starts_with('.') || !crate::system_dirs::visible_in_list(&p) {
                         continue;
                     }
                     children.push((n, p, TreeIcon::Folder));
@@ -4384,6 +4379,7 @@ mod tests {
         assert_eq!(chain[0].0, lang::bi("此电脑", "This PC"));
     }
 
+    #[cfg(windows)]
     #[test]
     fn breadcrumb_chain_is_this_pc_then_drive_then_folders() {
         // A normal path starts at This PC, then the drive, then each folder,
@@ -4468,17 +4464,24 @@ mod tests {
     fn tree_path_tracing_matches_ancestors_not_siblings() {
         // The whole ancestor chain is highlighted, and component boundaries
         // are respected so "UsersX" is never treated as under "Users".
-        let current = Path::new("C:\\Users\\anan\\Documents\\work");
-        assert!(super::tree_on_path(current, Path::new("C:\\")));
-        assert!(super::tree_on_path(current, Path::new("C:\\Users")));
-        assert!(super::tree_on_path(current, Path::new("C:\\Users\\anan\\Documents")));
-        assert!(super::tree_on_path(current, current)); // the leaf itself
-        assert!(!super::tree_on_path(current, Path::new("C:\\Users\\anon")));
-        assert!(!super::tree_on_path(current, Path::new("D:\\Users")));
-        // A trailing separator and case differences are normalised away.
+        let c = Path::new("C:");
+        let current = c.join("Users").join("anan").join("Documents").join("work");
+        assert!(super::tree_on_path(&current, c));
+        assert!(super::tree_on_path(&current, &c.join("Users")));
+        assert!(super::tree_on_path(&current, &c.join("Users").join("anan").join("Documents")));
+        assert!(super::tree_on_path(&current, &current)); // the leaf itself
+        assert!(!super::tree_on_path(&current, &c.join("Users").join("anon")));
+        assert!(!super::tree_on_path(&current, &Path::new("D:").join("Users")));
+        // A trailing separator is normalised away; case is only ignored on
+        // Windows (Unix paths are case-sensitive).
         assert!(super::tree_on_path(
-            Path::new("C:\\Users\\anan\\"),
-            Path::new("c:\\users")
+            &c.join("Users").join("anan").join(""),
+            &c.join("users")
+        ));
+        #[cfg(windows)]
+        assert!(super::tree_on_path(
+            &c.join("Users").join("anan").join(""),
+            &Path::new("c:").join("users")
         ));
     }
 

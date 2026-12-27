@@ -33,9 +33,21 @@ pub struct Drive {
 }
 
 impl Drive {
-    /// `C:` — the short name a button can show.
+    /// `C:` on Windows, or the mount point (`/`, `/mnt/data`) on Unix.
     pub fn short(&self) -> String {
-        format!("{}:", self.letter)
+        #[cfg(windows)]
+        {
+            format!("{}:", self.letter)
+        }
+        #[cfg(not(windows))]
+        {
+            let text = self.root.to_string_lossy();
+            if text == "/" {
+                text.into_owned()
+            } else {
+                text.trim_end_matches('/').to_string()
+            }
+        }
     }
 
     /// `C:  120.4 GB free of 465.8 GB`, or just `C:` when the system won't say.
@@ -68,11 +80,38 @@ pub fn drive_of(path: &Path) -> Option<char> {
     Some(letter.to_ascii_uppercase())
 }
 
-/// Every drive this computer reports, in letter order.
+/// Every drive this computer reports, in letter order (or mount-point order).
 pub fn drives() -> Vec<Drive> {
     let mut out = windows_drives();
+    #[cfg(windows)]
     out.sort_by_key(|d| d.letter);
+    #[cfg(not(windows))]
+    out.sort_by(|a, b| a.root.cmp(&b.root));
     out
+}
+
+/// The drive or mount point that holds `path`, used for free-space display.
+pub fn drive_for_path(path: &Path) -> Option<Drive> {
+    #[cfg(windows)]
+    {
+        let letter = drive_of(path)?;
+        drives().into_iter().find(|d| d.letter == letter)
+    }
+    #[cfg(not(windows))]
+    {
+        let mut best: Option<Drive> = None;
+        for drive in drives() {
+            if path.starts_with(&drive.root) {
+                let better = best.as_ref().map(|b| {
+                    drive.root.components().count() > b.root.components().count()
+                }).unwrap_or(true);
+                if better {
+                    best = Some(drive);
+                }
+            }
+        }
+        best
+    }
 }
 
 #[cfg(windows)]
@@ -115,14 +154,77 @@ fn windows_drives() -> Vec<Drive> {
 }
 
 #[cfg(not(windows))]
+fn unix_disk_usage(path: &Path) -> (Option<u64>, Option<u64>) {
+    let mount = path.to_string_lossy();
+    #[cfg(target_os = "macos")]
+    let args = ["-Pk", &mount];
+    #[cfg(not(target_os = "macos"))]
+    let args = ["-PB1", "--", &mount];
+    let Ok(out) = std::process::Command::new("df").args(args).output() else {
+        return (None, None);
+    };
+    if !out.status.success() {
+        return (None, None);
+    }
+    let text = String::from_utf8_lossy(&out.stdout);
+    let mut lines = text.lines();
+    lines.next(); // header
+    let Some(line) = lines.next() else { return (None, None) };
+    let cols: Vec<&str> = line.split_whitespace().collect();
+    if cols.len() < 4 {
+        return (None, None);
+    }
+    let scale: u64 = if cfg!(target_os = "macos") { 1024 } else { 1 };
+    let total = cols[1].parse::<u64>().ok().map(|n| n.saturating_mul(scale));
+    let free = cols[3].parse::<u64>().ok().map(|n| n.saturating_mul(scale));
+    (free, total)
+}
+
+#[cfg(not(windows))]
 fn windows_drives() -> Vec<Drive> {
-    vec![Drive {
-        letter: '/',
-        root: PathBuf::from("/"),
-        kind: DriveKind::Other,
-        free: None,
-        total: None,
-    }]
+    let mut roots: Vec<PathBuf> = Vec::new();
+    if let Ok(text) = std::fs::read_to_string("/proc/mounts") {
+        for line in text.lines() {
+            let cols: Vec<&str> = line.split_whitespace().collect();
+            if cols.len() < 3 {
+                continue;
+            }
+            let (fs, mount) = (cols[2], cols[1]);
+            if !mount.starts_with('/') {
+                continue;
+            }
+            let virtual_fs = matches!(
+                fs,
+                "tmpfs" | "devtmpfs" | "proc" | "sysfs" | "cgroup" | "cgroup2"
+                    | "devpts" | "securityfs" | "pstore" | "efivarfs" | "bpf"
+                    | "tracefs" | "debugfs" | "mqueue" | "hugetlbfs" | "autofs"
+                    | "overlay" | "squashfs"
+            ) && mount != "/";
+            if virtual_fs {
+                continue;
+            }
+            let root = PathBuf::from(mount.replace("\\040", " "));
+            if root.is_dir() && !roots.contains(&root) {
+                roots.push(root);
+            }
+        }
+    }
+    if roots.is_empty() {
+        roots.push(PathBuf::from("/"));
+    }
+    roots
+        .into_iter()
+        .map(|root| {
+            let (free, total) = unix_disk_usage(&root);
+            Drive {
+                letter: '/',
+                root,
+                kind: DriveKind::Fixed,
+                free,
+                total,
+            }
+        })
+        .collect()
 }
 
 #[cfg(windows)]
@@ -190,6 +292,7 @@ mod tests {
         );
     }
 
+    #[cfg(windows)]
     #[test]
     fn a_drive_describes_itself_with_and_without_space_figures() {
         let quiet = Drive {

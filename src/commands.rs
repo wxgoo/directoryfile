@@ -117,6 +117,7 @@ pub const ALL: &[Command] = &[
     Command { id: "customize_toolbar", zh: "自定义工具栏与列", en: "Customize toolbar and columns", shortcut: "", category: Category::Options },
     Command { id: "customize_keybindings", zh: "快捷键设置", en: "Customize shortcuts", shortcut: "", category: Category::Options },
     Command { id: "operation_log", zh: "操作日志", en: "Operations log", shortcut: "", category: Category::Tools },
+    Command { id: "system_dirs", zh: "系统目录可见性", en: "System directory visibility", shortcut: "", category: Category::Options },
     Command { id: "set_lang", zh: "切换中英文", en: "Switch language", shortcut: "", category: Category::Options },
     Command { id: "theme", zh: "切换主题", en: "Cycle theme", shortcut: "", category: Category::Options },
     Command { id: "check_update", zh: "检查更新", en: "Check for updates", shortcut: "", category: Category::Options },

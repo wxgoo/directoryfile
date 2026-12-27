@@ -99,6 +99,9 @@ pub fn register_context(ctx: &egui::Context) {
     let _ = EGUI_CTX.set(ctx.clone());
 }
 
+#[cfg(not(windows))]
+pub fn register_context(_ctx: &egui::Context) {}
+
 /// Move shortcuts captured by the native subclass into this frame's egui
 /// input. Call before the app's keyboard handler.
 pub fn inject_shortcuts(ctx: &egui::Context) {
@@ -129,6 +132,9 @@ pub fn install_for_window(cc: &eframe::CreationContext<'_>) {
     };
     unsafe { install(win32.hwnd.get() as *mut std::ffi::c_void) };
 }
+
+#[cfg(not(windows))]
+pub fn install_for_window(_cc: &eframe::CreationContext<'_>) {}
 
 #[cfg(windows)]
 mod win {

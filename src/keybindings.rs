@@ -50,15 +50,8 @@ pub fn default_for(id: &str) -> &'static str {
         .unwrap_or("")
 }
 
-fn state_dir() -> PathBuf {
-    std::env::var_os("APPDATA")
-        .map(PathBuf::from)
-        .unwrap_or_else(std::env::temp_dir)
-        .join("DirectoryFile")
-}
-
 pub fn file() -> PathBuf {
-    state_dir().join("keybindings.txt")
+    crate::model::state_dir().join("keybindings.txt")
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -172,7 +165,7 @@ impl KeyBindings {
     }
 
     pub fn save(&self) {
-        let dir = state_dir();
+        let dir = crate::model::state_dir();
         if std::fs::create_dir_all(&dir).is_err() {
             return;
         }

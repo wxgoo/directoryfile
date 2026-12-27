@@ -79,8 +79,37 @@ fn ext_with_dot(path: &Path) -> String {
         .unwrap_or_default()
 }
 
+/// Run a zenity / kdialog / osascript picker and return the chosen path(s).
+#[cfg(not(windows))]
+fn unix_picker(program: &str, args: &[&str]) -> Option<Vec<PathBuf>> {
+    let output = std::process::Command::new(program).args(args).output().ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    let text = String::from_utf8_lossy(&output.stdout);
+    let separator = if program == "zenity" { '|' } else { '\n' };
+    let paths: Vec<PathBuf> = text
+        .split(separator)
+        .map(|s| s.trim())
+        .filter(|s| !s.is_empty())
+        .map(PathBuf::from)
+        .collect();
+    if paths.is_empty() { None } else { Some(paths) }
+}
+
+#[cfg(not(windows))]
+fn file_filter_args(filter_name: &str, filter_ext: &str) -> String {
+    let patterns: Vec<String> = filter_ext
+        .split(',')
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(|s| if s == "*" { "*".to_string() } else { format!("*.{}", s.trim_start_matches("*.")) })
+        .collect();
+    format!("{filter_name} | {}", patterns.join(" "))
+}
+
 /// 调用 Windows 原生打开/保存文件对话框（comdlg32），返回选中的路径。
-/// 非 Windows 平台返回 None（界面会提示该平台暂不支持原生对话框）。
+/// Linux/BSD 用 zenity / kdialog，macOS 用 osascript。
 pub fn pick_native_file(
     save: bool,
     title: &str,
@@ -181,8 +210,48 @@ pub fn pick_native_file(
     }
     #[cfg(not(windows))]
     {
-        let _ = (save, title, filter_name, filter_ext, default_name);
-        None
+        #[cfg(target_os = "macos")]
+        {
+            let mut script = if save {
+                format!("POSIX path of (choose file name with prompt \"{title}\"")
+            } else {
+                format!("POSIX path of (choose file with prompt \"{title}\"")
+            };
+            if !save && filter_ext != "*" {
+                let types: Vec<String> = filter_ext
+                    .split(',')
+                    .filter(|s| !s.is_empty() && *s != "*")
+                    .map(|s| format!("\"{}\"", s.trim()))
+                    .collect();
+                script.push_str(&format!(" of type {{{}}}", types.join(",")));
+            }
+            if save && !default_name.is_empty() {
+                script.push_str(&format!(" default name \"{default_name}\""));
+            }
+            script.push(')');
+            return unix_picker("osascript", &["-e", &script])
+                .and_then(|mut v| v.pop());
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            let filter = file_filter_args(filter_name, filter_ext);
+            if let Some(paths) = unix_picker(
+                "zenity",
+                &[
+                    "--file-selection",
+                    &format!("--title={title}"),
+                    &format!("--file-filter={filter}"),
+                    &format!("--filename={default_name}"),
+                    if save { "--save" } else { "--multiple" },
+                ],
+            ) {
+                return paths.into_iter().next();
+            }
+            let mode = if save { "--getsavefilename" } else { "--getopenfilename" };
+            let dialog = format!("{title} | {filter}");
+            unix_picker("kdialog", &[mode, &dialog, default_name])
+                .and_then(|mut v| v.pop())
+        }
     }
 }
 
@@ -276,8 +345,23 @@ pub fn pick_native_files(title: &str, filter_name: &str, filter_ext: &str) -> Ve
     }
     #[cfg(not(windows))]
     {
-        let _ = (title, filter_name, filter_ext);
-        Vec::new()
+        #[cfg(target_os = "macos")]
+        {
+            let script = format!("POSIX path of (choose file with prompt \"{title}\" multiple selections allowed true)");
+            unix_picker("osascript", &["-e", &script]).unwrap_or_default()
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            let filter = file_filter_args(filter_name, filter_ext);
+            unix_picker(
+                "zenity",
+                &["--file-selection", &format!("--title={title}"), &format!("--file-filter={filter}"), "--multiple"],
+            )
+            .or_else(|| {
+                unix_picker("kdialog", &["--getopenfilename", &title, &filter, "--multiple"])
+            })
+            .unwrap_or_default()
+        }
     }
 }
 
@@ -329,8 +413,17 @@ pub fn pick_native_folder(title: &str) -> Option<PathBuf> {
     }
     #[cfg(not(windows))]
     {
-        let _ = title;
-        None
+        #[cfg(target_os = "macos")]
+        {
+            let script = format!("POSIX path of (choose folder with prompt \"{title}\")");
+            unix_picker("osascript", &["-e", &script]).and_then(|mut v| v.pop())
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            unix_picker("zenity", &["--file-selection", "--directory", &format!("--title={title}")])
+                .or_else(|| unix_picker("kdialog", &["--getexistingdirectory", &title]))
+                .and_then(|mut v| v.pop())
+        }
     }
 }
 

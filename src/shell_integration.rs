@@ -135,19 +135,19 @@ struct ValueBackup {
     bytes: Vec<u8>,
 }
 
-#[cfg(windows)]
+#[cfg_attr(not(windows), allow(dead_code))]
 const CLASSES: &str = r"Software\Classes";
-#[cfg(windows)]
+#[cfg_attr(not(windows), allow(dead_code))]
 const WIN_E_KEY: &str = r"CLSID\{52205fd8-5dfb-447d-801a-d0b52f2e83e1}\shell\opennewwindow\command";
-#[cfg(windows)]
+#[cfg_attr(not(windows), allow(dead_code))]
 const FOLDER_OPEN_KEY: &str = r"Folder\shell\open\command";
-#[cfg(windows)]
+#[cfg_attr(not(windows), allow(dead_code))]
 const CONTEXT_OPEN_KEY: &str = r"Directory\shell\DirectoryFile.Open";
-#[cfg(windows)]
+#[cfg_attr(not(windows), allow(dead_code))]
 const CONTEXT_OPEN_COMMAND_KEY: &str = r"Directory\shell\DirectoryFile.Open\command";
-#[cfg(windows)]
+#[cfg_attr(not(windows), allow(dead_code))]
 const EXPLORER_HATCH_KEY: &str = r"Directory\shell\DirectoryFile.ExplorerOpen";
-#[cfg(windows)]
+#[cfg_attr(not(windows), allow(dead_code))]
 const EXPLORER_HATCH_COMMAND_KEY: &str = r"Directory\shell\DirectoryFile.ExplorerOpen\command";
 
 /// Serializes registry mutations so a temporary reveal bypass can never race
@@ -156,11 +156,7 @@ const EXPLORER_HATCH_COMMAND_KEY: &str = r"Directory\shell\DirectoryFile.Explore
 static INTEGRATION_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 fn backup_file() -> PathBuf {
-    let base = std::env::var_os("APPDATA")
-        .map(PathBuf::from)
-        .unwrap_or_else(std::env::temp_dir);
-    base.join("DirectoryFile")
-        .join("shell_integration_backup.json")
+    crate::model::state_dir().join("shell_integration_backup.json")
 }
 
 fn load_backup() -> Backup {

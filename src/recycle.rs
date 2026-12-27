@@ -282,7 +282,7 @@ fn copy_dir(from: &Path, to: &Path) -> Result<(), String> {
 #[cfg(not(windows))]
 mod unix {
     use super::*;
-    use chrono::{Local, NaiveDateTime};
+    use chrono::{Local, NaiveDateTime, TimeZone};
 
     /// The user's trash root.
     pub(super) fn root() -> Option<PathBuf> {
@@ -482,14 +482,16 @@ mod unix {
                 .file_name()
                 .map(|n| n.to_string_lossy().to_string())
                 .unwrap_or_else(|| stem.clone());
+            let size = dir_size(&data);
+            let is_dir = data.is_dir();
             out.push(Entry {
                 name,
                 original,
                 info: path,
                 data,
                 deleted,
-                size: dir_size(&data),
-                is_dir: data.is_dir(),
+                size,
+                is_dir,
             });
         }
         out.sort_by(|a, b| b.deleted.cmp(&a.deleted));

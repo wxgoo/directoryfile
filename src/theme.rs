@@ -674,7 +674,36 @@ fn system_prefers_dark() -> bool {
 
 #[cfg(not(windows))]
 fn system_prefers_dark() -> bool {
-    false
+    #[cfg(target_os = "macos")]
+    {
+        std::process::Command::new("defaults")
+            .args(["read", "-g", "AppleInterfaceStyle"])
+            .output()
+            .map(|o| String::from_utf8_lossy(&o.stdout).trim() == "Dark")
+            .unwrap_or(false)
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        // GTK settings file covers UKUI / DDE / Xfce / MATE; gsettings covers GNOME.
+        if let Some(home) = std::env::var_os("HOME") {
+            let ini = std::path::PathBuf::from(home)
+                .join(".config/gtk-3.0/settings.ini");
+            if let Ok(text) = std::fs::read_to_string(ini) {
+                if text.lines().any(|l| {
+                    let l = l.trim();
+                    l.starts_with("gtk-application-prefer-dark-theme")
+                        && l.split('=').nth(1).map(|v| v.trim() == "1" || v.trim() == "true").unwrap_or(false)
+                }) {
+                    return true;
+                }
+            }
+        }
+        std::process::Command::new("gsettings")
+            .args(["get", "org.gnome.desktop.interface", "color-scheme"])
+            .output()
+            .map(|o| String::from_utf8_lossy(&o.stdout).to_ascii_lowercase().contains("dark"))
+            .unwrap_or(false)
+    }
 }
 
 fn night_now() -> bool {
@@ -751,10 +780,7 @@ pub fn next() -> Theme {
 }
 
 fn config_path() -> PathBuf {
-    let dir = std::env::var_os("APPDATA")
-        .map(PathBuf::from)
-        .unwrap_or_else(std::env::temp_dir);
-    dir.join("DirectoryFile").join("theme.txt")
+    crate::model::state_dir().join("theme.txt")
 }
 
 static SESSION_OVERRIDE: AtomicUsize = AtomicUsize::new(0);

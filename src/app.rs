@@ -64,10 +64,6 @@ pub fn run(
         {
             viewport = viewport.with_window_level(egui::WindowLevel::AlwaysOnBottom);
         }
-        #[cfg(target_os = "macos")]
-        {
-            viewport = viewport.with_activate_ignoring_other_apps(false);
-        }
     } else {
         // A file manager wants the whole screen: the window opens maximized.
         // No inner size is set here - a size would take the window out of the
@@ -212,6 +208,10 @@ enum Dialog {
     ShellIntegration {
         enabled: Vec<crate::shell_integration::Scope>,
         message: Option<String>,
+    },
+    /// Checkboxes for which system / special directories are visible.
+    SystemDirs {
+        custom_path: String,
     },
     /// Automatic update: checking, downloading, or reporting why it failed.
     Update {
@@ -2954,6 +2954,11 @@ impl App {
                     new_command: String::new(),
                 });
             }
+            Action::SystemDirs => {
+                self.dialog = Some(Dialog::SystemDirs {
+                    custom_path: String::new(),
+                });
+            }
             Action::ShellIntegration => {
                 use crate::shell_integration::{Scope, ScopeState};
                 let st = crate::shell_integration::status();
@@ -3149,6 +3154,7 @@ impl App {
             "customize_toolbar" => Action::CustomizeToolbar,
             "customize_keybindings" => Action::CustomizeKeybindings,
             "operation_log" => Action::OperationLog,
+            "system_dirs" => Action::SystemDirs,
             "set_lang" => Action::SetLang(if self.lang == lang::Lang::Zh {
                 lang::Lang::En
             } else {
@@ -4179,6 +4185,14 @@ impl App {
                             "",
                         ) {
                             actions.push(Action::CustomizeKeybindings);
+                            ui.close_menu();
+                        }
+                        if ui::menu_item(
+                            ui,
+                            &lang::bi("系统目录可见性…", "System directory visibility..."),
+                            "",
+                        ) {
+                            actions.push(Action::SystemDirs);
                             ui.close_menu();
                         }
                         if ui::menu_item(
@@ -5570,6 +5584,130 @@ if std::env::var_os("FILEPILOT_EXTRACT_MENU_DEMO").is_some() {
                             Err(e) => *message = Some(e),
                         }
                     }
+                    if !win_open
+                        || close_clicked
+                        || ctx.input(|i| i.key_pressed(egui::Key::Escape))
+                    {
+                        close = true;
+                    }
+                }
+                Dialog::SystemDirs { custom_path } => {
+                    let en = cur_lang == lang::Lang::En;
+                    let mut win_open = true;
+                    let mut close_clicked = false;
+                    let mut cfg = crate::system_dirs::config_mut();
+                    Self::dialog_window(
+                        lang::bi("系统目录可见性", "System directory visibility"),
+                        &mut win_open,
+                        ctx,
+                        [720.0, 540.0],
+                        [440.0, 340.0],
+                    )
+                    .show(ctx, |ui| {
+                        ui.label(
+                            egui::RichText::new(lang::bi(
+                                "勾选的目录及其全部子目录均可见；取消勾选则隐藏该目录及其子目录。更改即时生效并自动保存。",
+                                "Checked directories and all their subdirectories are visible; unchecked ones hide their whole subtree. Changes apply immediately and are saved automatically.",
+                            ))
+                            .small()
+                            .weak(),
+                        );
+                        ui.separator();
+                        ui.columns(2, |cols| {
+                            let left = &mut cols[0];
+                            left.strong(lang::bi("导航树特殊文件夹", "Navigation tree places"));
+                            left.add_space(4.0);
+                            left.horizontal(|h| {
+                                if h.button(lang::bi("全选", "All")).clicked() {
+                                    cfg.set_all_special(true);
+                                }
+                                if h.button(lang::bi("全不选", "None")).clicked() {
+                                    cfg.set_all_special(false);
+                                }
+                            });
+                            egui::ScrollArea::vertical().max_height(300.0).show(left, |ui| {
+                                let items: Vec<(&'static str, bool, &'static str)> = cfg.special
+                                    .iter()
+                                    .map(|s| (s.id, s.visible, if en { s.en } else { s.zh }))
+                                    .collect();
+                                for (id, mut checked, label) in items {
+                                    if ui.checkbox(&mut checked, label).changed() {
+                                        cfg.set_special(id, checked);
+                                    }
+                                }
+                            });
+
+                            let right = &mut cols[1];
+                            right.strong(lang::bi("磁盘系统目录", "Disk system directories"));
+                            right.add_space(4.0);
+                            right.horizontal(|h| {
+                                if h.button(lang::bi("全选", "All")).clicked() {
+                                    cfg.set_all_system(true);
+                                }
+                                if h.button(lang::bi("全不选", "None")).clicked() {
+                                    cfg.set_all_system(false);
+                                }
+                            });
+                            egui::ScrollArea::vertical().max_height(300.0).show(right, |ui| {
+                                let items: Vec<(&'static str, bool, &'static str)> = cfg.system
+                                    .iter()
+                                    .map(|s| (s.name, s.visible, if en { s.en } else { s.zh }))
+                                    .collect();
+                                for (name, mut checked, label) in items {
+                                    if ui.checkbox(&mut checked, label).changed() {
+                                        cfg.set_system(name, checked);
+                                    }
+                                }
+                                if !cfg.custom.is_empty() {
+                                    ui.separator();
+                                    ui.label(
+                                        egui::RichText::new(lang::bi("自定义路径", "Custom paths"))
+                                            .small()
+                                            .strong(),
+                                    );
+                                    let paths: Vec<PathBuf> =
+                                        cfg.custom.iter().map(|c| c.path.clone()).collect();
+                                    for path in paths {
+                                        let mut visible = cfg.custom.iter()
+                                            .find(|c| c.path == path)
+                                            .map(|c| c.visible)
+                                            .unwrap_or(true);
+                                        ui.horizontal(|h| {
+                                            if h.checkbox(&mut visible, path.to_string_lossy()).changed() {
+                                                cfg.set_custom(&path, visible);
+                                            }
+                                            if h.small_button("×").on_hover_text(if en {
+                                                "Remove"
+                                            } else {
+                                                "移除"
+                                            }).clicked() {
+                                                cfg.remove_custom(&path);
+                                            }
+                                        });
+                                    }
+                                }
+                            });
+                        });
+                        ui.separator();
+                        ui.horizontal(|ui| {
+                            ui.label(lang::bi("添加目录：", "Add path:"));
+                            let response = ui.text_edit_singleline(custom_path);
+                            let add = ui.button(lang::bi("添加", "Add")).clicked();
+                            if add || (response.lost_focus()
+                                && ui.input(|i| i.key_pressed(egui::Key::Enter)))
+                            {
+                                if cfg.add_custom(custom_path) {
+                                    custom_path.clear();
+                                }
+                            }
+                            if ui.button(lang::bi("恢复默认", "Reset defaults")).clicked() {
+                                cfg.reset();
+                            }
+                            if ui.button(lang::bi("关闭", "Close")).clicked() {
+                                close_clicked = true;
+                            }
+                        });
+                    });
                     if !win_open
                         || close_clicked
                         || ctx.input(|i| i.key_pressed(egui::Key::Escape))
@@ -9169,6 +9307,7 @@ mod pane_tests {
     /// file system hands the path back with the `\\?\` prefix and a
     /// different case - otherwise the tree expands the whole drive chain
     /// and the side panel fills up with folders.
+    #[cfg(windows)]
     #[test]
     fn a_folder_in_the_desktop_is_recognised_through_the_extended_prefix() {
         let desktop = model::known_folder("desktop");

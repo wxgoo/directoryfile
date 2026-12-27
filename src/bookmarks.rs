@@ -8,15 +8,8 @@ use std::path::{Path, PathBuf};
 
 pub const MAX_BOOKMARKS: usize = 100;
 
-fn state_dir() -> PathBuf {
-    std::env::var_os("APPDATA")
-        .map(PathBuf::from)
-        .unwrap_or_else(std::env::temp_dir)
-        .join("DirectoryFile")
-}
-
 pub fn file() -> PathBuf {
-    state_dir().join("bookmarks.txt")
+    crate::model::state_dir().join("bookmarks.txt")
 }
 
 /// Case-insensitive, trailing-slash-insensitive key for deduplication.
@@ -63,7 +56,7 @@ pub fn load() -> Vec<PathBuf> {
 }
 
 pub fn save(list: &[PathBuf]) {
-    let dir = state_dir();
+    let dir = crate::model::state_dir();
     if std::fs::create_dir_all(&dir).is_err() {
         return;
     }

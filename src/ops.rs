@@ -413,8 +413,8 @@ pub fn open_terminal(dir: &Path, shell: TerminalShell, admin: bool) -> Result<()
     }
     #[cfg(not(windows))]
     {
-        let _ = (dir, shell, admin);
-        Err("只有 Windows 才能打开命令提示符或 PowerShell。".into())
+        let _ = shell;
+        unix_open_terminal(dir, admin)
     }
 }
 
@@ -426,8 +426,94 @@ pub fn run_as_admin(path: &Path) -> Result<(), String> {
     }
     #[cfg(not(windows))]
     {
-        let _ = path;
-        Err("只有 Windows 才能以管理员身份运行。".into())
+        unix_run_as_admin(path)
+    }
+}
+
+/// Quote a string for a POSIX shell (`sh -c`), for osascript / pkexec.
+#[cfg(not(windows))]
+#[allow(dead_code)]
+fn quote_sh(text: &str) -> String {
+    format!("'{}'", text.replace('\'', "'\\''"))
+}
+
+#[cfg(not(windows))]
+fn unix_open_terminal(dir: &Path, admin: bool) -> Result<(), String> {
+    #[cfg(target_os = "macos")]
+    {
+        let mut cmd = std::process::Command::new("osascript");
+        if admin {
+            let script = format!(
+                "do shell script \"open -a Terminal {}\" with administrator privileges",
+                quote_sh(&dir.to_string_lossy())
+            );
+            cmd.arg("-e").arg(script);
+        } else {
+            let mut open = std::process::Command::new("open");
+            open.arg("-a").arg("Terminal").arg(dir);
+            return open.spawn().map(|_| ()).map_err(|e| e.to_string());
+        }
+        cmd.spawn().map(|_| ()).map_err(|e| e.to_string())
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let dir_text = dir.to_string_lossy().to_string();
+        // Covers GNOME, UKUI (Kylin), DDE (UOS), KDE, Xfce, LXQt and generic X11.
+        let candidates: [(&str, Vec<String>); 11] = [
+            ("gnome-terminal", vec!["--working-directory".into(), dir_text.clone()]),
+            ("deepin-terminal", vec!["--working-directory".into(), dir_text.clone()]),
+            ("mate-terminal", vec!["--working-directory".into(), dir_text.clone()]),
+            ("xfce4-terminal", vec!["--working-directory".into(), dir_text.clone()]),
+            ("tilix", vec!["--working-directory".into(), dir_text.clone()]),
+            ("konsole", vec!["--workdir".into(), dir_text.clone()]),
+            ("kitty", vec![]),
+            ("alacritty", vec![]),
+            ("wezterm", vec!["start".into(), "--cwd".into(), dir_text.clone()]),
+            ("lxterminal", vec![]),
+            ("xterm", vec![]),
+        ];
+        let mut tried = Vec::new();
+        for (prog, args) in candidates {
+            let mut cmd = std::process::Command::new(if admin { "pkexec" } else { prog });
+            if admin {
+                cmd.arg(prog);
+            }
+            cmd.args(&args).current_dir(dir);
+            if cmd.spawn().is_ok() {
+                return Ok(());
+            }
+            tried.push(prog);
+        }
+        Err(format!("未找到可用的终端模拟器（已尝试 {}）", tried.join(" / ")))
+    }
+}
+
+#[cfg(not(windows))]
+fn unix_run_as_admin(path: &Path) -> Result<(), String> {
+    let plain = crate::model::plain_path(path);
+    #[cfg(target_os = "macos")]
+    {
+        let script = format!(
+            "do shell script \"open {}\" with administrator privileges",
+            quote_sh(&plain.to_string_lossy())
+        );
+        std::process::Command::new("osascript")
+            .arg("-e")
+            .arg(script)
+            .spawn()
+            .map(|_| ())
+            .map_err(|e| e.to_string())
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mut cmd = std::process::Command::new("pkexec");
+        if path.is_file() && std::fs::metadata(path).map(|m| m.permissions().mode() & 0o111 != 0).unwrap_or(false) {
+            cmd.arg(&plain);
+        } else {
+            cmd.arg("xdg-open").arg(&plain);
+        }
+        cmd.spawn().map(|_| ()).map_err(|e| format!("pkexec 提权失败: {e}"))
     }
 }
 
@@ -1197,6 +1283,7 @@ mod tests {
         );
     }
 
+    #[cfg(windows)]
     #[test]
     fn shell_error_codes_become_readable_messages() {
         assert!(shell_error_message(5).contains("拒绝访问"));
@@ -1250,14 +1337,19 @@ mod tests {
 
     #[test]
     fn entries_cannot_escape_the_destination() {
-        let dest = Path::new("C:/out");
-        assert!(safe_join(dest, "../evil.txt").is_none());
-        assert!(safe_join(dest, "a/../../evil.txt").is_none());
-        assert!(safe_join(dest, "C:/evil.txt").is_none());
-        assert_eq!(
-            safe_join(dest, "docs/readme.txt"),
-            Some(PathBuf::from("C:/out/docs/readme.txt"))
-        );
+        let (dest, abs_evil, expected) = if cfg!(windows) {
+            (
+                PathBuf::from("C:/out"),
+                "C:/evil.txt",
+                PathBuf::from("C:/out/docs/readme.txt"),
+            )
+        } else {
+            (PathBuf::from("/out"), "/evil.txt", PathBuf::from("/out/docs/readme.txt"))
+        };
+        assert!(safe_join(&dest, "../evil.txt").is_none());
+        assert!(safe_join(&dest, "a/../../evil.txt").is_none());
+        assert!(safe_join(&dest, abs_evil).is_none());
+        assert_eq!(safe_join(&dest, "docs/readme.txt"), Some(expected));
     }
 
     #[test]
@@ -1385,6 +1477,7 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
     }
 
+    #[cfg(windows)]
     #[test]
     fn a_permanent_delete_copes_with_the_verbatim_path_form() {
         let dir = temp_dir("verbatim");

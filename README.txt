@@ -402,6 +402,39 @@ DirectoryFile.exe). Registry values are never written, and other programs'
 verbs under the same keys are left alone. Nothing else in the program
 changes the shell registry.
 
+System directory visibility
+---------------------------
+Tools > System directory visibility... opens two checkbox groups: navigation
+tree places (Desktop, Documents, Downloads, Pictures, Music, Videos, local
+disks, Recycle Bin, Network) and disk system directories (Windows, Program
+Files, $Recycle.Bin, System Volume Information, Unix system folders, plus any
+custom absolute paths you add). A checked directory is visible together with
+all of its subdirectories; an unchecked directory hides its entire subtree.
+Settings apply immediately and are saved in system_dirs.txt.
+
+Cross-platform and Xinchuang (since v0.1.60)
+--------------------------------------------
+The same source builds on Windows, Linux (including Kylin, UOS and openEuler,
+with UKUI / DDE / GNOME / KDE desktops) and macOS, on x86_64 (Zhaoxin / Hygon),
+aarch64 (Kunpeng / Feiteng) and loongarch64 (Loongson). Linux needs X11 /
+Wayland and GTK development libraries (see README.md). CI runs cargo check
+and cargo test on all three systems plus cross-checks for aarch64 and
+loongarch64.
+
+On Linux and macOS the Recycle Bin follows the FreeDesktop Trash spec
+(~/.local/share/Trash) or ~/.Trash on macOS; clipboard file exchange uses
+text/uri-list (wl-copy / xclip), "Open with" reads xdg-mime and .desktop
+files, and terminals / elevation / native file pickers use the desktop's own
+tools. Settings are stored in %APPDATA%\DirectoryFile on Windows and
+$XDG_CONFIG_HOME/DirectoryFile (default ~/.config/DirectoryFile) on Unix.
+Windows-only features (auto-update, Win+E / Explorer shell replacement, UAC,
+IME subclassing) are cleanly disabled on Unix.
+
+Run "rustc --edition 2021 -O tools/package_linux.rs -o package_linux && ./package_linux" on the target Linux architecture after
+"cargo build --release" to produce dist/linux/directoryfile.desktop, a .deb
+package (Kylin / UOS / Debian) and directoryfile.spec for rpmbuild (openEuler
+/ Kylin RPM).
+
 The manual
 ----------
 F1, or 帮助 / Help > 关于 Directory File, opens the manual in a window.

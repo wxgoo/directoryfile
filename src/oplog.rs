@@ -6,15 +6,8 @@ use std::path::PathBuf;
 
 const MAX_LINES: usize = 2000;
 
-fn state_dir() -> PathBuf {
-    std::env::var_os("APPDATA")
-        .map(PathBuf::from)
-        .unwrap_or_else(std::env::temp_dir)
-        .join("DirectoryFile")
-}
-
 pub fn file() -> PathBuf {
-    state_dir().join("operations.log")
+    crate::model::state_dir().join("operations.log")
 }
 
 /// Local time `YYYY-MM-DD HH:MM:SS`.
@@ -23,7 +16,7 @@ fn now() -> String {
 }
 
 pub fn append(action: &str, detail: &str) {
-    let dir = state_dir();
+    let dir = crate::model::state_dir();
     if std::fs::create_dir_all(&dir).is_err() {
         return;
     }

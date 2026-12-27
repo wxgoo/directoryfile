@@ -4,8 +4,8 @@
 
 # Directory File
 
-**一个用 Rust + eframe/egui 写的 Windows 双栏文件管理器**
-*A two-pane file manager for Windows, written in Rust with eframe/egui*
+**一个用 Rust + eframe/egui 写的跨平台双栏文件管理器：Windows / Linux（含信创）/ macOS**
+*A cross-platform two-pane file manager for Windows / Linux (incl. domestic CPUs & OS) / macOS, written in Rust with eframe/egui*
 
 [English](#english) · [功能](#功能-features) · [截图](#截图-screenshots) · [编译](#编译-building) · [主题](#主题-themes)
 
@@ -40,6 +40,7 @@ Directory File（内部代号 **FilePilot**）是一个**双栏**文件管理器
 | **单实例** | 再次双击 exe 或从资源管理器打开文件夹不会开出第二个窗口：已有窗口会被激活并跳转到该文件夹；像资源管理器一样，双击多个文件夹始终只有一个窗口 |
 | **快速访问与书签** | 左侧导航树最上方的「快速访问」节点，启动时读取**最近访问的 4 个目录**并固定整个会话（运行中不跳动，重启后重新读取）；每项只显示最后一级目录名、无下级展开，点击只在文件窗格打开内容、左侧树不跳动；地址栏小箭头只列当前文件夹的子目录。下方「书签」持久化收藏目录（**Ctrl+B** 收藏/取消收藏，最多 100 项，存于 `%APPDATA%\DirectoryFile\bookmarks.txt`），重启后保留 |
 | **状态栏磁盘余量** | 每个窗格底部状态栏除项目数、总大小与选中项大小外，还显示所在磁盘剩余空间（借鉴 Oxide Explorer） |
+| **系统目录可见性开关** | 「工具 → 系统目录可见性…」分两组勾选控制：导航树特殊文件夹（桌面、我的文档、下载、图片、音乐、视频、本地磁盘、回收站、网络；我的文档/下载默认可见）与磁盘系统目录（`Windows`、`Program Files`、`$Recycle.Bin`、`System Volume Information`、Unix 系统目录等），另可添加自定义绝对路径。**勾选的目录及其全部子目录均可见，取消勾选则隐藏整棵子树**；即时生效并持久化到 `system_dirs.txt` |
 | **回收站** | 树里的回收站列出所有盘的内容，可**还原**、**永久删除**、**清空**；删除默认进回收站，Shift+Delete 才是永久删；确认框按 Enter 确认、Esc 取消，选中文件后 Del 可直接删除（重命名时也能删） |
 | **快捷键不再失灵** | 预览窗开着时快捷键照常可用；焦点停在过滤框里时点一下文件列表就把键盘还给列表，不会再出现「按了键什么也没发生」；Shift 状态同时向 Windows 查询（`GetAsyncKeyState`），**Shift+Delete 一定是永久删除**，不会退化成普通删除；右键菜单里的「永久删除」作用于**整个选中集**，和旁边的「删除」一致 |
 | **自动更新** | 菜单栏右侧的「⟳ 自动更新」按钮（也见于「帮助 > 检查更新…」和命令面板）：同时查询 GitHub 与 Gitee 的最新发布，自动挑选较新的版本，经系统自带的 WinHTTP 下载 `DirectoryFile.exe` 并按发布说明里的 SHA-256 校验；由隐藏的更新助手在窗口退出后把旧程序改名为 `.old`、放入新版本并重新启动（下次启动自动清理 `.old`）。程序位于 Program Files 等受保护目录时会弹 UAC 提权；已是最新版本只提示一句，下载/校验失败在对话框说明原因并可重试 |
@@ -89,16 +90,54 @@ Win11 云母主题：
 ```bash
 git clone https://github.com/wxgoo/directoryfile.git
 cd directoryfile
-cargo build --release          # 产物在 target/release/DirectoryFile.exe
+cargo build --release          # Windows: target/release/DirectoryFile.exe
+                               # Linux / macOS: target/release/DirectoryFile
 cargo test                     # 368 个单元测试（含 3 项联网实测，默认忽略）
+```
+
+Linux 需要 X11 / Wayland 与 GTK 开发库（用于标题栏、原生对话框与打开方式）：
+
+```bash
+sudo apt-get install pkg-config libxkbcommon-dev libwayland-dev \
+  libx11-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev \
+  libgtk-3-dev fonts-noto-cjk
 ```
 
 命令行参数：
 
 ```
-DirectoryFile.exe [文件夹] [--theme mac|win11|bright|warm|dark|system|time]
-                          [--lang zh|en] [--screenshot 输出.png]
+DirectoryFile[.exe] [文件夹] [--theme mac|win11|bright|warm|dark|system|time]
+                             [--lang zh|en] [--screenshot 输出.png]
 ```
+
+### 跨平台与信创适配
+
+从 v0.1.60 起，同一套 Rust 代码可在 **Windows、Linux（含银河麒麟、统信 UOS、openEuler）与 macOS** 上编译运行，
+覆盖 **x86_64（兆芯 / 海光）、aarch64（鲲鹏 / 飞腾）、loongarch64（龙芯）** 架构，适配 UKUI / DDE / GNOME / KDE 桌面。
+CI 在三个系统执行 `cargo check --all-targets` 与 `cargo test --locked`，并交叉检查 `aarch64-unknown-linux-gnu`
+与 `loongarch64-unknown-linux-gnu`。
+
+| 能力 | Windows | Linux / 信创 | macOS |
+|---|---|---|---|
+| 双栏、标签、预览、批量改名、内置压缩与解压、压缩包当目录浏览、书签、快捷键、操作日志、F4 编辑器 | ✅ | ✅ | ✅ |
+| 回收站 | `$Recycle.Bin` | FreeDesktop Trash（`~/.local/share/Trash`，与 UKUI / DDE / GNOME / KDE 互通） | `~/.Trash` |
+| 系统剪贴板文件互通 | CF_HDROP | `text/uri-list`（wl-copy / xclip） | `osascript` 文件 URI |
+| 打开方式 / 终端 / 提权 | 注册表 / cmd / PowerShell / UAC | `xdg-mime` + `.desktop` / 常见终端 + `pkexec` | `open -a` / `osascript` |
+| 原生文件选择框 | Win32 对话框 | `zenity` / `kdialog` | `osascript` |
+| 磁盘余量与主题检测 | 盘符 / 注册表 | `/proc/mounts` + `df` / GTK 设置 | `df` / `defaults` |
+| 自动更新、Win+E、Explorer 右键接管、UAC、IME 子类化 | ✅ | 干净降级（不启用注册表与 UAC 能力） | 干净降级 |
+
+Linux / 信创打包（在目标架构上先 `cargo build --release`）：
+
+```bash
+rustc --edition 2021 -O tools/package_linux.rs -o package_linux && ./package_linux
+# 生成 dist/linux/directoryfile.desktop、directoryfile_<版本>_<架构>.deb
+# 与 dist/linux/directoryfile.spec（rpmbuild -bb 可构建 openEuler / 麒麟 RPM）
+```
+
+安装后的可执行文件为 `/usr/bin/directoryfile`，图标为 `/usr/share/icons/hicolor/256x256/apps/directoryfile.png`。
+配置文件位于 `~/.config/DirectoryFile`（若设置了 `XDG_CONFIG_HOME` 则随其变化）。
+Linux / macOS 版不提供 Windows 自动更新，请通过发行包或手动替换二进制升级。
 
 ### 默认文件管理器 / Shell 集成（安全可控）
 
@@ -146,8 +185,9 @@ DirectoryFile.exe [文件夹] [--theme mac|win11|bright|warm|dark|system|time]
 
 ## English
 
-**Directory File** (code name **FilePilot**) is a two-pane file manager for
-Windows, written in Rust with eframe/egui 0.31. Folder tree on the left, a
+**Directory File** (code name **FilePilot**) is a cross-platform two-pane file
+manager for Windows, Linux (including Kylin / UOS / openEuler and domestic
+CPUs) and macOS, written in Rust with eframe/egui 0.31. Folder tree on the left, a
 column of commands in the middle, file list on the right.
 
 It does the everyday things well and needs no extra tools installed: archives
@@ -182,7 +222,25 @@ ZIP/TAR.GZ archives can be browsed like folders (F5 or Ctrl+C/Ctrl+V extracts
 selected entries), custom external-tool buttons can be added to the toolbar,
 and an operations log records file actions. 18 common shortcuts can be rebound
 or disabled in Tools → Customize shortcuts..., with an optional Vim
-h/j/k/l navigation mode.
+h/j/k/l navigation mode. Tools → System directory visibility... provides
+checkboxes for navigation-tree places (Desktop, Documents, Downloads, Pictures,
+Music, Videos, drives, Recycle Bin, Network) and OS directories (Windows,
+Program Files, $Recycle.Bin, Unix system folders, plus custom absolute paths):
+checking a directory shows all of its subdirectories, unchecking hides the
+whole subtree, and the choice is saved in `system_dirs.txt`.
+
+Since v0.1.60 the same source builds on **Windows, Linux (Kylin / UOS /
+openEuler, UKUI / DDE / GNOME / KDE) and macOS**, for x86_64 (Zhaoxin /
+Hygon), aarch64 (Kunpeng / Feiteng) and loongarch64 (Loongson). On Unix the
+Recycle Bin uses the FreeDesktop Trash spec (`~/.local/share/Trash`) or
+`~/.Trash` on macOS; clipboard file exchange uses `text/uri-list`, "Open with"
+uses `xdg-mime` + `.desktop`, and terminals / elevation / native pickers use
+the desktop's own tools. Settings live in `%APPDATA%\DirectoryFile` on Windows
+and `$XDG_CONFIG_HOME/DirectoryFile` (default `~/.config/DirectoryFile`) on
+Linux and macOS. Windows-only features (WinHTTP auto-update, Win+E and
+Explorer shell replacement, UAC, IME subclassing) degrade cleanly. Run
+`rustc --edition 2021 -O tools/package_linux.rs -o package_linux && ./package_linux` on the target architecture to generate a
+`.desktop` launcher, a `.deb` package and an RPM spec.
 
 This is an original program: its *behaviour* was studied, not anybody else's
 code, logos or names.

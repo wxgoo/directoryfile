@@ -593,6 +593,10 @@ pub fn known_folder(name: &str) -> PathBuf {
             "downloads" => Some((0x374DE290, 0x123F, 0x4565, [0x91, 0x64, 0x39, 0xC4, 0x92, 0x5E, 0x46, 0x7B])),
             // {33E28130-4E3E-4676-835A-98395C3BC3BB}
             "pictures" => Some((0x33E28130, 0x4E3E, 0x4676, [0x83, 0x5A, 0x98, 0x39, 0x5C, 0x3B, 0xC3, 0xBB])),
+            // {4BD8D362-28D4-4DE9-840E-5CCA492C0C61}
+            "music" => Some((0x4BD8D362, 0x28D4, 0x4DE9, [0x84, 0x0E, 0x5C, 0xCA, 0x49, 0x2C, 0x0C, 0x61])),
+            // {18989B1D-99B5-455B-841C-AB7C74E4DDFC}
+            "videos" => Some((0x18989B1D, 0x99B5, 0x455B, [0x84, 0x1C, 0xAB, 0x7C, 0x74, 0xE4, 0xDD, 0xFC])),
             _ => None,
         };
         if let Some(id) = id {
@@ -611,6 +615,8 @@ pub fn known_folder(name: &str) -> PathBuf {
         "documents" => home.join("Documents"),
         "downloads" => home.join("Downloads"),
         "pictures" => home.join("Pictures"),
+        "music" => home.join("Music"),
+        "videos" => home.join("Videos"),
         _ => home.clone(),
     };
     if candidate.exists() { candidate } else { home }
@@ -626,6 +632,8 @@ fn shell_folder_from_registry(name: &str) -> Option<PathBuf> {
         "documents" => "Personal",
         "downloads" => "{374DE290-123F-4565-9164-39C4925E467B}",
         "pictures" => "My Pictures",
+        "music" => "My Music",
+        "videos" => "My Video",
         _ => return None,
     };
     let hkcu = winreg::RegKey::predef(HKEY_CURRENT_USER);
@@ -723,13 +731,24 @@ pub fn folder_size(path: &Path, cancel: &dyn Fn() -> bool) -> u64 {
 
 // ---------------------------------------------------------- session folder
 
-/// Where the remembered folder lives. The theme already uses this directory;
-/// keeping the two files together makes them easy to find (and to delete).
-fn state_dir() -> PathBuf {
-    let dir = std::env::var_os("APPDATA")
+/// Shared configuration directory for all persisted state (bookmarks, theme,
+/// toolbars, keybindings, operation log, remembered folders, search index).
+///
+/// * Windows: `%APPDATA%\\DirectoryFile`
+/// * Linux / macOS: `$XDG_CONFIG_HOME/DirectoryFile`, defaulting to
+///   `~/.config/DirectoryFile`
+pub fn state_dir() -> PathBuf {
+    #[cfg(windows)]
+    let base = std::env::var_os("APPDATA")
         .map(PathBuf::from)
         .unwrap_or_else(std::env::temp_dir);
-    dir.join("DirectoryFile")
+    #[cfg(not(windows))]
+    let base = std::env::var_os("XDG_CONFIG_HOME")
+        .filter(|v| !v.is_empty() && Path::new(v).is_absolute())
+        .map(PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config")))
+        .unwrap_or_else(std::env::temp_dir);
+    base.join("DirectoryFile")
 }
 
 /// Each pane remembers its own folder, just like two Explorer windows. The
@@ -1117,6 +1136,7 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
     }
 
+    #[cfg(windows)]
     #[test]
     fn missing_folder_falls_back_to_downloads_not_the_profile() {
         let gone = std::env::temp_dir().join("directory-file-no-such-folder-7f3a");
@@ -1233,6 +1253,7 @@ mod tests {
     /// The tree's "桌面" entry has to open the desktop, not the user folder.
     /// A scrambled FOLDERID GUID made the shell call fail, and the folder
     /// fell back to the profile directory.
+    #[cfg(windows)]
     #[test]
     fn the_known_folders_are_not_the_user_profile() {
         let home = home_dir();
