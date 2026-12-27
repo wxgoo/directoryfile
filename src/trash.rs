@@ -108,16 +108,33 @@ fn shell_delete(items: &[PathBuf], kind: u8) -> Vec<PathBuf> {
     }
 }
 
+/// On Linux/BSD this follows the FreeDesktop Trash specification, so the
+/// items appear in the Desktop Environment's own Trash (UKUI, DDE, GNOME,
+/// KDE...). On macOS they land in `~/.Trash`.
 #[cfg(not(windows))]
 pub fn send_to_recycle_bin(items: &[PathBuf]) -> Vec<PathBuf> {
-    items.to_vec()
+    crate::recycle::unix_trash(items)
 }
 
-/// Delete files for good. On Windows the shell does it, exactly like
-/// Explorer's Shift+Delete.
+/// Delete files for good - what Shift+Delete does.
 #[cfg(not(windows))]
 pub fn delete_permanently(items: &[PathBuf]) -> Vec<PathBuf> {
-    items.to_vec()
+    let mut failed = Vec::new();
+    for path in items {
+        let is_symlink = path
+            .symlink_metadata()
+            .map(|m| m.file_type().is_symlink())
+            .unwrap_or(false);
+        let result = if path.is_dir() && !is_symlink {
+            std::fs::remove_dir_all(path)
+        } else {
+            std::fs::remove_file(path)
+        };
+        if result.is_err() {
+            failed.push(path.clone());
+        }
+    }
+    failed
 }
 
 /// Does this machine have a Recycle Bin at all? Network drives and some
@@ -132,5 +149,5 @@ pub fn has_recycle_bin() -> bool {
 
 #[cfg(not(windows))]
 pub fn has_recycle_bin() -> bool {
-    false
+    true
 }

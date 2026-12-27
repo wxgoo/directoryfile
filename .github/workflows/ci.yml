@@ -12,8 +12,22 @@ jobs:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
-      - run: cargo check --all-targets
-      - run: cargo test --locked
+      - run: set -o pipefail; cargo check --all-targets 2>&1 | tee check.log
+        shell: bash
+      - run: set -o pipefail; cargo test --locked 2>&1 | tee test.log
+        shell: bash
+      - name: Publish failure summary
+        if: failure()
+        shell: bash
+        run: |
+          echo '## Windows failure details' >> "$GITHUB_STEP_SUMMARY"
+          for f in check.log test.log; do
+            [ -f "$f" ] || continue
+            echo "### $f" >> "$GITHUB_STEP_SUMMARY"
+            echo '```' >> "$GITHUB_STEP_SUMMARY"
+            grep -n -C 5 -iE '^error|error\[|failed|panicked' "$f" | head -120 >> "$GITHUB_STEP_SUMMARY" || true
+            echo '```' >> "$GITHUB_STEP_SUMMARY"
+          done
 
   linux:
     runs-on: ubuntu-latest
@@ -29,14 +43,23 @@ jobs:
         with:
           targets: x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, loongarch64-unknown-linux-gnu
       - uses: Swatinem/rust-cache@v2
-      - run: cargo check --all-targets
-      - run: cargo test --locked
+      - run: set -o pipefail; cargo check --all-targets 2>&1 | tee check.log
+      - run: set -o pipefail; cargo test --locked 2>&1 | tee test.log
       - name: Cross-check domestic CPU targets (compile only)
         env:
           PKG_CONFIG_ALLOW_CROSS: "1"
+        run: set -o pipefail; (cargo check --target aarch64-unknown-linux-gnu && cargo check --target loongarch64-unknown-linux-gnu) 2>&1 | tee cross.log
+      - name: Publish failure summary
+        if: failure()
         run: |
-          cargo check --target aarch64-unknown-linux-gnu
-          cargo check --target loongarch64-unknown-linux-gnu
+          echo '## Linux failure details' >> "$GITHUB_STEP_SUMMARY"
+          for f in check.log test.log cross.log; do
+            [ -f "$f" ] || continue
+            echo "### $f" >> "$GITHUB_STEP_SUMMARY"
+            echo '```' >> "$GITHUB_STEP_SUMMARY"
+            grep -n -C 5 -iE '^error|error\[|failed|panicked|No such file' "$f" | head -120 >> "$GITHUB_STEP_SUMMARY" || true
+            echo '```' >> "$GITHUB_STEP_SUMMARY"
+          done
 
   macos:
     runs-on: macos-latest
@@ -44,5 +67,16 @@ jobs:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
-      - run: cargo check --all-targets
-      - run: cargo test --locked
+      - run: set -o pipefail; cargo check --all-targets 2>&1 | tee check.log
+      - run: set -o pipefail; cargo test --locked 2>&1 | tee test.log
+      - name: Publish failure summary
+        if: failure()
+        run: |
+          echo '## macOS failure details' >> "$GITHUB_STEP_SUMMARY"
+          for f in check.log test.log; do
+            [ -f "$f" ] || continue
+            echo "### $f" >> "$GITHUB_STEP_SUMMARY"
+            echo '```' >> "$GITHUB_STEP_SUMMARY"
+            grep -n -C 5 -iE '^error|error\[|failed|panicked' "$f" | head -120 >> "$GITHUB_STEP_SUMMARY" || true
+            echo '```' >> "$GITHUB_STEP_SUMMARY"
+          done
