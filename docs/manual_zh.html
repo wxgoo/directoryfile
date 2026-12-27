@@ -253,6 +253,7 @@ figcaption { margin-top: 8px; font-size: 13px; color: #667; }
 <p>双栏、标签、预览、批量改名、内置压缩与解压、压缩包当目录浏览、书签、自定义快捷键、操作日志、F4 文本编辑器等核心功能在三个平台完全一致。配置文件位于 Windows 的 <code>%APPDATA%\DirectoryFile</code>，以及 Linux / macOS 的 <code>$XDG_CONFIG_HOME/DirectoryFile</code>（默认 <code>~/.config/DirectoryFile</code>）。</p>
 
 <h3 id="platform-build">Linux / 信创安装</h3>
+<p>各平台发行包随 v0.1.60 Release 一并发布：Windows 提供 <code>DirectoryFile.exe</code> 与 <code>FilePilot-exe-win-x64.zip</code>；Linux x86_64 提供 <code>.deb</code>、<code>-linux-x86_64.tar.gz</code> 与 RPM spec，Linux aarch64 提供 <code>-linux-aarch64.tar.gz</code>；macOS 提供 arm64 / x86_64 的 <code>.dmg</code> 与 <code>.tar.gz</code>（内含 <code>DirectoryFile.app</code>）；<code>DirectoryFile-src-v0.1.60.zip</code> 是跨平台同一份源码包，可在任意架构编译打包。Linux 下 <code>.deb</code> 安装后可执行文件为 <code>/usr/bin/directoryfile</code>，<code>.tar.gz</code> 解压后直接运行，macOS 可将 <code>.dmg</code> 拖入「应用程序」。</p>
 <p>在目标架构上执行 <code>cargo build --release</code> 后运行 <code>rustc --edition 2021 -O tools/package_linux.rs -o package_linux &amp;&amp; ./package_linux</code>，可生成 <code>directoryfile.desktop</code> 启动器、<code>.deb</code> 安装包（Debian / 银河麒麟 / 统信 UOS）以及 <code>directoryfile.spec</code>（供 <code>rpmbuild -bb</code> 构建 openEuler / 麒麟 RPM）。安装后可执行文件为 <code>/usr/bin/directoryfile</code>，图标为 <code>/usr/share/icons/hicolor/256x256/apps/directoryfile.png</code>。Linux / macOS 版不提供 Windows 自动更新，请通过发行包或手动替换二进制升级。Linux 编译需要 X11 / Wayland 与 GTK 开发库，具体命令见 README.md。</p>
 
 <h2 id="system">系统与安全</h2>

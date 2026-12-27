@@ -36,15 +36,18 @@ jobs:
           ./package_linux
       - name: Assemble Linux x86_64 packages
         run: |
+          set -xe
           ver=$(grep -m1 '^version = ' Cargo.toml | cut -d'"' -f2)
           mkdir -p out
+          command -v dpkg-deb || true
+          ls -lh dist/linux
           tar -czf "out/DirectoryFile-v${ver}-linux-x86_64.tar.gz" \
-            -C target/release DirectoryFile \
+            -C "$GITHUB_WORKSPACE/target/release" DirectoryFile \
             -C "$GITHUB_WORKSPACE" assets/directoryfile.png \
             assets/directoryfile.ico README.md README.txt LICENSE NOTICE \
             docs/manual_zh.html docs/manual_en.html \
-            -C dist/linux directoryfile.desktop
-          cp "dist/linux/directoryfile_${ver}_amd64.deb" out/
+            -C "$GITHUB_WORKSPACE/dist/linux" directoryfile.desktop
+          cp dist/linux/*.deb out/
           cp dist/linux/directoryfile.spec "out/directoryfile-${ver}-rpm.spec"
           cp dist/linux/directoryfile.desktop "out/directoryfile-${ver}.desktop"
           ls -lh out/
@@ -160,7 +163,7 @@ jobs:
           if-no-files-found: error
 
   publish:
-    needs: [linux-x86_64, macos]
+    needs: [linux-x86_64, linux-cross, macos]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4

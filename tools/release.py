@@ -137,6 +137,35 @@ def _curl_upload(path, name, ctype, url, tok, ip):
         raise SystemExit(f"github upload {name} failed: {body[-500:]!r}")
 
 
+WINDOWS_ASSETS = ("DirectoryFile.exe", "FilePilot-exe-win-x64.zip")
+EXTRA_EXT = (".deb", ".rpm", ".tar.gz", ".dmg", ".spec", ".desktop")
+
+
+def collect_assets(tag, only_extra=False):
+    """Return every release artefact present in dist/, platform-independent.
+
+    Windows files keep their historical names for the in-app updater; Linux and
+    macOS packages produced by .github/workflows/release.yml are picked up
+    automatically so a release never silently misses a platform.
+    """
+    names = []
+    if not only_extra:
+        names.extend(WINDOWS_ASSETS)
+        names.append(f"DirectoryFile-src-{tag}.zip")
+    for fn in sorted(os.listdir(DIST)):
+        full = os.path.join(DIST, fn)
+        if not os.path.isfile(full):
+            continue
+        if only_extra:
+            if fn in WINDOWS_ASSETS or fn == f"DirectoryFile-src-{tag}.zip":
+                continue
+            if fn.endswith(EXTRA_EXT):
+                names.append(fn)
+        elif fn.endswith(EXTRA_EXT):
+            names.append(fn)
+    return [os.path.join(DIST, n) for n in dict.fromkeys(names)]
+
+
 def github():
     tag = "v" + version()
     api = "https://api.github.com/repos/" + REPO
@@ -144,11 +173,7 @@ def github():
     auth = {"Authorization": f"Bearer {tok}", "Accept": "application/vnd.github+json"}
 
     exe = os.path.join(DIST, "DirectoryFile.exe")
-    assets = [
-        os.path.join(DIST, "FilePilot-exe-win-x64.zip"),
-        exe,
-        os.path.join(DIST, f"DirectoryFile-src-{tag}.zip"),
-    ]
+    assets = collect_assets(tag)
     for a in assets:
         if not os.path.isfile(a):
             raise SystemExit("missing " + a)
@@ -224,11 +249,7 @@ def gitee():
     tok = token("gitee.com")
 
     exe = os.path.join(DIST, "DirectoryFile.exe")
-    assets = [
-        os.path.join(DIST, "FilePilot-exe-win-x64.zip"),
-        exe,
-        os.path.join(DIST, f"DirectoryFile-src-{tag}.zip"),
-    ]
+    assets = collect_assets(tag, only_extra="--extra-only" in sys.argv)
     body = release_body(tag, exe)
 
     query = urllib.parse.urlencode({"access_token": tok})

@@ -14,6 +14,17 @@ Install Rust (https://rustup.rs), then in this folder:
     cargo run -- --screenshot shots/now.png
                                 # draw the window once, save it as a PNG, exit
 
+Release packages (v0.1.60)
+--------------------------
+Windows:   DirectoryFile.exe, FilePilot-exe-win-x64.zip
+Linux:     directoryfile_0.1.60_amd64.deb, DirectoryFile-v0.1.60-linux-x86_64.tar.gz,
+           DirectoryFile-v0.1.60-linux-aarch64.tar.gz, directoryfile-0.1.60-rpm.spec,
+           directoryfile-0.1.60.desktop
+macOS:     DirectoryFile-v0.1.60-macos-arm64.dmg / .tar.gz,
+           DirectoryFile-v0.1.60-macos-x86_64.dmg / .tar.gz (with DirectoryFile.app)
+Source:    DirectoryFile-src-v0.1.60.zip (one cross-platform source tree for all
+           architectures; includes the Rust icon and Linux packaging tools)
+
 The app only ever draws a window on request:
   cargo run -- --screenshot shots/chinese.png sample_zh   # show app/sample_zh
   cargo run -- --screenshot shots/english.png --lang en sample_zh

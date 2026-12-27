@@ -135,7 +135,17 @@ rustc --edition 2021 -O tools/package_linux.rs -o package_linux && ./package_lin
 # 与 dist/linux/directoryfile.spec（rpmbuild -bb 可构建 openEuler / 麒麟 RPM）
 ```
 
-安装后的可执行文件为 `/usr/bin/directoryfile`，图标为 `/usr/share/icons/hicolor/256x256/apps/directoryfile.png`。
+**v0.1.60 起各平台发行包随 Release 一并发布**（GitHub / Gitee 同名）：
+
+| 平台 | 文件 |
+|---|---|
+| Windows | `DirectoryFile.exe`、`FilePilot-exe-win-x64.zip`（含手册与截图） |
+| Linux x86_64 | `directoryfile_0.1.60_amd64.deb`、`DirectoryFile-v0.1.60-linux-x86_64.tar.gz`、`directoryfile-0.1.60-rpm.spec`、`directoryfile-0.1.60.desktop` |
+| Linux aarch64（鲲鹏 / 飞腾） | `DirectoryFile-v0.1.60-linux-aarch64.tar.gz`（由 CI 交叉构建） |
+| macOS arm64 / x86_64 | `DirectoryFile-v0.1.60-macos-arm64.dmg` / `.tar.gz`、`DirectoryFile-v0.1.60-macos-x86_64.dmg` / `.tar.gz`（含 `DirectoryFile.app`） |
+| 跨平台源码 | `DirectoryFile-src-v0.1.60.zip`（同一份源码可构建全部平台，含 Rust 图标与 Linux 打包工具） |
+
+其中 `.deb` 安装后的可执行文件为 `/usr/bin/directoryfile`，图标为 `/usr/share/icons/hicolor/256x256/apps/directoryfile.png`；`.tar.gz` 解压后直接运行 `DirectoryFile`；macOS `.dmg` 拖入「应用程序」即可。信创平台（麒麟 / UOS / openEuler，含 loongarch64 龙芯）可在目标架构用上面的源码与 `tools/package_linux.rs` 生成对应架构的 `.deb` / RPM。
 配置文件位于 `~/.config/DirectoryFile`（若设置了 `XDG_CONFIG_HOME` 则随其变化）。
 Linux / macOS 版不提供 Windows 自动更新，请通过发行包或手动替换二进制升级。
 
