@@ -737,52 +737,23 @@ pub fn render_blocks(ui: &mut egui::Ui, blocks: &[Block]) -> Option<String> {
             }
             Block::Table { header, rows } => {
                 let ncols = header
-                    .iter()
-                    .chain(rows.iter().flatten())
-                    .map(|r| r.len())
-                    .max()
-                    .unwrap_or(1);
+                    .len()
+                    .max(rows.iter().map(|r| r.len()).max().unwrap_or(0))
+                    .max(1);
                 table_no += 1;
-                egui::ScrollArea::horizontal()
-                    .id_salt(("manual_table", table_no))
-                    .show(ui, |ui| {
-                        egui::Grid::new(("manual_grid", table_no))
-                            .num_columns(ncols)
-                            .striped(true)
-                            .spacing([14.0, 6.0])
-                            .show(ui, |ui| {
-                                for cell in header {
-                                    render_spans(
-                                        ui,
-                                        cell,
-                                        &mut clicked,
-                                        code_bg,
-                                        kbd_bg,
-                                        border,
-                                        text,
-                                        dim,
-                                        accent,
-                                    );
-                                }
-                                ui.end_row();
-                                for row in rows {
-                                    for cell in row {
-                                        render_spans(
-                                            ui,
-                                            cell,
-                                            &mut clicked,
-                                            code_bg,
-                                            kbd_bg,
-                                            border,
-                                            text,
-                                            dim,
-                                            accent,
-                                        );
-                                    }
-                                    ui.end_row();
-                                }
-                            });
-                    });
+                render_table(
+                    ui,
+                    header,
+                    rows,
+                    ncols,
+                    &mut clicked,
+                    code_bg,
+                    kbd_bg,
+                    border,
+                    text,
+                    dim,
+                    accent,
+                );
                 ui.add_space(9.0);
             }
             Block::Quote(paras) => {
@@ -893,6 +864,190 @@ fn render_spans(
         }
     });
     let _ = border;
+}
+
+/// Measure a table cell's natural single-line width and its widest unbreakable
+/// token. Token breaks follow spaces and common Chinese / path separators so
+/// a long cell can wrap without squeezing other columns to a single character.
+fn cell_widths(ui: &egui::Ui, cell: &[Span]) -> (f32, f32) {
+    let mut pref = 0.0_f32;
+    let mut longest = 0.0_f32;
+    let mut token = 0.0_f32;
+    for span in cell {
+        let font = if span.code {
+            egui::FontId::monospace(12.0)
+        } else {
+            egui::FontId::proportional(13.0)
+        };
+        pref += ui.fonts(|f| {
+            span.text
+                .chars()
+                .map(|c| f.glyph_width(&font, c))
+                .sum::<f32>()
+        });
+        for ch in span.text.chars() {
+            if ch.is_whitespace()
+                || matches!(
+                    ch,
+                    '/' | '（' | '）' | '(' | ')' | '、' | '，' | ',' | '。' | '.'
+                )
+            {
+                longest = longest.max(token);
+                token = 0.0;
+            } else {
+                token += ui.fonts(|f| f.glyph_width(&font, ch));
+            }
+        }
+    }
+    longest = longest.max(token);
+    (pref, longest)
+}
+
+/// Scale preferred column widths to fill `budget` while keeping every column
+/// at least as wide as its readability minimum.
+fn fit_column_widths(pref: &[f32], min: &[f32], budget: f32) -> Vec<f32> {
+    let n = pref.len();
+    if n == 0 {
+        return Vec::new();
+    }
+    let total: f32 = pref.iter().sum();
+    let min_total: f32 = min.iter().sum();
+    let budget = budget.max(min_total);
+    if total <= 0.0 {
+        return vec![budget / n as f32; n];
+    }
+    let mut widths: Vec<f32> = pref.iter().map(|w| w * budget / total).collect();
+    for c in 0..n {
+        if widths[c] < min[c] {
+            widths[c] = min[c];
+        }
+    }
+    let mut sum: f32 = widths.iter().sum();
+    if sum > budget + 0.01 {
+        let mut over = sum - budget;
+        loop {
+            let widest = widths
+                .iter()
+                .enumerate()
+                .filter(|(c, _)| widths[*c] > min[*c] + 0.01)
+                .max_by(|a, b| a.1.partial_cmp(b.1).unwrap_or(std::cmp::Ordering::Equal))
+                .map(|(c, _)| c);
+            let Some(c) = widest else { break };
+            let cut = over.min(widths[c] - min[c]);
+            widths[c] -= cut;
+            over -= cut;
+            if over <= 0.01 {
+                break;
+            }
+        }
+    } else {
+        let extra = budget - sum;
+        for c in 0..n {
+            widths[c] += extra * pref[c] / total;
+        }
+    }
+    sum = widths.iter().sum();
+    if (sum - budget).abs() > 0.5 {
+        widths[n - 1] += budget - sum;
+    }
+    widths
+}
+
+/// Render an HTML table with content-aware column widths that fit the manual
+/// pane. Each cell wraps inside its own column, so long Linux / macOS notes
+/// never overlap or force the table into a narrow left-hand strip.
+#[allow(clippy::too_many_arguments)]
+fn render_table(
+    ui: &mut egui::Ui,
+    header: &[Vec<Span>],
+    rows: &[Vec<Vec<Span>>],
+    ncols: usize,
+    clicked: &mut Option<String>,
+    code_bg: egui::Color32,
+    kbd_bg: egui::Color32,
+    border: egui::Color32,
+    text: egui::Color32,
+    dim: egui::Color32,
+    accent: egui::Color32,
+) {
+    let gap = 8.0_f32;
+    let pad = 16.0_f32;
+    let mut pref = vec![28.0 + pad; ncols];
+    let mut min = vec![70.0 + pad; ncols];
+    for row in std::iter::once(header).chain(rows.iter().map(|r| r.as_slice())) {
+        for (c, cell) in row.iter().enumerate().take(ncols) {
+            let (p, m) = cell_widths(ui, cell);
+            pref[c] = pref[c].max(p + pad);
+            min[c] = min[c].max(m.min(140.0) + pad);
+        }
+    }
+    let avail = ui.available_width();
+    let gaps = gap * ncols.saturating_sub(1) as f32;
+    let budget = (avail - gaps).max(min.iter().sum::<f32>());
+    let widths = fit_column_widths(&pref, &min, budget);
+    let needed: f32 = widths.iter().sum::<f32>() + gaps;
+    let mut paint = |ui: &mut egui::Ui| {
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = gap;
+            for c in 0..ncols {
+                let bold: Vec<Span> = header
+                    .get(c)
+                    .map(|cell| {
+                        cell.iter()
+                            .map(|s| {
+                                let mut s = s.clone();
+                                s.strong = true;
+                                s
+                            })
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                egui::Frame::default()
+                    .fill(kbd_bg)
+                    .stroke(egui::Stroke::new(1.0, border))
+                    .corner_radius(crate::ui::cr(3))
+                    .inner_margin(egui::Margin::symmetric(8, 5))
+                    .show(ui, |ui| {
+                        ui.set_width((widths[c] - pad).max(24.0));
+                        render_spans(
+                            ui, &bold, clicked, code_bg, kbd_bg, border, text, dim, accent,
+                        );
+                    });
+            }
+        });
+        ui.add_space(2.0);
+        for (i, row) in rows.iter().enumerate() {
+            let fill = if i % 2 == 0 {
+                code_bg
+            } else {
+                egui::Color32::TRANSPARENT
+            };
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = gap;
+                for c in 0..ncols {
+                    let cell = row.get(c).map(|v| v.as_slice()).unwrap_or(&[]);
+                    egui::Frame::default()
+                        .fill(fill)
+                        .stroke(egui::Stroke::new(1.0, border))
+                        .corner_radius(crate::ui::cr(3))
+                        .inner_margin(egui::Margin::symmetric(8, 5))
+                        .show(ui, |ui| {
+                            ui.set_width((widths[c] - pad).max(24.0));
+                            render_spans(
+                                ui, cell, clicked, code_bg, kbd_bg, border, text, dim, accent,
+                            );
+                        });
+                }
+            });
+            ui.add_space(2.0);
+        }
+    };
+    if needed > avail + 1.0 {
+        egui::ScrollArea::horizontal()
+            .show(ui, &mut paint);
+    } else {
+        paint(ui);
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -1370,5 +1525,72 @@ line 2</pre>
             show_window(ctx, Lang::Zh, &mut state);
         });
         assert_eq!(state.selected, "copy-move");
+    }
+
+    /// Regression: the "Unix 下的系统对接" table must use content-aware column
+    /// widths that fill the manual pane, with complete headers and no overlap.
+    #[test]
+    fn unix_system_table_fits_pane_without_overlapping() {
+        let ctx = egui::Context::default();
+        let mut state = ManualState::new(Lang::Zh);
+        state.selected = "platform-unix".to_string();
+        let mut input = egui::RawInput::default();
+        input.screen_rect = Some(egui::Rect::from_min_size(
+            egui::Pos2::ZERO,
+            egui::vec2(1280.0, 800.0),
+        ));
+        for _ in 0..3 {
+            let _ = ctx.run(input.clone(), |ctx| {
+                show_window(ctx, Lang::Zh, &mut state);
+            });
+        }
+        let output = ctx.run(input.clone(), |ctx| {
+            show_window(ctx, Lang::Zh, &mut state);
+        });
+        let mut cells = Vec::new();
+        let mut windows_header = None;
+        for clipped in &output.shapes {
+            match &clipped.shape {
+                egui::Shape::Rect(r) if r.stroke.width > 0.0 && r.rect.min.x >= 400.0 => {
+                    cells.push(r.rect);
+                }
+                egui::Shape::Text(t) if t.galley.text() == "Windows" => {
+                    windows_header = Some(t.galley.size().x);
+                }
+                _ => {}
+            }
+        }
+        assert_eq!(cells.len(), 28, "4 columns x 7 rows of table cells");
+        assert!(
+            windows_header.is_some_and(|w| w > 40.0),
+            "Windows header must stay on one line, not split into characters"
+        );
+        assert!(
+            cells.iter().any(|r| r.max.x >= 1110.0),
+            "table must reach near the right edge of the manual pane"
+        );
+        for (i, a) in cells.iter().enumerate() {
+            for b in &cells[i + 1..] {
+                let overlap = a.min.x < b.max.x
+                    && b.min.x < a.max.x
+                    && a.min.y < b.max.y
+                    && b.min.y < a.max.y;
+                assert!(!overlap, "table cells must not overlap: {a:?} vs {b:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn table_columns_fill_available_width_without_collapsing() {
+        let pref = [40.0, 70.0, 420.0, 80.0];
+        let min = [86.0, 86.0, 86.0, 86.0];
+        let widths = fit_column_widths(&pref, &min, 700.0);
+        assert!((widths.iter().sum::<f32>() - 700.0).abs() < 1.0);
+        assert!(widths.iter().all(|w| *w >= 86.0));
+        assert!(widths[2] > widths[1] && widths[2] > widths[3]);
+
+        let narrow = fit_column_widths(&[10.0, 10.0, 900.0], &[80.0, 80.0, 80.0], 300.0);
+        assert!((narrow.iter().sum::<f32>() - 300.0).abs() < 1.0);
+        assert!(narrow.iter().all(|w| *w >= 80.0));
     }
 }

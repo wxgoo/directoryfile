@@ -4474,6 +4474,12 @@ mod tests {
         assert!(!super::tree_on_path(&current, &Path::new("D:").join("Users")));
         // A trailing separator is normalised away; case is only ignored on
         // Windows (Unix paths are case-sensitive).
+        #[cfg(unix)]
+        assert!(super::tree_on_path(
+            &c.join("Users").join("anan").join(""),
+            &c.join("Users")
+        ));
+        #[cfg(windows)]
         assert!(super::tree_on_path(
             &c.join("Users").join("anan").join(""),
             &c.join("users")
