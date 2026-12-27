@@ -247,7 +247,7 @@ def gitee():
         print("gitee: release exists, updating")
         status, raw = request(
             f"{api}/releases/{existing['id']}?{query}",
-            data=json.dumps({"name": tag, "body": body, "prerelease": False}).encode(),
+            data=json.dumps({"tag_name": tag, "name": tag, "body": body, "prerelease": False}).encode(),
             headers={"Content-Type": "application/json"},
             method="PATCH",
         )
