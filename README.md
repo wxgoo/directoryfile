@@ -112,7 +112,7 @@ DirectoryFile[.exe] [文件夹] [--theme mac|win11|bright|warm|dark|system|time]
 
 ### 跨平台与信创适配
 
-从 v0.1.60 起，同一套 Rust 代码可在 **Windows、Linux（含银河麒麟、统信 UOS、openEuler）与 macOS** 上编译运行，
+从 v0.1.61 起，同一套 Rust 代码可在 **Windows、Linux（含银河麒麟、统信 UOS、openEuler）与 macOS** 上编译运行，
 覆盖 **x86_64（兆芯 / 海光）、aarch64（鲲鹏 / 飞腾）、loongarch64（龙芯）** 架构，适配 UKUI / DDE / GNOME / KDE 桌面。
 CI 在三个系统执行 `cargo check --all-targets` 与 `cargo test --locked`，并交叉检查 `aarch64-unknown-linux-gnu`
 与 `loongarch64-unknown-linux-gnu`。
@@ -135,15 +135,15 @@ rustc --edition 2021 -O tools/package_linux.rs -o package_linux && ./package_lin
 # 与 dist/linux/directoryfile.spec（rpmbuild -bb 可构建 openEuler / 麒麟 RPM）
 ```
 
-**v0.1.60 起各平台发行包随 Release 一并发布**（GitHub / Gitee 同名）：
+**v0.1.61 起各平台发行包随 Release 一并发布**（GitHub / Gitee 同名）：
 
 | 平台 | 文件 |
 |---|---|
 | Windows | `DirectoryFile.exe`、`FilePilot-exe-win-x64.zip`（含手册与截图） |
-| Linux x86_64 | `directoryfile_0.1.60_amd64.deb`、`DirectoryFile-v0.1.60-linux-x86_64.tar.gz`、`directoryfile-0.1.60-rpm.spec`、`directoryfile-0.1.60.desktop` |
-| Linux aarch64（鲲鹏 / 飞腾） | `DirectoryFile-v0.1.60-linux-aarch64.tar.gz`（由 CI 交叉构建） |
-| macOS arm64 / x86_64 | `DirectoryFile-v0.1.60-macos-arm64.dmg` / `.tar.gz`、`DirectoryFile-v0.1.60-macos-x86_64.dmg` / `.tar.gz`（含 `DirectoryFile.app`） |
-| 跨平台源码 | `DirectoryFile-src-v0.1.60.zip`（同一份源码可构建全部平台，含 Rust 图标与 Linux 打包工具） |
+| Linux x86_64 | `directoryfile_0.1.61_amd64.deb`、`DirectoryFile-v0.1.61-linux-x86_64.tar.gz`、`directoryfile-0.1.61-rpm.spec`、`directoryfile-0.1.61.desktop` |
+| Linux aarch64（鲲鹏 / 飞腾） | `DirectoryFile-v0.1.61-linux-aarch64.tar.gz`（由 CI 交叉构建） |
+| macOS arm64 / x86_64 | `DirectoryFile-v0.1.61-macos-arm64.dmg` / `.tar.gz`、`DirectoryFile-v0.1.61-macos-x86_64.dmg` / `.tar.gz`（含 `DirectoryFile.app`） |
+| 跨平台源码 | `DirectoryFile-src-v0.1.61.zip`（同一份源码可构建全部平台，含 Rust 图标与 Linux 打包工具） |
 
 其中 `.deb` 安装后的可执行文件为 `/usr/bin/directoryfile`，图标为 `/usr/share/icons/hicolor/256x256/apps/directoryfile.png`；`.tar.gz` 解压后直接运行 `DirectoryFile`；macOS `.dmg` 拖入「应用程序」即可。信创平台（麒麟 / UOS / openEuler，含 loongarch64 龙芯）可在目标架构用上面的源码与 `tools/package_linux.rs` 生成对应架构的 `.deb` / RPM。
 配置文件位于 `~/.config/DirectoryFile`（若设置了 `XDG_CONFIG_HOME` 则随其变化）。
@@ -239,7 +239,7 @@ Program Files, $Recycle.Bin, Unix system folders, plus custom absolute paths):
 checking a directory shows all of its subdirectories, unchecking hides the
 whole subtree, and the choice is saved in `system_dirs.txt`.
 
-Since v0.1.60 the same source builds on **Windows, Linux (Kylin / UOS /
+Since v0.1.61 the same source builds on **Windows, Linux (Kylin / UOS /
 openEuler, UKUI / DDE / GNOME / KDE) and macOS**, for x86_64 (Zhaoxin /
 Hygon), aarch64 (Kunpeng / Feiteng) and loongarch64 (Loongson). On Unix the
 Recycle Bin uses the FreeDesktop Trash spec (`~/.local/share/Trash`) or

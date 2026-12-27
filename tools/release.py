@@ -140,6 +140,33 @@ def _curl_upload(path, name, ctype, url, tok, ip):
 WINDOWS_ASSETS = ("DirectoryFile.exe", "FilePilot-exe-win-x64.zip")
 EXTRA_EXT = (".deb", ".rpm", ".tar.gz", ".dmg", ".spec", ".desktop")
 
+# Direct download links embedded in the release notes, so every platform
+# package is reachable even when the website's Assets panel fails to load.
+PLATFORM_DOWNLOADS = (
+    ("Windows 可执行程序", "DirectoryFile.exe"),
+    ("Windows 完整包（含手册）", "FilePilot-exe-win-x64.zip"),
+    ("Linux x86_64（海光 / 兆芯）DEB", "directoryfile_{ver}_amd64.deb"),
+    ("Linux x86_64 tar.gz", "DirectoryFile-v{ver}-linux-x86_64.tar.gz"),
+    ("Linux aarch64（鲲鹏 / 飞腾）", "DirectoryFile-v{ver}-linux-aarch64.tar.gz"),
+    ("Linux RPM spec", "directoryfile-{ver}-rpm.spec"),
+    ("Linux desktop 文件", "directoryfile-{ver}.desktop"),
+    ("macOS arm64 DMG", "DirectoryFile-v{ver}-macos-arm64.dmg"),
+    ("macOS arm64 tar.gz", "DirectoryFile-v{ver}-macos-arm64.tar.gz"),
+    ("macOS x86_64 DMG", "DirectoryFile-v{ver}-macos-x86_64.dmg"),
+    ("macOS x86_64 tar.gz", "DirectoryFile-v{ver}-macos-x86_64.tar.gz"),
+    ("跨平台源码包", "DirectoryFile-src-v{ver}.zip"),
+)
+
+
+def download_links_section(tag, host):
+    base = f"https://{'github.com' if host == 'github.com' else 'gitee.com'}/{REPO}/releases/download/{tag}"
+    lines = ["## 各平台直链下载", "", "| 平台 / 用途 | 文件 | 下载 |", "|---|---|---|"]
+    ver = tag.lstrip("v")
+    for label, template in PLATFORM_DOWNLOADS:
+        name = template.format(ver=ver)
+        lines.append(f"| {label} | `{name}` | [下载]({base}/{name}) |")
+    return "\n".join(lines)
+
 
 def collect_assets(tag, only_extra=False):
     """Return every release artefact present in dist/, platform-independent.
@@ -178,7 +205,7 @@ def github():
         if not os.path.isfile(a):
             raise SystemExit("missing " + a)
 
-    body = release_body(tag, exe)
+    body = release_body(tag, exe, "github.com")
 
     status, raw = request(f"{api}/releases/tags/{tag}", headers=auth)
     if status == 200:
@@ -250,7 +277,7 @@ def gitee():
 
     exe = os.path.join(DIST, "DirectoryFile.exe")
     assets = collect_assets(tag, only_extra="--extra-only" in sys.argv)
-    body = release_body(tag, exe)
+    body = release_body(tag, exe, "gitee.com")
 
     query = urllib.parse.urlencode({"access_token": tok})
     status, raw = request(
@@ -322,7 +349,7 @@ def gitee():
         print(f"gitee: uploaded {name} ({len(data)} bytes)")
 
 
-def release_body(tag, exe):
+def release_body(tag, exe, host="github.com"):
     """Build the release notes, always with an up-to-date EXE SHA256 line.
 
     The human-readable notes are read from ``dist/RELEASE_NOTES.md`` when
@@ -330,6 +357,8 @@ def release_body(tag, exe):
     SHA-256 of ``dist/DirectoryFile.exe`` is authoritative and any stale
     ``EXE SHA256:`` line in the notes is replaced, so the in-app updater can
     never verify a new executable against the previous release's digest.
+    A direct-download table is appended so every platform package is reachable
+    even if the website's Assets panel fails to render.
     """
     notes_path = os.path.join(DIST, "RELEASE_NOTES.md")
     if os.path.isfile(notes_path):
@@ -342,7 +371,10 @@ def release_body(tag, exe):
         for line in notes.splitlines()
         if not line.strip().lower().startswith("exe sha256:")
     ]
-    return "\n".join(lines).rstrip() + f"\n\nEXE SHA256: {sha256(exe)}\n"
+    return (
+        "\n".join(lines).rstrip()
+        + f"\n\n{download_links_section(tag, host)}\n\nEXE SHA256: {sha256(exe)}\n"
+    )
 
 
 if __name__ == "__main__":

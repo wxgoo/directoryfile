@@ -17,7 +17,7 @@ figcaption { margin-top: 8px; font-size: 13px; color: #667; }
 </head>
 <body>
 <h1>Directory File User Manual</h1>
-<p>Version 0.1.60 · A cross-platform two-pane file manager written in Rust with eframe/egui, supporting Windows, Linux (including Kylin, UOS and openEuler) and macOS. The window, lists and icons are drawn by the program itself; it does not rely on the system file manager or any external runtime.</p>
+<p>Version 0.1.61 · A cross-platform two-pane file manager written in Rust with eframe/egui, supporting Windows, Linux (including Kylin, UOS and openEuler) and macOS. The window, lists and icons are drawn by the program itself; it does not rely on the system file manager or any external runtime.</p>
 
 <h2 id="start">Getting started</h2>
 
@@ -40,8 +40,8 @@ figcaption { margin-top: 8px; font-size: 13px; color: #667; }
 <li><b>Right panes</b>: two tabbed file lists with Details, List, Icons and Tiles views, each with its own bottom status bar (item count, total size, selection size and free space on the drive).</li>
 </ul>
 <figure>
-<img src="main.jpg" alt="Directory File main window">
-<figcaption>0.1.60 main window in the default Candy stars theme: compact icon-led top bar with Fast search next to Search; the 46 px middle column with uniformly enlarged icons, L+📁 / R+📁 directional new folder and scissors moves above five stacked →📁 / ←📁 / ⇄📁 / →⧉ / ←⧉ icons; both bottom status bars visible with free drive space</figcaption>
+<img src="manual_imgs/main.jpg" alt="Directory File main window">
+<figcaption>0.1.61 main window in the default Candy stars theme: compact icon-led top bar with Fast search next to Search; the 46 px middle column with uniformly enlarged icons, L+📁 / R+📁 directional new folder and scissors moves above five stacked →📁 / ←📁 / ⇄📁 / →⧉ / ←⧉ icons; both bottom status bars visible with free drive space</figcaption>
 </figure>
 
 <h2 id="panes">Panes and navigation</h2>
@@ -147,7 +147,7 @@ figcaption { margin-top: 8px; font-size: 13px; color: #667; }
 <li><b>Result operations</b>: Open (<kbd>Enter</kbd>), Reveal in pane, Show in File Explorer, Copy to other pane (<kbd>F5</kbd>), Move to other pane (<kbd>F6</kbd>), Delete to Recycle Bin (<kbd>Del</kbd>, undo with <kbd>Ctrl+Z</kbd>) / Permanent delete (<kbd>Shift+Del</kbd>), Copy path (<kbd>Ctrl+C</kbd>) and Properties. All reuse the main program's delete, conflict and transfer pipelines.</li>
 </ul>
 <figure>
-<img src="fast-search.jpg" alt="Instant full-disk search results">
+<img src="manual_imgs/fast-search.jpg" alt="Instant full-disk search results">
 <figcaption>Ctrl+F instant full-disk search: type a keyword to filter, sort by Name / Directory / Modified / Type / Size, and batch copy, move or delete checked results</figcaption>
 </figure>
 <blockquote class="note">Click <b>Update index</b> on first use to create a snapshot; before that, results are empty. Updating a single drive keeps other drives' last snapshot; the search scope only filters displayed results and does not change index coverage. In manual mode results always reflect the last update. System directories such as <code>$Recycle.Bin</code> and <code>System Volume Information</code> are excluded, and symlinks / reparse points are not followed.</blockquote>
@@ -157,7 +157,7 @@ figcaption { margin-top: 8px; font-size: 13px; color: #667; }
 <h3 id="preview-pane">Built-in preview (F3)</h3>
 <p><kbd>F3</kbd> docks a resizable preview pane on the right that follows the selection. It handles text, Markdown, code (UTF-8 with GBK fallback, hex dump for binary), images, EPUB / DOCX / CBZ / PDF, audio (playback and tag editing), MP4 and other video, and SWF notes. Scanned PDFs show page images with page turning.</p>
 <figure>
-<img src="preview.jpg" alt="Built-in preview dock (F3)">
+<img src="manual_imgs/preview.jpg" alt="Built-in preview dock (F3)">
 <figcaption>F3 preview dock follows the selected file, showing images, dimensions, path and an option to open with the system program</figcaption>
 </figure>
 
@@ -175,7 +175,7 @@ figcaption { margin-top: 8px; font-size: 13px; color: #667; }
 <h3 id="theme">Themes</h3>
 <p>Nine built-in styles: four bright star-chart skins (<b>Candy stars</b> by default, plus <b>Cloud sky</b>, <b>Starry violet</b> and <b>Sunny rocket</b>, with a soft three-stop gradient on the menu bar and toolbar and rounded highlights), together with <b>macOS Sequoia light</b>, <b>Windows 11 Mica</b>, <b>Bright light</b>, <b>Modern warm grey</b> and <b>Dark night</b>, plus two automatic modes following Windows or the clock (dark from 19:00 until 07:00). Switch under View &gt; Theme; the choice is remembered. Upgrading from a muted old light palette moves you to Candy stars automatically, and you can switch back at any time.</p>
 <figure>
-<img src="theme.jpg" alt="Candy stars theme">
+<img src="manual_imgs/theme.jpg" alt="Candy stars theme">
 <figcaption>Default Candy stars theme: pink-to-cream gradient top bar, gold highlight on the active row and both pane status bars, ancestor chain traced in the folder tree and file names tinted by type</figcaption>
 </figure>
 
@@ -203,7 +203,7 @@ figcaption { margin-top: 8px; font-size: 13px; color: #667; }
 <p>Because Windows resolves "open file location" through the same <code>Folder\shell\open</code> verb as a folder double-click, enabling folder replacement also routes reveal requests from other programs through this app. "Show in System File Manager" therefore runs on a background worker, temporarily lifts the exact override, asks Explorer to select the item, and restores the override afterwards — eliminating the ~20 s stall. Third-party "open file location" calls may still open this app's window (an inherent limit of registry-level replacement); turn off "Double-click folders" and keep only the additive context menu entry if that is undesirable.</p>
 <p>Command line equivalents: <code>DirectoryFile.exe --set-default</code> and <code>--restore-default</code>. Install the program in a permanent folder before enabling integration.</p>
 <figure>
-<img src="shell.jpg" alt="Default file manager and Shell integration settings">
+<img src="manual_imgs/shell.jpg" alt="Default file manager and Shell integration settings">
 <figcaption>Tools → Default file manager / Shell integration: fine-grained scopes, ownership check and exact one-click restore</figcaption>
 </figure>
 
@@ -253,7 +253,7 @@ figcaption { margin-top: 8px; font-size: 13px; color: #667; }
 <p>Core features — dual panes, tabs, preview, batch renaming, built-in archiving and extraction, archive browsing, bookmarks, custom shortcuts, operations log and the F4 text editor — behave identically on all three platforms. Settings live in <code>%APPDATA%\DirectoryFile</code> on Windows and <code>$XDG_CONFIG_HOME/DirectoryFile</code> (default <code>~/.config/DirectoryFile</code>) on Linux and macOS.</p>
 
 <h3 id="platform-build">Linux / Xinchuang installation</h3>
-<p>Release packages for every platform ship with v0.1.60: Windows gets <code>DirectoryFile.exe</code> and <code>FilePilot-exe-win-x64.zip</code>; Linux x86_64 gets a <code>.deb</code>, <code>-linux-x86_64.tar.gz</code> and RPM spec, while Linux aarch64 gets <code>-linux-aarch64.tar.gz</code>; macOS gets arm64 / x86_64 <code>.dmg</code> and <code>.tar.gz</code> archives containing <code>DirectoryFile.app</code>; <code>DirectoryFile-src-v0.1.60.zip</code> is the single cross-platform source archive that builds on any architecture. On Linux the <code>.deb</code> installs <code>/usr/bin/directoryfile</code>, the tarball runs as-is, and on macOS the <code>.dmg</code> can be dragged into Applications.</p>
+<p>Release packages for every platform ship with v0.1.61: Windows gets <code>DirectoryFile.exe</code> and <code>FilePilot-exe-win-x64.zip</code>; Linux x86_64 gets a <code>.deb</code>, <code>-linux-x86_64.tar.gz</code> and RPM spec, while Linux aarch64 gets <code>-linux-aarch64.tar.gz</code>; macOS gets arm64 / x86_64 <code>.dmg</code> and <code>.tar.gz</code> archives containing <code>DirectoryFile.app</code>; <code>DirectoryFile-src-v0.1.61.zip</code> is the single cross-platform source archive that builds on any architecture. On Linux the <code>.deb</code> installs <code>/usr/bin/directoryfile</code>, the tarball runs as-is, and on macOS the <code>.dmg</code> can be dragged into Applications.</p>
 <p>After <code>cargo build --release</code> on the target architecture, run <code>rustc --edition 2021 -O tools/package_linux.rs -o package_linux &amp;&amp; ./package_linux</code> to produce a <code>directoryfile.desktop</code> launcher, a <code>.deb</code> package (Debian / Kylin / UOS) and <code>directoryfile.spec</code> for <code>rpmbuild -bb</code> (openEuler / Kylin RPM). The binary installs to <code>/usr/bin/directoryfile</code> and the icon to <code>/usr/share/icons/hicolor/256x256/apps/directoryfile.png</code>. Linux / macOS builds do not use the Windows auto-updater; upgrade via your package manager or by replacing the binary. Linux builds need X11 / Wayland and GTK development libraries; see README.md for the exact command.</p>
 
 <h2 id="system">System and safety</h2>
@@ -267,14 +267,14 @@ figcaption { margin-top: 8px; font-size: 13px; color: #667; }
 <h3 id="manual-window">User manual</h3>
 <p>Open <b>About &gt; User manual...</b> or type <code>manual</code> in the command palette. A collapsible chapter tree with keyword filtering sits on the left, while the right pane renders the embedded HTML content with in-document links and Previous / Next section navigation. The sources are <code>docs/manual_zh.html</code> and <code>docs/manual_en.html</code>, selected automatically by the program language and available fully offline.</p>
 <figure>
-<img src="manual.jpg" alt="Tree-shaped user manual window">
+<img src="manual_imgs/manual.jpg" alt="Tree-shaped user manual window">
 <figcaption>Chapter tree on the left, embedded HTML content on the right, theme-aware and requiring no browser or WebView</figcaption>
 </figure>
 
 <h3 id="support">Donate and support</h3>
 <p>The <b>Donate</b> button sits next to <b>About</b> in the top menu bar and shows Alipay and WeChat Pay QR codes. Donations are entirely optional — thank you for your support. Bugs and suggestions can be filed in the issue tracker at <code>wxgoo/directoryfile</code> on GitHub and Gitee.</p>
 <figure>
-<img src="donate.jpg" alt="Donate window">
+<img src="manual_imgs/donate.jpg" alt="Donate window">
 <figcaption>The standalone Donate window opened from the top menu bar, next to About</figcaption>
 </figure>
 </body>

@@ -5864,6 +5864,18 @@ if std::env::var_os("FILEPILOT_EXTRACT_MENU_DEMO").is_some() {
                                 }
                             }
                             UpdateStage::Failed => {
+                                #[cfg(not(windows))]
+                                if ui
+                                    .button(lang::bi(
+                                        "打开发行版页面",
+                                        "Open releases page",
+                                    ))
+                                    .clicked()
+                                {
+                                    shell_open(std::path::Path::new(
+                                        "https://github.com/wxgoo/directoryfile/releases/latest",
+                                    ));
+                                }
                                 if ui.button(lang::bi("重试", "Retry")).clicked() {
                                     retry = true;
                                 }

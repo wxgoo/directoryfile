@@ -369,71 +369,87 @@ fn run_update(tx: &Sender<UpdateEvent>, cancel: &AtomicBool) {
         notes: release.notes.clone(),
     });
 
-    let dir = std::env::temp_dir().join(format!(
-        "DirectoryFile-update-{}-{}",
-        release.version,
-        std::process::id()
-    ));
-    let new_exe = dir.join(EXE_ASSET);
-    let mut last_sent = u64::MAX;
-    let result = crate::http::download(
-        &release.asset_url,
-        "",
-        &new_exe,
-        &mut |done, total| {
-            if done == last_sent {
-                return;
-            }
-            last_sent = done;
-            let _ = tx.send(UpdateEvent::Downloading { done, total });
-        },
-        cancel,
-    );
-    match result {
-        Ok(true) => {}
-        Ok(false) => {
-            cleanup_download(&new_exe);
-            let _ = tx.send(UpdateEvent::Cancelled);
-            return;
-        }
-        Err(e) => {
-            cleanup_download(&new_exe);
-            let _ = tx.send(UpdateEvent::Failed(format!(
-                "下载新版本（v{}）失败：{e}",
-                release.version
-            )));
-            return;
-        }
-    }
-    if cancel.load(Ordering::Relaxed) {
-        cleanup_download(&new_exe);
-        let _ = tx.send(UpdateEvent::Cancelled);
+    // On Unix the running binary cannot be swapped in place by a Windows-style
+    // helper, and package managers / .app bundles differ per distro. Still give
+    // a clear, actionable answer instead of appearing to do nothing.
+    #[cfg(not(windows))]
+    {
+        let _ = tx.send(UpdateEvent::Failed(format!(
+            "发现新版本 v{}。Linux / macOS 请在 Release 页面下载对应平台的安装包手动升级；\n\
+             也可在仓库 Release 说明的「各平台直链下载」中直接选择 x86_64 / aarch64 / arm64 包。",
+            release.version
+        )));
         return;
     }
-    if let Some(want) = &release.sha256 {
-        match sha256_file(&new_exe) {
-            Ok(got) if got.eq_ignore_ascii_case(want) => {}
-            Ok(got) => {
+
+    #[cfg(windows)]
+    {
+        let dir = std::env::temp_dir().join(format!(
+            "DirectoryFile-update-{}-{}",
+            release.version,
+            std::process::id()
+        ));
+        let new_exe = dir.join(EXE_ASSET);
+        let mut last_sent = u64::MAX;
+        let result = crate::http::download(
+            &release.asset_url,
+            "",
+            &new_exe,
+            &mut |done, total| {
+                if done == last_sent {
+                    return;
+                }
+                last_sent = done;
+                let _ = tx.send(UpdateEvent::Downloading { done, total });
+            },
+            cancel,
+        );
+        match result {
+            Ok(true) => {}
+            Ok(false) => {
                 cleanup_download(&new_exe);
-                let _ = tx.send(UpdateEvent::Failed(format!(
-                    "下载的文件校验不通过（应为 {want}，实际 {got}），已放弃本次更新。"
-                )));
+                let _ = tx.send(UpdateEvent::Cancelled);
                 return;
             }
             Err(e) => {
                 cleanup_download(&new_exe);
-                let _ = tx.send(UpdateEvent::Failed(format!("无法校验下载的文件：{e}")));
+                let _ = tx.send(UpdateEvent::Failed(format!(
+                    "下载新版本（v{}）失败：{e}",
+                    release.version
+                )));
                 return;
             }
         }
+        if cancel.load(Ordering::Relaxed) {
+            cleanup_download(&new_exe);
+            let _ = tx.send(UpdateEvent::Cancelled);
+            return;
+        }
+        if let Some(want) = &release.sha256 {
+            match sha256_file(&new_exe) {
+                Ok(got) if got.eq_ignore_ascii_case(want) => {}
+                Ok(got) => {
+                    cleanup_download(&new_exe);
+                    let _ = tx.send(UpdateEvent::Failed(format!(
+                        "下载的文件校验不通过（应为 {want}，实际 {got}），已放弃本次更新。"
+                    )));
+                    return;
+                }
+                Err(e) => {
+                    cleanup_download(&new_exe);
+                    let _ = tx.send(UpdateEvent::Failed(format!("无法校验下载的文件：{e}")));
+                    return;
+                }
+            }
+        }
+        if cancel.load(Ordering::Relaxed) {
+            cleanup_download(&new_exe);
+            let _ = tx.send(UpdateEvent::Cancelled);
+            return;
+        }
+        let _ = tx.send(UpdateEvent::Installing);
+        launch_apply(&new_exe, tx);
     }
-    if cancel.load(Ordering::Relaxed) {
-        cleanup_download(&new_exe);
-        let _ = tx.send(UpdateEvent::Cancelled);
-        return;
-    }
-    let _ = tx.send(UpdateEvent::Installing);
-    launch_apply(&new_exe, tx);
 }
 
 /// Can this process create files in `dir`? Used to decide whether replacing

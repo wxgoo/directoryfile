@@ -1464,12 +1464,20 @@ line 2</pre>
             assert_eq!(embedded_image(name), Some(*bytes));
             assert!(image::load_from_memory(bytes).is_ok(), "bad image: {name}");
         }
+        // The HTML manuals are also opened standalone in a browser, so their
+        // `src` must resolve relative to `docs/` as well as match an embedded
+        // image by basename. A bare "main.jpg" used to break standalone viewing
+        // while still passing the embedded-image check.
         for lang in [Lang::Zh, Lang::En] {
             let book = ManualBook::new(lang);
             for section in &book.sections {
                 for block in parse_blocks(&section.html) {
                     if let Block::Image { src, .. } = block {
                         assert!(embedded_image(&src).is_some(), "missing image: {src}");
+                        assert!(
+                            std::path::Path::new("docs").join(&src).is_file(),
+                            "HTML image path does not resolve from docs/: {src}"
+                        );
                     }
                 }
             }

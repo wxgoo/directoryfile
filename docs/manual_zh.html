@@ -17,7 +17,7 @@ figcaption { margin-top: 8px; font-size: 13px; color: #667; }
 </head>
 <body>
 <h1>Directory File 使用手册</h1>
-<p>版本 0.1.60 · 一个用 Rust + eframe/egui 编写的跨平台双栏文件管理器，支持 Windows、Linux（含银河麒麟、统信 UOS、openEuler 等信创环境）与 macOS。窗口、列表与图标均由程序自绘，不依赖系统文件管理器，也不需要额外安装任何运行库。</p>
+<p>版本 0.1.61 · 一个用 Rust + eframe/egui 编写的跨平台双栏文件管理器，支持 Windows、Linux（含银河麒麟、统信 UOS、openEuler 等信创环境）与 macOS。窗口、列表与图标均由程序自绘，不依赖系统文件管理器，也不需要额外安装任何运行库。</p>
 
 <h2 id="start">快速开始</h2>
 
@@ -40,8 +40,8 @@ figcaption { margin-top: 8px; font-size: 13px; color: #667; }
 <li><b>右侧双窗格</b>：两个独立的标签页文件列表，支持详细信息、列表、图标、平铺等视图；两个窗格底部各有独立状态栏（项目数、总大小、选中项及所在磁盘剩余空间）。</li>
 </ul>
 <figure>
-<img src="main.jpg" alt="Directory File 主界面">
-<figcaption>默认「糖果星愿」主题下的 0.1.60 主界面：紧凑顶栏带小图例且「全盘搜索」与「搜索」相邻；46px 中栏图标统一放大、上组含 L+📁 / R+📁 定向新建与剪刀移动，正中 5 行 →📁 / ←📁 / ⇄📁 / →⧉ / ←⧉ 组合图标；左右窗格底部状态栏均完整显示并含所在盘剩余空间</figcaption>
+<img src="manual_imgs/main.jpg" alt="Directory File 主界面">
+<figcaption>默认「糖果星愿」主题下的 0.1.61 主界面：紧凑顶栏带小图例且「全盘搜索」与「搜索」相邻；46px 中栏图标统一放大、上组含 L+📁 / R+📁 定向新建与剪刀移动，正中 5 行 →📁 / ←📁 / ⇄📁 / →⧉ / ←⧉ 组合图标；左右窗格底部状态栏均完整显示并含所在盘剩余空间</figcaption>
 </figure>
 
 <h2 id="panes">双栏与导航</h2>
@@ -147,7 +147,7 @@ figcaption { margin-top: 8px; font-size: 13px; color: #667; }
 <li><b>结果操作</b>：打开（<kbd>Enter</kbd>）、定位到窗格、在资源管理器中显示、复制到另一窗格（<kbd>F5</kbd>）、移动到另一窗格（<kbd>F6</kbd>）、删除进回收站（<kbd>Del</kbd>，可 <kbd>Ctrl+Z</kbd> 撤销）/永久删除（<kbd>Shift+Del</kbd>）、复制路径（<kbd>Ctrl+C</kbd>）、属性。全部复用主程序的删除、冲突处理与复制/移动作业链路，行为与主列表一致。</li>
 </ul>
 <figure>
-<img src="fast-search.jpg" alt="全盘极速搜索结果窗口">
+<img src="manual_imgs/fast-search.jpg" alt="全盘极速搜索结果窗口">
 <figcaption>Ctrl+F 全盘极速搜索：输入关键字即时过滤，按名称 / 目录 / 修改时间 / 类型 / 大小排序，勾选后批量复制、移动或删除</figcaption>
 </figure>
 <blockquote class="note">首次使用请先点击「更新索引」建立快照；若尚未更新，搜索结果为空。只更新某个盘时，其他盘仍保留上次快照，搜索范围只过滤显示结果、不改变索引覆盖。索引排除 <code>$Recycle.Bin</code>、<code>System Volume Information</code> 等系统目录，且不跟随符号链接 / 重解析点。手动更新模式下，搜索结果反映的是上次更新时的文件状态。</blockquote>
@@ -157,7 +157,7 @@ figcaption { margin-top: 8px; font-size: 13px; color: #667; }
 <h3 id="preview-pane">内置预览窗格（F3）</h3>
 <p>按 <kbd>F3</kbd> 在右侧停靠一个可调宽度的预览窗，跟随当前选中文件。支持文本、Markdown、代码（UTF-8 自动识别 GBK，二进制回退十六进制转储）、图片、EPUB / DOCX / CBZ / PDF、音频（播放与标签编辑）、MP4 等视频、SWF 说明。扫描版 PDF 直接显示页面图像并支持翻页。</p>
 <figure>
-<img src="preview.jpg" alt="F3 内置预览窗格">
+<img src="manual_imgs/preview.jpg" alt="F3 内置预览窗格">
 <figcaption>按 F3 在右侧停靠预览窗格，跟随选中文件显示图片、尺寸、路径，并可用系统程序打开</figcaption>
 </figure>
 
@@ -175,7 +175,7 @@ figcaption { margin-top: 8px; font-size: 13px; color: #667; }
 <h3 id="theme">主题</h3>
 <p>九种内置风格：四套明亮活泼的「星愿」系皮肤（默认 <b>糖果星愿（粉）</b>，以及 <b>晴空云朵（蓝）</b>、<b>星空紫金（紫）</b>、<b>暖阳橙光（橙）</b>，顶部菜单栏与工具栏带柔和三色渐变、圆角高亮），外加 <b>苹果现代</b>、<b>Win11 云母</b>、<b>明亮青绿半透明</b>、<b>现代暖灰</b>、<b>暗夜</b>。另有「跟随系统」与「按时间切换」（19:00 至次日 07:00 自动变暗）两种自动模式。在「查看 → 主题风格」中切换，选择会被记住；从旧版偏灰的浅色主题升级时会自动切到「糖果星愿」，如需恢复可在菜单中手动选回。</p>
 <figure>
-<img src="theme.jpg" alt="糖果星愿主题">
+<img src="manual_imgs/theme.jpg" alt="糖果星愿主题">
 <figcaption>默认「糖果星愿」主题效果：粉→奶油→粉渐变顶栏、金黄高亮选中行与双窗底部状态栏；左侧树同步高亮当前目录的祖先链，文件名按类型着色，类型着色按钮在顶栏可见</figcaption>
 </figure>
 
@@ -203,7 +203,7 @@ figcaption { margin-top: 8px; font-size: 13px; color: #667; }
 <p>由于 Windows 的「打开文件所在位置」与双击文件夹共用 <code>Folder\shell\open</code> 动词，启用「双击普通文件夹」后，本程序与外部程序的文件定位请求都会先经过本程序。为此，本程序的「在系统文件管理器中显示」会在后台临时精确撤销该接管、调用 Shell 定位接口后再自动恢复，不再出现约 20 秒的等待或卡顿；第三方程序调用「打开文件所在位置」时仍可能打开本程序窗口（这是注册表级接管的固有限制，如需彻底避免请关闭「双击普通文件夹」开关，只保留右键菜单项）。</p>
 <p>命令行同样支持 <code>DirectoryFile.exe --set-default</code> 与 <code>--restore-default</code>。建议先固定程序安装位置再启用，避免移动程序后关联失效。</p>
 <figure>
-<img src="shell.jpg" alt="默认文件管理器与 Shell 集成设置">
+<img src="manual_imgs/shell.jpg" alt="默认文件管理器与 Shell 集成设置">
 <figcaption>「工具 → 默认文件管理器 / Shell 集成」：细粒度开关、占用检测与一键精确还原</figcaption>
 </figure>
 
@@ -253,7 +253,7 @@ figcaption { margin-top: 8px; font-size: 13px; color: #667; }
 <p>双栏、标签、预览、批量改名、内置压缩与解压、压缩包当目录浏览、书签、自定义快捷键、操作日志、F4 文本编辑器等核心功能在三个平台完全一致。配置文件位于 Windows 的 <code>%APPDATA%\DirectoryFile</code>，以及 Linux / macOS 的 <code>$XDG_CONFIG_HOME/DirectoryFile</code>（默认 <code>~/.config/DirectoryFile</code>）。</p>
 
 <h3 id="platform-build">Linux / 信创安装</h3>
-<p>各平台发行包随 v0.1.60 Release 一并发布：Windows 提供 <code>DirectoryFile.exe</code> 与 <code>FilePilot-exe-win-x64.zip</code>；Linux x86_64 提供 <code>.deb</code>、<code>-linux-x86_64.tar.gz</code> 与 RPM spec，Linux aarch64 提供 <code>-linux-aarch64.tar.gz</code>；macOS 提供 arm64 / x86_64 的 <code>.dmg</code> 与 <code>.tar.gz</code>（内含 <code>DirectoryFile.app</code>）；<code>DirectoryFile-src-v0.1.60.zip</code> 是跨平台同一份源码包，可在任意架构编译打包。Linux 下 <code>.deb</code> 安装后可执行文件为 <code>/usr/bin/directoryfile</code>，<code>.tar.gz</code> 解压后直接运行，macOS 可将 <code>.dmg</code> 拖入「应用程序」。</p>
+<p>各平台发行包随 v0.1.61 Release 一并发布：Windows 提供 <code>DirectoryFile.exe</code> 与 <code>FilePilot-exe-win-x64.zip</code>；Linux x86_64 提供 <code>.deb</code>、<code>-linux-x86_64.tar.gz</code> 与 RPM spec，Linux aarch64 提供 <code>-linux-aarch64.tar.gz</code>；macOS 提供 arm64 / x86_64 的 <code>.dmg</code> 与 <code>.tar.gz</code>（内含 <code>DirectoryFile.app</code>）；<code>DirectoryFile-src-v0.1.61.zip</code> 是跨平台同一份源码包，可在任意架构编译打包。Linux 下 <code>.deb</code> 安装后可执行文件为 <code>/usr/bin/directoryfile</code>，<code>.tar.gz</code> 解压后直接运行，macOS 可将 <code>.dmg</code> 拖入「应用程序」。</p>
 <p>在目标架构上执行 <code>cargo build --release</code> 后运行 <code>rustc --edition 2021 -O tools/package_linux.rs -o package_linux &amp;&amp; ./package_linux</code>，可生成 <code>directoryfile.desktop</code> 启动器、<code>.deb</code> 安装包（Debian / 银河麒麟 / 统信 UOS）以及 <code>directoryfile.spec</code>（供 <code>rpmbuild -bb</code> 构建 openEuler / 麒麟 RPM）。安装后可执行文件为 <code>/usr/bin/directoryfile</code>，图标为 <code>/usr/share/icons/hicolor/256x256/apps/directoryfile.png</code>。Linux / macOS 版不提供 Windows 自动更新，请通过发行包或手动替换二进制升级。Linux 编译需要 X11 / Wayland 与 GTK 开发库，具体命令见 README.md。</p>
 
 <h2 id="system">系统与安全</h2>
@@ -267,14 +267,14 @@ figcaption { margin-top: 8px; font-size: 13px; color: #667; }
 <h3 id="manual-window">使用手册</h3>
 <p>「关于 → 使用手册…」或命令面板输入 <code>manual</code> 打开本手册。左侧是按章节组织的树形目录，支持展开/折叠与关键字筛选；右侧直接渲染内嵌 HTML 内容，可点击文内链接跳转，也可用「上一节 / 下一节」顺序阅读。手册文件为 <code>docs/manual_zh.html</code> 与 <code>docs/manual_en.html</code>，随程序语言自动切换，完全离线可用。</p>
 <figure>
-<img src="manual.jpg" alt="树形目录使用手册窗口">
+<img src="manual_imgs/manual.jpg" alt="树形目录使用手册窗口">
 <figcaption>左侧树形章节目录 + 右侧内嵌 HTML 内容，随主题配色，无需浏览器或 WebView</figcaption>
 </figure>
 
 <h3 id="support">打赏与技术支持</h3>
 <p>顶部菜单栏的「打赏」按钮与「关于」并列，打开支付宝与微信收款码。打赏完全自愿，感谢支持。发现问题或提交建议，可通过项目仓库的 Issue 反馈；源码与发布地址见 GitHub 与 Gitee 的 <code>wxgoo/directoryfile</code>。</p>
 <figure>
-<img src="donate.jpg" alt="打赏窗口">
+<img src="manual_imgs/donate.jpg" alt="打赏窗口">
 <figcaption>顶部菜单「打赏」按钮弹出的独立收款码窗口，与「关于」并列</figcaption>
 </figure>
 </body>
