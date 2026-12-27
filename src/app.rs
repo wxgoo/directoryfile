@@ -192,8 +192,22 @@ enum Dialog {
         selected: usize,
         focus: bool,
     },
-    /// Customise which toolbar buttons show and which details columns appear.
-    CustomizeToolbar,
+    /// Customise which toolbar buttons show, columns and custom command buttons.
+    CustomizeToolbar {
+        user_commands: Vec<crate::toolbar_config::UserCommand>,
+        new_label: String,
+        new_command: String,
+    },
+    /// Built-in F4 text editor.
+    Editor(crate::editor::EditorState),
+    /// View and clear the file-operations log.
+    OperationLog,
+    /// Customise keyboard shortcuts and Vim-style h/j/k/l navigation.
+    Keybindings {
+        selected: usize,
+        combo: String,
+        focus: bool,
+    },
     /// Safe, reversible shell integration ("default file manager") settings.
     ShellIntegration {
         enabled: Vec<crate::shell_integration::Scope>,
@@ -406,12 +420,18 @@ pub struct App {
     /// folders, read once at start-up. Navigation during this session keeps
     /// updating recent_dirs.txt but never reshuffles this list.
     quick_access: Vec<PathBuf>,
+    /// Persistent custom folder bookmarks, shown in the sidebar (Ctrl+B).
+    bookmarks: Vec<PathBuf>,
     tree_open: HashSet<PathBuf>,
     tree_synced: Option<PathBuf>,
     tree_reveal: Option<PathBuf>,
     opts: Options,
     /// Layout of the toolbar buttons: order and visibility, user-customisable.
     toolbar_buttons: Vec<crate::toolbar_config::ButtonState>,
+    /// Custom external command buttons appended to the top toolbar.
+    user_commands: Vec<crate::toolbar_config::UserCommand>,
+    /// User-defined keyboard shortcuts and Vim mode.
+    keybindings: crate::keybindings::KeyBindings,
     /// Which optional details columns are shown.
     column_cfg: crate::toolbar_config::ColumnConfig,
     clipboard: Option<(Vec<PathBuf>, bool)>,
@@ -1246,6 +1266,7 @@ impl App {
             // Read the Quick access list once, at start-up. It stays put for
             // the whole session even as the person navigates around.
             quick_access: model::recent_snapshot(),
+            bookmarks: crate::bookmarks::load(),
             // Explorer / Directory Opus show the machine's drives under This
             // PC by default: expand that virtual node at start-up so the tree
             // is connected to the disks without an extra click.
@@ -1257,6 +1278,8 @@ impl App {
             tree_reveal: None,
             opts,
             toolbar_buttons: crate::toolbar_config::default_buttons(),
+            user_commands: crate::toolbar_config::load_user_commands(),
+            keybindings: crate::keybindings::KeyBindings::load(),
             column_cfg: crate::toolbar_config::ColumnConfig::default(),
             clipboard: None,
             dialog: None,
@@ -1920,7 +1943,47 @@ impl App {
 
     // --------------------------------------------------------------- actions
 
+    /// Record significant file operations to the persistent operations log.
+    /// Navigation and pure UI state changes are deliberately skipped so the
+    /// log stays a useful audit trail rather than a click trace.
+    fn log_operation(&self, a: &Action) {
+        let dir = |p: usize| pretty_path(&self.panes[p.min(1)].tab().path);
+        let (tag, detail) = match a {
+            Action::CopyToOther(false) => ("Copy", format!("{} -> {}", dir(self.active), dir(1 - self.active))),
+            Action::CopyToOther(true) => ("Move", format!("{} -> {}", dir(self.active), dir(1 - self.active))),
+            Action::Paste => ("Paste", dir(self.active)),
+            Action::PasteToOther => ("Paste to other", dir(1 - self.active)),
+            Action::DeleteDialog(items) => ("Delete", format!("{} item(s) in {}", items.len(), dir(self.active))),
+            Action::DeletePermanent(items) => ("Delete permanent", format!("{} item(s) in {}", items.len(), dir(self.active))),
+            Action::CommitRename(_, from, to) => ("Rename", format!("{} -> {}", from.display(), to)),
+            Action::RenameDialog(items) => ("Rename dialog", format!("{} item(s)", items.len())),
+            Action::BatchRename(items) => ("Batch rename", format!("{} item(s)", items.len())),
+            Action::Compress(items) => ("Compress ZIP", format!("{} item(s) in {}", items.len(), dir(self.active))),
+            Action::ExtractArchives(items, _) => ("Extract", format!("{} archive(s) in {}", items.len(), dir(self.active))),
+            Action::NewFolderDialog(into) => ("New folder", if into.as_os_str().is_empty() { dir(self.active) } else { pretty_path(into) }),
+            Action::NewFolderInPane(p) => ("New folder", dir(*p)),
+            Action::MirrorLeftToRight => ("Project", "left -> right".into()),
+            Action::MirrorRightToLeft => ("Project", "right -> left".into()),
+            Action::SwapPanes => ("Swap panes", format!("{} <-> {}", dir(0), dir(1))),
+            Action::CopyPaneContents { from } => ("Copy contents", format!("{} -> {}", dir(*from), dir(1 - from))),
+            Action::MovePaneContents { from } => ("Move contents", format!("{} -> {}", dir(*from), dir(1 - from))),
+            Action::CopyPaneLeftToRight => ("Clone display", "left -> right".into()),
+            Action::CopyPaneRightToLeft => ("Clone display", "right -> left".into()),
+            Action::ToggleBookmark => ("Bookmark", dir(self.active)),
+            Action::RunUserCommand(i) => (
+                "User command",
+                self.user_commands
+                    .get(*i)
+                    .map(|c| c.label.clone())
+                    .unwrap_or_else(|| format!("#{i}")),
+            ),
+            _ => return,
+        };
+        crate::oplog::append(tag, &detail);
+    }
+
     fn apply(&mut self, ctx: &egui::Context, a: Action) {
+        self.log_operation(&a);
         // A real open/rename is definitive: it cancels a pending slow-click
         // rename, so the second half of a double click is never hijacked by
         // the rename its first half queued.
@@ -1968,10 +2031,56 @@ impl App {
                 self.tree_reveal = None;
             }
             Action::Open(pane, path) => {
-                if path.is_dir() {
+                if crate::archive_view::is_virtual(&path) {
+                    let is_dir = self.panes[pane]
+                        .tab()
+                        .entries
+                        .iter()
+                        .find(|e| e.path == path)
+                        .map(|e| e.is_dir)
+                        .unwrap_or(false);
+                    if is_dir {
+                        self.panes[pane].tab_mut().navigate(path, &self.opts);
+                    } else {
+                        let dest = if self.dual {
+                            self.panes[1 - pane].tab().path.clone()
+                        } else if let Some(loc) = crate::archive_view::parse(&path) {
+                            loc.archive.parent().map(|p| p.to_path_buf()).unwrap_or(loc.archive)
+                        } else {
+                            self.panes[pane].tab().path.clone()
+                        };
+                        self.apply(ctx, Action::ExtractFromArchive(vec![path], dest));
+                        return;
+                    }
+                } else if crate::archive_view::supported(&path) && path.is_file() {
+                    // Double Commander: archives open like folders.
+                    let loc = crate::archive_view::Location {
+                        archive: path.clone(),
+                        inner: String::new(),
+                    };
+                    self.panes[pane].tab_mut().navigate(crate::archive_view::encode(&loc), &self.opts);
+                } else if path.is_dir() {
                     self.panes[pane].tab_mut().navigate(path, &self.opts);
                 } else {
                     shell_open(&path);
+                }
+            }
+            Action::ExtractFromArchive(items, dest) => {
+                let mut count = 0usize;
+                let mut err = None;
+                for p in &items {
+                    match crate::archive_view::extract_to(p, &dest, false) {
+                        Ok(paths) => count += paths.len(),
+                        Err(e) => err = Some(e),
+                    }
+                }
+                if count > 0 {
+                    crate::oplog::append("Extract", &format!("{} item(s) -> {}", count, pretty_path(&dest)));
+                    self.panes[0].tab_mut().reload(&self.opts);
+                    self.panes[1].tab_mut().reload(&self.opts);
+                    self.toast(ctx, format!("{}: {}", lang::bi("已解压", "Extracted"), count));
+                } else if let Some(e) = err {
+                    self.toast(ctx, e);
                 }
             }
             Action::OpenNewTab(pane, path) => {
@@ -2182,6 +2291,20 @@ impl App {
                 let pane = pane.clamp(0, 1);
                 let dir = self.panes[pane].tab().path.clone();
                 self.open_new_folder_dialog(pane, dir);
+            }
+            Action::ToggleBookmark => {
+                let dir = self.panes[self.active].tab().path.clone();
+                let added = crate::bookmarks::toggle(&mut self.bookmarks, &dir);
+                crate::bookmarks::save(&self.bookmarks);
+                self.toast(
+                    ctx,
+                    if added {
+                        lang::bi("已加入书签", "Bookmark added")
+                    } else {
+                        lang::bi("已取消书签", "Bookmark removed")
+                    }
+                    .to_string(),
+                );
             }
             Action::BatchRename(items) => {
                 let supplied = items.len();
@@ -2449,6 +2572,15 @@ impl App {
                 };
                 let other = 1 - self.active;
                 let dest = self.panes[other].tab().path.clone();
+                let virtual_items: Vec<PathBuf> = files
+                    .iter()
+                    .filter(|p| crate::archive_view::is_virtual(p))
+                    .cloned()
+                    .collect();
+                if !virtual_items.is_empty() {
+                    self.apply(ctx, Action::ExtractFromArchive(virtual_items, dest));
+                    return;
+                }
                 let conflicts = ops::find_conflicts(&files, &dest);
                 if conflicts.is_empty() {
                     self.start_transfer(files, dest, cut);
@@ -2546,6 +2678,17 @@ impl App {
                     self.toast(ctx, lang::t(lang::Key::NothingSelected).to_string());
                     return;
                 }
+                // Copying out of a virtual archive means extracting its items.
+                let virtual_items: Vec<PathBuf> = items
+                    .iter()
+                    .filter(|p| crate::archive_view::is_virtual(p))
+                    .cloned()
+                    .collect();
+                if !virtual_items.is_empty() {
+                    let dest = self.panes[1 - self.active].tab().path.clone();
+                    self.apply(ctx, Action::ExtractFromArchive(virtual_items, dest));
+                    return;
+                }
                 self.transfer_to_other(ctx, items, moving);
             }
             Action::MovePaneContents { from } => {
@@ -2591,6 +2734,16 @@ impl App {
                 if from_windows.is_empty() {
                     diag("paste: the clipboard holds no files (and the program has none either)");
                     self.toast(ctx, lang::t(lang::Key::ClipboardEmpty).to_string());
+                    return;
+                }
+                let virtual_items: Vec<PathBuf> = from_windows
+                    .iter()
+                    .filter(|p| crate::archive_view::is_virtual(p))
+                    .cloned()
+                    .collect();
+                if !virtual_items.is_empty() {
+                    let dest = self.panes[self.active].tab().path.clone();
+                    self.apply(ctx, Action::ExtractFromArchive(virtual_items, dest));
                     return;
                 }
                 // A cut in Explorer moves the files, a copy copies them. When
@@ -2760,8 +2913,46 @@ impl App {
                     self.job = Some(ops::start_sync(ops));
                 }
             }
+            Action::CustomizeKeybindings => {
+                self.dialog = Some(Dialog::Keybindings {
+                    selected: 0,
+                    combo: String::new(),
+                    focus: false,
+                });
+            }
+            Action::OperationLog => {
+                self.dialog = Some(Dialog::OperationLog);
+            }
+            Action::EditFile(supplied) => {
+                let items = if supplied.is_empty() { self.tool_items(Vec::new()) } else { supplied };
+                if let Some(path) = items.first() {
+                    match crate::editor::open(path) {
+                        Ok(st) => self.dialog = Some(Dialog::Editor(st)),
+                        Err(msg) => self.toast(ctx, msg),
+                    }
+                } else {
+                    self.toast(ctx, lang::t(lang::Key::NothingSelected).to_string());
+                }
+            }
+            Action::RunUserCommand(i) => {
+                if let Some(cmd) = self.user_commands.get(i).cloned() {
+                    let pane = self.active;
+                    let dir = self.panes[pane].tab().path.clone();
+                    let selected: Vec<PathBuf> = self.tool_items(Vec::new());
+                    let expanded = crate::toolbar_config::expand_command(&cmd.command, &dir, &selected);
+                    let result = crate::ops::run_shell_command(&expanded, &dir);
+                    match result {
+                        Ok(_) => self.toast(ctx, format!("{}: {}", cmd.label, lang::bi("已启动", "started"))),
+                        Err(e) => self.toast(ctx, format!("{}: {e}", cmd.label)),
+                    }
+                }
+            }
             Action::CustomizeToolbar => {
-                self.dialog = Some(Dialog::CustomizeToolbar);
+                self.dialog = Some(Dialog::CustomizeToolbar {
+                    user_commands: self.user_commands.clone(),
+                    new_label: String::new(),
+                    new_command: String::new(),
+                });
             }
             Action::ShellIntegration => {
                 use crate::shell_integration::{Scope, ScopeState};
@@ -2862,6 +3053,20 @@ impl App {
     /// this in one match means the palette can never bypass the normal checks
     /// (selection emptiness, focus pane, ...) that the menus already apply.
     fn run_command_id(&mut self, ctx: &egui::Context, id: &str) {
+        if id == "theme" {
+            use crate::theme::{set, Theme};
+            let t = Theme::from_index(crate::theme::current_theme().index() + 1);
+            set(t);
+            return;
+        }
+        if let Some(a) = self.action_for_command_id(id) {
+            self.apply(ctx, a);
+        }
+    }
+
+    /// Pure mapping from a command-palette / keybinding id to an Action, so
+    /// custom shortcuts go through the exact same checks as menu commands.
+    fn action_for_command_id(&self, id: &str) -> Option<Action> {
         let pane = self.active;
         let selected = self.tool_items(Vec::new());
         let has_sel = !selected.is_empty();
@@ -2908,11 +3113,13 @@ impl App {
             "forward" => Action::Forward(pane),
             "up" => Action::Up(pane),
             "type_path" => Action::PathDialog(pane),
+            "toggle_bookmark" => Action::ToggleBookmark,
             "home" => Action::Navigate(pane, model::home_dir()),
             "recycle" => Action::OpenRecycle,
             "search" => Action::SearchFiles,
             "fast_search" => Action::FastSearch,
             "view_file" if has_sel => Action::ViewFile(selected),
+            "edit_file" if has_sel => Action::EditFile(selected),
             "batch_rename" if has_sel => Action::BatchRename(selected),
             "audio_tags" if has_sel => Action::AudioTags(selected),
             "command_line" => Action::OpenTerminal(
@@ -2940,24 +3147,20 @@ impl App {
             }
             "compare" => Action::CompareFolders,
             "customize_toolbar" => Action::CustomizeToolbar,
+            "customize_keybindings" => Action::CustomizeKeybindings,
+            "operation_log" => Action::OperationLog,
             "set_lang" => Action::SetLang(if self.lang == lang::Lang::Zh {
                 lang::Lang::En
             } else {
                 lang::Lang::Zh
             }),
-            "theme" => {
-                use crate::theme::{set, Theme};
-                let t = Theme::from_index(crate::theme::current_theme().index() + 1);
-                set(t);
-                return;
-            }
             "check_update" => Action::CheckUpdate,
             "about" => Action::About,
             "manual" => Action::Manual,
             "donate" => Action::Donate,
-            _ => return,
+            _ => return None,
         };
-        self.apply(ctx, a);
+        Some(a)
     }
 
     /// 工具栏/批量命令（批量重命名、音频、查看、属性）统一作用于“活动窗格”。
@@ -3185,7 +3388,7 @@ impl App {
         if composing || committed {
             return;
         }
-        let (pressed, cut, copy, paste) = ctx.input(|i| {
+        let (mut pressed, cut, copy, paste) = ctx.input(|i| {
             let mut v = Vec::new();
             let mut cut = false;
             let mut copy = false;
@@ -3367,6 +3570,42 @@ impl App {
                 }
             }
         }
+        // Custom shortcuts take precedence over the built-in bindings, so a
+        // user override never fires the old command as well.
+        if !typing {
+            for (key, m) in &pressed {
+                let resolved = self.keybindings.resolve(
+                    &format!("{key:?}"),
+                    m.command || m.ctrl,
+                    m.shift,
+                    m.alt,
+                );
+                if let Some(id) = resolved.flatten() {
+                    if let Some(a) = self.action_for_command_id(id) {
+                        actions.push(a);
+                    }
+                }
+                if resolved.is_some() {
+                    return;
+                }
+            }
+        }
+        // Optional Vim-style h/j/k/l navigation (h/j/k/l are otherwise unused).
+        if self.keybindings.vim && !typing && !ctrl && !alt && !shift {
+            for (key, _) in &pressed {
+                let mapped = match key {
+                    egui::Key::H => Some(egui::Key::ArrowLeft),
+                    egui::Key::J => Some(egui::Key::ArrowDown),
+                    egui::Key::K => Some(egui::Key::ArrowUp),
+                    egui::Key::L => Some(egui::Key::ArrowRight),
+                    _ => None,
+                };
+                if let Some(mapped) = mapped {
+                    pressed = vec![(mapped, egui::Modifiers::NONE)];
+                    break;
+                }
+            }
+        }
         for (key, _) in pressed {
             use egui::Key as K;
             match key {
@@ -3382,6 +3621,7 @@ impl App {
                     }
                 }
                 K::F3 if !typing => actions.push(Action::ViewFile(Vec::new())),
+                K::F4 if !typing => actions.push(Action::EditFile(Vec::new())),
                 K::F5 if !typing && !alt => actions.push(Action::CopyToOther(false)),
                 K::F6 if !typing && !alt => actions.push(Action::CopyToOther(true)),
                 K::F7 if alt => actions.push(Action::SearchFiles),
@@ -3432,6 +3672,7 @@ impl App {
                 K::V if ctrl && shift && !typing => actions.push(Action::PasteToOther),
                 K::V if ctrl && !typing => actions.push(Action::Paste),
                 K::H if ctrl => actions.push(Action::ToggleHidden),
+                K::B if ctrl && !typing => actions.push(Action::ToggleBookmark),
                 // Ctrl+Shift+L/R: mirror one pane's folder into the other.
                 // These must precede the plain Ctrl+L / Ctrl+R arms below.
                 K::L if ctrl && shift && !typing => actions.push(Action::MirrorLeftToRight),
@@ -3864,6 +4105,19 @@ impl App {
                             }
                         });
                         ui.separator();
+                        let bookmarked = crate::bookmarks::contains(
+                            &self.bookmarks,
+                            &self.panes[self.active].tab().path,
+                        );
+                        let bm_label = if bookmarked {
+                            lang::bi("取消收藏当前目录", "Remove bookmark")
+                        } else {
+                            lang::bi("收藏当前目录", "Bookmark this folder")
+                        };
+                        if ui::menu_item(ui, &bm_label, "Ctrl+B") {
+                            actions.push(Action::ToggleBookmark);
+                            ui.close_menu();
+                        }
                         if ui::menu_item(ui, &lang::t(lang::Key::TypePath), "Ctrl+L") {
                             actions.push(Action::PathDialog(self.active));
                             ui.close_menu();
@@ -3889,6 +4143,14 @@ impl App {
                         }
                         if ui::menu_item(
                             ui,
+                            &lang::bi("编辑文件 (F4)", "Edit file (F4)"),
+                            "F4",
+                        ) {
+                            actions.push(Action::EditFile(Vec::new()));
+                            ui.close_menu();
+                        }
+                        if ui::menu_item(
+                            ui,
                             &lang::bi("对比与同步文件夹…", "Compare and sync folders..."),
                             "Ctrl+Shift+D",
                         ) {
@@ -3901,6 +4163,30 @@ impl App {
                             "",
                         ) {
                             actions.push(Action::ShellIntegration);
+                            ui.close_menu();
+                        }
+                        if ui::menu_item(
+                            ui,
+                            &lang::bi("操作日志…", "Operations log..."),
+                            "",
+                        ) {
+                            actions.push(Action::OperationLog);
+                            ui.close_menu();
+                        }
+                        if ui::menu_item(
+                            ui,
+                            &lang::bi("快捷键设置…", "Customize shortcuts..."),
+                            "",
+                        ) {
+                            actions.push(Action::CustomizeKeybindings);
+                            ui.close_menu();
+                        }
+                        if ui::menu_item(
+                            ui,
+                            &lang::bi("自定义工具栏与列…", "Customize toolbar and columns..."),
+                            "",
+                        ) {
+                            actions.push(Action::CustomizeToolbar);
                             ui.close_menu();
                         }
                         ui.separator();
@@ -4151,6 +4437,7 @@ if std::env::var_os("FILEPILOT_EXTRACT_MENU_DEMO").is_some() {
                     Stroke::new(1.0_f32, ui::BORDER()),
                 );
                 let specs = self.build_tool_specs();
+                let user_cmds = self.user_commands.clone();
                 let h = 28.0;
                 egui::ScrollArea::horizontal()
                     .id_salt("toolbar_scroll")
@@ -4174,6 +4461,13 @@ if std::env::var_os("FILEPILOT_EXTRACT_MENU_DEMO").is_some() {
                             let wrench = lang::bi("自定义…", "Customize...").to_string();
                             if ui::tool_button(ui, &wrench, h, true, false, "") {
                                 actions.push(Action::CustomizeToolbar);
+                            }
+                            for (i, cmd) in user_cmds.iter().enumerate() {
+                                ui::separator(ui);
+                                let tip = format!("{}\n{}", cmd.command, lang::bi("占位符：{dir} {file} {files}", "Placeholders: {dir} {file} {files}"));
+                                if ui::tool_button(ui, &cmd.label, h, true, false, &tip) {
+                                    actions.push(Action::RunUserCommand(i));
+                                }
                             }
                         });
                     });
@@ -4623,6 +4917,7 @@ if std::env::var_os("FILEPILOT_EXTRACT_MENU_DEMO").is_some() {
                     reveal.as_deref(),
                     self.opts.tree_path_tracing,
                     &self.quick_access,
+                    &self.bookmarks,
                 );
             });
         if reveal_done {
@@ -4849,20 +5144,23 @@ if std::env::var_os("FILEPILOT_EXTRACT_MENU_DEMO").is_some() {
                         close = true;
                     }
                 }
-                Dialog::CustomizeToolbar => {
+                Dialog::CustomizeToolbar { user_commands, new_label, new_command } => {
                     let en = self.lang == lang::Lang::En;
                     let title = lang::bi("自定义工具栏与列", "Customize toolbar and columns").to_string();
                     let mut buttons = self.toolbar_buttons.clone();
                     let mut cols = self.column_cfg;
+                    let mut cmds = user_commands.clone();
                     let mut win_open = true;
                     let mut reset = false;
                     let mut ok_clicked = false;
                     let mut cancelled = false;
-                    Self::dialog_window(&title, &mut win_open, ctx, [520.0, 560.0], [380.0, 360.0])
+                    let mut add_clicked = false;
+                    let mut remove_idx: Option<usize> = None;
+                    Self::dialog_window(&title, &mut win_open, ctx, [560.0, 620.0], [420.0, 400.0])
                         .show(ctx, |ui| {
                             ui.label(egui::RichText::new(lang::bi("工具栏按钮（勾选显示，↑ 上移调整顺序）", "Toolbar buttons (check to show, ↑ to move up)")).strong());
                             ui.separator();
-                            egui::ScrollArea::vertical().auto_shrink([false, true]).max_height(320.0).show(ui, |ui| {
+                            egui::ScrollArea::vertical().auto_shrink([false, true]).max_height(210.0).show(ui, |ui| {
                                 for i in 0..buttons.len() {
                                     let id = buttons[i].id.clone();
                                     let Some(btn) = crate::toolbar_config::BUTTONS.iter().find(|b| b.id == id) else { continue };
@@ -4878,9 +5176,28 @@ if std::env::var_os("FILEPILOT_EXTRACT_MENU_DEMO").is_some() {
                             });
                             ui.separator();
                             ui.label(egui::RichText::new(lang::bi("详细视图列", "Details columns")).strong());
-                            ui.checkbox(&mut cols.size, lang::bi("显示大小列", "Show size column"));
-                            ui.checkbox(&mut cols.kind, lang::bi("显示类型列", "Show type column"));
-                            ui.checkbox(&mut cols.modified, lang::bi("显示修改时间列", "Show modified column"));
+                            ui.horizontal(|ui| {
+                                ui.checkbox(&mut cols.size, lang::bi("大小", "Size"));
+                                ui.checkbox(&mut cols.kind, lang::bi("类型", "Type"));
+                                ui.checkbox(&mut cols.modified, lang::bi("修改时间", "Modified"));
+                            });
+                            ui.separator();
+                            ui.label(egui::RichText::new(lang::bi("自定义命令按钮（{dir} 当前目录，{file} 选中项，{files} 全部选中）", "Custom command buttons ({dir}, {file}, {files})")).strong());
+                            for (i, c) in cmds.iter().enumerate() {
+                                ui.horizontal(|ui| {
+                                    ui.label(format!("{} = {}", c.label, c.command));
+                                    if ui.small_button("×").clicked() {
+                                        remove_idx = Some(i);
+                                    }
+                                });
+                            }
+                            ui.horizontal(|ui| {
+                                ui.add_sized([120.0, 22.0], egui::TextEdit::singleline(new_label).hint_text(lang::bi("按钮文字", "Label")));
+                                ui.add_sized([220.0, 22.0], egui::TextEdit::singleline(new_command).hint_text("notepad.exe {file}"));
+                                if ui.button(lang::bi("添加", "Add")).clicked() {
+                                    add_clicked = true;
+                                }
+                            });
                             ui.separator();
                             ui.horizontal(|ui| {
                                 if ui.button(lang::bi("恢复默认", "Restore defaults")).clicked() {
@@ -4894,9 +5211,21 @@ if std::env::var_os("FILEPILOT_EXTRACT_MENU_DEMO").is_some() {
                                 }
                             });
                         });
+                    if let Some(i) = remove_idx {
+                        cmds.remove(i);
+                    }
+                    if add_clicked && !new_label.trim().is_empty() && !new_command.trim().is_empty() {
+                        cmds.push(crate::toolbar_config::UserCommand {
+                            label: new_label.trim().to_string(),
+                            command: new_command.trim().to_string(),
+                        });
+                        new_label.clear();
+                        new_command.clear();
+                    }
                     if reset {
                         buttons = crate::toolbar_config::default_buttons();
                         cols = crate::toolbar_config::ColumnConfig::default();
+                        cmds.clear();
                     }
                     let esc = ctx.input(|i| i.key_pressed(egui::Key::Escape));
                     // Cancel/Esc discards; OK, the title-bar X and any other
@@ -4904,8 +5233,10 @@ if std::env::var_os("FILEPILOT_EXTRACT_MENU_DEMO").is_some() {
                     if !cancelled && !esc {
                         self.toolbar_buttons = buttons;
                         self.column_cfg = cols;
+                        self.user_commands = cmds;
                         crate::toolbar_config::save_buttons(&self.toolbar_buttons);
                         crate::toolbar_config::save_columns(&self.column_cfg);
+                        crate::toolbar_config::save_user_commands(&self.user_commands);
                         crate::toolbar_config::set_columns_global(&self.column_cfg);
                     }
                     if cancelled || esc {
@@ -4913,6 +5244,214 @@ if std::env::var_os("FILEPILOT_EXTRACT_MENU_DEMO").is_some() {
                         crate::toolbar_config::set_columns_global(&self.column_cfg);
                     }
                     if !win_open || ok_clicked || cancelled || esc {
+                        close = true;
+                    }
+                }
+                Dialog::Editor(st) => {
+                    let title = format!(
+                        "F4 — {}{}",
+                        st.path.display(),
+                        if st.modified() { " *" } else { "" }
+                    );
+                    let mut win_open = true;
+                    let mut do_save = false;
+                    let mut do_save_as = false;
+                    let mut close_clicked = false;
+                    let ctrl_s = ctx.input(|i| i.modifiers.ctrl && i.key_pressed(egui::Key::S));
+                    let esc = ctx.input(|i| i.key_pressed(egui::Key::Escape));
+                    Self::dialog_window(&title, &mut win_open, ctx, [800.0, 580.0], [560.0, 440.0])
+                        .show(ctx, |ui| {
+                            if let Some(msg) = &st.message {
+                                ui.label(egui::RichText::new(msg.clone()).small().weak());
+                            }
+                            if st.confirm_close && st.modified() {
+                                ui.label(egui::RichText::new(lang::bi(
+                                    "有未保存的修改：再按一次 Esc 或点「关闭」放弃改动",
+                                    "Unsaved changes: press Esc / Close again to discard",
+                                )).small().strong());
+                            }
+                            ui.add_sized(
+                                [ui.available_width(), 360.0],
+                                egui::TextEdit::multiline(&mut st.text)
+                                    .font(egui::FontId::monospace(13.0))
+                                    .code_editor()
+                                    .desired_rows(18)
+                                    .lock_focus(true),
+                            );
+                            ui.separator();
+                            if st.show_save_as {
+                                ui.horizontal(|ui| {
+                                    ui.add_sized(
+                                        [380.0, 24.0],
+                                        egui::TextEdit::singleline(&mut st.save_as)
+                                            .hint_text("C:\\path\\new.txt"),
+                                    );
+                                    if ui.button(lang::bi("另存", "Save as")).clicked() {
+                                        do_save_as = true;
+                                    }
+                                    if ui.button(lang::t(lang::Key::Cancel)).clicked() {
+                                        st.show_save_as = false;
+                                    }
+                                });
+                            } else {
+                                ui.horizontal(|ui| {
+                                    if ui.button(lang::bi("保存 (Ctrl+S)", "Save (Ctrl+S)")).clicked() {
+                                        do_save = true;
+                                    }
+                                    if ui.button(lang::bi("另存为…", "Save as...")).clicked() {
+                                        st.show_save_as = true;
+                                        st.save_as = st.path.to_string_lossy().into_owned();
+                                    }
+                                    if ui.button(lang::bi("关闭", "Close")).clicked() {
+                                        close_clicked = true;
+                                    }
+                                });
+                            }
+                        });
+                    if close_clicked {
+                        win_open = false;
+                    }
+                    if do_save || ctrl_s {
+                        match st.save() {
+                            Ok(()) => crate::oplog::append("Edit file", &pretty_path(&st.path)),
+                            Err(e) => st.message = Some(e.to_string()),
+                        }
+                    }
+                    if do_save_as {
+                        let target = std::path::PathBuf::from(st.save_as.trim());
+                        if target.as_os_str().is_empty() {
+                            st.message = Some("请输入目标路径 / Enter a path".into());
+                        } else {
+                            match st.save_as(&target) {
+                                Ok(()) => {
+                                    crate::oplog::append("Edit file as", &pretty_path(&st.path));
+                                    st.show_save_as = false;
+                                }
+                                Err(e) => st.message = Some(e.to_string()),
+                            }
+                        }
+                    }
+                    if !win_open || esc {
+                        if st.modified() && !st.confirm_close {
+                            st.confirm_close = true;
+                        } else {
+                            close = true;
+                        }
+                    }
+                }
+                Dialog::OperationLog => {
+                    let title = lang::bi("操作日志", "Operations log").to_string();
+                    let lines = crate::oplog::load(500);
+                    let mut win_open = true;
+                    let mut clear_log = false;
+                    let mut close_clicked = false;
+                    Self::dialog_window(&title, &mut win_open, ctx, [620.0, 460.0], [460.0, 340.0])
+                        .show(ctx, |ui| {
+                            ui.label(egui::RichText::new(lang::bi("文件操作记录（%APPDATA%\\DirectoryFile\\operations.log）", "File operation log")).small().weak());
+                            egui::ScrollArea::vertical().auto_shrink([false, true]).max_height(320.0).show(ui, |ui| {
+                                for line in &lines {
+                                    ui.label(egui::RichText::new(line.clone()).monospace().small());
+                                }
+                            });
+                            ui.horizontal(|ui| {
+                                if ui.button(lang::bi("清空日志", "Clear log")).clicked() { clear_log = true; }
+                                if ui.button(lang::bi("关闭", "Close")).clicked() { close_clicked = true; }
+                            });
+                        });
+                    if close_clicked {
+                        win_open = false;
+                    }
+                    if clear_log {
+                        crate::oplog::clear();
+                    }
+                    if !win_open || ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+                        close = true;
+                    }
+                }
+                Dialog::Keybindings { selected, combo, focus } => {
+                    let en = self.lang == lang::Lang::En;
+                    let title = lang::bi("快捷键设置", "Customize shortcuts").to_string();
+                    let mut kb = self.keybindings.clone();
+                    let mut win_open = true;
+                    let mut reset_all = false;
+                    let mut apply = false;
+                    let mut close_clicked = false;
+                    let list = crate::keybindings::BINDABLE;
+                    if *selected >= list.len() {
+                        *selected = 0;
+                    }
+                    let current_id = list[*selected].id;
+                    if !*focus {
+                        *combo = kb.effective(current_id);
+                        *focus = true;
+                    }
+                    Self::dialog_window(&title, &mut win_open, ctx, [520.0, 560.0], [400.0, 380.0])
+                        .show(ctx, |ui| {
+                            ui.checkbox(
+                                &mut kb.vim,
+                                lang::bi("Vim 键位：h/j/k/l 移动光标", "Vim keys: h/j/k/l move cursor"),
+                            );
+                            ui.label(egui::RichText::new(lang::bi(
+                                "选中命令后输入组合键（如 Ctrl+Shift+K），留空则禁用该项",
+                                "Pick a command, then type a combo (e.g. Ctrl+Shift+K); leave empty to disable",
+                            )).small().weak());
+                            ui.separator();
+                            egui::ScrollArea::vertical().auto_shrink([false, true]).max_height(270.0).show(ui, |ui| {
+                                for (i, b) in list.iter().enumerate() {
+                                    let label = if en { b.en } else { b.zh };
+                                    let eff = kb.effective(b.id);
+                                    let shown = if eff.is_empty() {
+                                        lang::bi("（已禁用）", "(disabled)").to_string()
+                                    } else {
+                                        eff
+                                    };
+                                    if ui.selectable_label(*selected == i, format!("{label}    {shown}")).clicked() {
+                                        *selected = i;
+                                        *combo = kb.effective(b.id);
+                                    }
+                                }
+                            });
+                            ui.separator();
+                            let resp = ui.add_sized(
+                                [160.0, 24.0],
+                                egui::TextEdit::singleline(combo).hint_text("Ctrl+Shift+K"),
+                            );
+                            resp.request_focus();
+                            if ui.button(lang::bi("应用", "Apply")).clicked() {
+                                apply = true;
+                            }
+                            if ui.button(lang::bi("恢复此项", "Reset this")).clicked() {
+                                *combo = crate::keybindings::default_for(current_id).to_string();
+                                apply = true;
+                            }
+                            ui.horizontal(|ui| {
+                                if ui.button(lang::bi("全部恢复默认", "Restore all defaults")).clicked() {
+                                    reset_all = true;
+                                }
+                                if ui.button(lang::bi("关闭", "Close")).clicked() {
+                                    close_clicked = true;
+                                }
+                            });
+                        });
+                    if reset_all {
+                        kb.reset();
+                        *combo = crate::keybindings::default_for(current_id).to_string();
+                    } else if apply {
+                        if !kb.set(current_id, combo) {
+                            self.toast(
+                                ctx,
+                                lang::bi("组合键格式无效，例如 Ctrl+Shift+K", "Invalid combo, e.g. Ctrl+Shift+K").to_string(),
+                            );
+                        }
+                    }
+                    if kb != self.keybindings {
+                        self.keybindings = kb;
+                        self.keybindings.save();
+                    }
+                    if close_clicked {
+                        win_open = false;
+                    }
+                    if !win_open || ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
                         close = true;
                     }
                 }
@@ -7949,11 +8488,14 @@ mod pane_tests {
             last_pane: 0,
             show_tree: true,
             quick_access: Vec::new(),
+            bookmarks: Vec::new(),
             tree_open: HashSet::new(),
             tree_synced: None,
             tree_reveal: None,
             opts,
             toolbar_buttons: crate::toolbar_config::default_buttons(),
+            user_commands: crate::toolbar_config::load_user_commands(),
+            keybindings: crate::keybindings::KeyBindings::load(),
             column_cfg: crate::toolbar_config::ColumnConfig::default(),
             clipboard: None,
             dialog: None,
@@ -7980,6 +8522,67 @@ mod pane_tests {
             instance: None,
             fast_index: crate::fast_search::FastIndexStore::new(),
         }
+    }
+
+    #[test]
+    fn zip_opens_like_a_folder_and_copying_out_extracts() {
+        let dir = temp_folder("archive-open");
+        let zip_path = dir.join("demo.zip");
+        {
+            let f = std::fs::File::create(&zip_path).unwrap();
+            let mut z = zip::ZipWriter::new(f);
+            let opts = zip::write::SimpleFileOptions::default();
+            z.start_file("sub/hello.txt", opts).unwrap();
+            std::io::Write::write_all(&mut z, b"hello").unwrap();
+            z.finish().unwrap();
+        }
+        let mut app = app_with(dir.clone(), dir.clone());
+        let ctx = egui::Context::default();
+        app.apply(&ctx, Action::Open(0, zip_path.clone()));
+        assert!(crate::archive_view::is_virtual(&app.panes[0].tab().path));
+        assert_eq!(app.panes[0].tab().entries.len(), 1);
+        assert_eq!(app.panes[0].tab().entries[0].name, "sub");
+        let sub = app.panes[0].tab().entries[0].path.clone();
+        app.apply(&ctx, Action::Open(0, sub));
+        assert_eq!(app.panes[0].tab().entries.len(), 1);
+        let hello = app.panes[0].tab().entries[0].path.clone();
+        app.panes[0].tab_mut().selected.insert(hello);
+        app.apply(&ctx, Action::CopyToOther(false));
+        assert_eq!(std::fs::read_to_string(dir.join("hello.txt")).unwrap(), "hello");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn custom_keybinding_replaces_the_builtin_shortcut() {
+        let dir = temp_folder("custom-key");
+        let mut app = app_with(dir.clone(), dir.clone());
+        assert!(app.keybindings.set("toggle_dual", "Ctrl+E"));
+        let ctx = egui::Context::default();
+        let mut actions = Vec::new();
+        ctx.input_mut(|i| {
+            i.events.push(egui::Event::Key {
+                key: egui::Key::E,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: egui::Modifiers::CTRL,
+            });
+        });
+        app.keyboard(&ctx, &mut actions);
+        assert!(actions.iter().any(|a| matches!(a, Action::ToggleDual)));
+        actions.clear();
+        ctx.input_mut(|i| {
+            i.events.clear();
+            i.events.push(egui::Event::Key {
+                key: egui::Key::D,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: egui::Modifiers::CTRL,
+            });
+        });
+        app.keyboard(&ctx, &mut actions);
+        assert!(!actions.iter().any(|a| matches!(a, Action::ToggleDual)));
     }
 
     #[test]

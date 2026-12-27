@@ -17,7 +17,7 @@ figcaption { margin-top: 8px; font-size: 13px; color: #667; }
 </head>
 <body>
 <h1>Directory File User Manual</h1>
-<p>Version 0.1.58 · A Windows two-pane file manager written in Rust with eframe/egui. The window, lists and icons are drawn by the program itself; it does not rely on Windows Explorer or any external runtime.</p>
+<p>Version 0.1.59 · A Windows two-pane file manager written in Rust with eframe/egui. The window, lists and icons are drawn by the program itself; it does not rely on Windows Explorer or any external runtime.</p>
 
 <h2 id="start">Getting started</h2>
 
@@ -35,25 +35,26 @@ figcaption { margin-top: 8px; font-size: 13px; color: #667; }
 <ul>
 <li><b>Top menu bar</b>: File, Edit, View, Go, Tools, Options, Language, About, with a <b>⬆ Admin mode / ⬇ Normal mode</b> toggle, <b>Donate</b> and <b>⟳ Auto update</b> at the right. Clicking the toggle restarts the program in the other privilege mode.</li>
 <li><b>Toolbar</b>: compact icon-led common actions, customizable via "Customize...". Copy, Move and Delete have been removed from the top bar, and Search sits right next to Fast search.</li>
-<li><b>Left navigation tree</b>: This PC as root, with Quick Access, Desktop/Documents/Downloads/Pictures, drives, Recycle Bin and Network.</li>
+<li><b>Left navigation tree</b>: Quick Access and persistent <b>Bookmarks</b> (<kbd>Ctrl+B</kbd> to bookmark/unbookmark the active folder, saved in <code>%APPDATA%\DirectoryFile\bookmarks.txt</code>) at the top, then This PC as root with Desktop/Documents/Downloads/Pictures, drives, Recycle Bin and Network.</li>
 <li><b>Middle command column</b>: a 46 px vertical strip whose icons all share a uniform 22 px height so none looks oversized. Its upper group holds Search, View, directional New folder (<code>L+📁 · R+📁</code>), scissors move buttons (<code>←✂</code> / <code>→✂</code>), Batch rename and directional select/invert icons (<code>L☑ · R☑ · L⇄☐ · R⇄☐</code>); five combined icons (<code>→📁 · ←📁 · ⇄📁 · →⧉ · ←⧉</code>) are stacked in the middle; document / media / picture and view icons sit below. Every icon has a hover explanation, and buttons act on the pane under the mouse.</li>
-<li><b>Right panes</b>: two tabbed file lists with Details, List, Icons and Tiles views, each with its own bottom status bar (item count and total size).</li>
+<li><b>Right panes</b>: two tabbed file lists with Details, List, Icons and Tiles views, each with its own bottom status bar (item count, total size, selection size and free space on the drive).</li>
 </ul>
 <figure>
 <img src="main.jpg" alt="Directory File main window">
-<figcaption>0.1.58 main window in the default Candy stars theme: compact icon-led top bar with Fast search next to Search; the 46 px middle column with uniformly enlarged icons, L+📁 / R+📁 directional new folder and scissors moves above five stacked →📁 / ←📁 / ⇄📁 / →⧉ / ←⧉ icons; both bottom status bars visible</figcaption>
+<figcaption>0.1.59 main window in the default Candy stars theme: compact icon-led top bar with Fast search next to Search; the 46 px middle column with uniformly enlarged icons, L+📁 / R+📁 directional new folder and scissors moves above five stacked →📁 / ←📁 / ⇄📁 / →⧉ / ←⧉ icons; both bottom status bars visible with free drive space</figcaption>
 </figure>
 
 <h2 id="panes">Panes and navigation</h2>
 
 <h3 id="two-panes">Two independent panes</h3>
-<p>Each pane has its own path, tabs, sort order, view mode and expansion state. The toolbar and middle command column act on the pane under the mouse; the active pane has a highlighted border. Each pane's status bar is anchored to the bottom of that pane, so it always shows the item count and total size even when the file list is long or scrolled.</p>
+<p>Each pane has its own path, tabs, sort order, view mode and expansion state. The toolbar and middle command column act on the pane under the mouse; the active pane has a highlighted border. Each pane's status bar is anchored to the bottom of that pane, so it always shows the item count, total size, selection size and the remaining free space on the pane's drive (borrowed from Oxide Explorer) even when the file list is long or scrolled.</p>
 
 <h3 id="address">Address bar and folder tree</h3>
 <ul>
 <li>Every segment of the address bar is a button that jumps to that folder; the small arrow beside it lists the subfolders below.</li>
 <li>Double-click a tree node to expand and open it; clicking a drive expands only that drive and collapses the others.</li>
 <li><b>Quick Access</b> at the top of the tree pins the 4 most recently visited folders at startup for the whole session; it does not jump around while the program runs.</li>
+<li><b>Persistent bookmarks</b>: press <kbd>Ctrl+B</kbd> or use Go → Bookmark this folder / Remove bookmark to pin or unpin the active pane's folder under the <b>Bookmarks</b> node. Up to 100 bookmarks survive restarts, stored in <code>%APPDATA%\DirectoryFile\bookmarks.txt</code>; click one to open it in the file pane.</li>
 <li><b>Path tracing</b> highlights the full ancestor chain of the active folder and expands it automatically, matching whole path components so "UsersX" is never treated as under "Users".</li>
 </ul>
 
@@ -119,6 +120,7 @@ figcaption { margin-top: 8px; font-size: 13px; color: #667; }
 
 <h3 id="archive">Archives</h3>
 <p>Right-click "Compress to ZIP..." packs the selection while preserving folder structure. Right-click an archive for "Extract here", "Extract to &lt;name&gt;" and "Extract with an external program". <code>ZIP / JAR / TAR / TAR.GZ / TGZ / .gz</code> are unpacked internally; <code>7Z / RAR / ISO</code> are handed to 7-Zip, WinRAR or the tar bundled with Windows.</p>
+<p><b>Browse archives like folders</b> (borrowed from Double Commander): double-click a <code>ZIP / JAR / TAR / TAR.GZ / TGZ / .gz</code> file to list its entries and subfolders as if it were a directory. The address bar shows a virtual path; double-click to go deeper and <kbd>Backspace</kbd> / Back to step out. Select entries inside and press <kbd>F5</kbd>, or <kbd>Ctrl+C</kbd> then <kbd>Ctrl+V</kbd> in another pane, to extract them into that pane's current folder. Archive member paths are validated against path traversal so nothing is written outside the destination.</p>
 
 <h3 id="compare">Compare and sync</h3>
 <p><kbd>Ctrl+Shift+D</kbd> compares the two panes by relative path, listing "Same / Different / Left only / Right only". Compare by name, size, time, size+time or <b>file content</b> (streaming hash). Check the rows to sync left→right or right→left with copy/overwrite and recycle-bin deletes.</p>
@@ -159,6 +161,9 @@ figcaption { margin-top: 8px; font-size: 13px; color: #667; }
 <figcaption>F3 preview dock follows the selected file, showing images, dimensions, path and an option to open with the system program</figcaption>
 </figure>
 
+<h3 id="editor">Built-in text editor (F4)</h3>
+<p>Press <kbd>F4</kbd> or choose Tools → Edit file (F4) to open the selected text file in a small built-in editor for quick changes to configs, scripts and logs without leaving the file manager. It provides a monospace code editor with line numbers, <kbd>Ctrl+S</kbd> save, Save as..., an unsaved-changes confirmation, and records edits in the operations log. Files over 4 MB and binaries containing NUL bytes are refused with a notice.</p>
+
 <h3 id="audio">Media tags (audio / video) and media library</h3>
 <p><kbd>Ctrl+Shift+A</kbd> opens batch media tag editing (Mp3tag style): audio covers MP3 / WAV / M4A / M4B / FLAC / OGG / OGA / Opus, video covers MP4 / M4V / MOV / MKV / WEBM / MKA / AVI. Large videos are read and written on demand without loading the whole file into memory. Edit title, artist, album, year, track, genre, comment and arbitrary custom fields (e.g. lyrics, director, description) across multiple files; preview, replace and remove embedded covers (MP3/WAV/AVI APIC, MP4/M4A/MOV covr, FLAC PICTURE, OGG/Opus METADATA_BLOCK_PICTURE, MKV image attachments). Batch rename templates can read these tags through {meta:title} and friends. Media library and bookmarks are also available.</p>
 
@@ -179,6 +184,13 @@ figcaption { margin-top: 8px; font-size: 13px; color: #667; }
 
 <h3 id="toolbar">Customizable toolbar and columns</h3>
 <p>Toolbar "Customize..." lets you show/hide buttons, reorder them with ↑↓ and restore defaults; the layout is saved. In Details view you can show/hide Size, Type and Modified columns; column widths can be dragged and double-click to reset.</p>
+<p>The same window's <b>Custom command buttons</b> section (borrowed from Double Commander) adds your own external program or command-line buttons to the top toolbar. Each button runs in the active pane's current directory and supports <code>{dir}</code> (current folder), <code>{file}</code> (first selected item) and <code>{files}</code> (all selected items). Definitions are saved in <code>%APPDATA%\DirectoryFile\user_commands.txt</code>.</p>
+
+<h3 id="keybindings">Custom shortcuts and Vim keys</h3>
+<p>Tools → Customize shortcuts... (or "Customize shortcuts" in the command palette) lists 18 bindable commands and their current combos (borrowed from Oxide Explorer / Double Commander). Pick a command and type a new combo such as <code>Ctrl+Shift+K</code>, then Apply; leave it empty to disable the command. "Reset this" and "Restore all defaults" are available. Enabling <b>Vim keys: h/j/k/l move cursor</b> lets <kbd>h</kbd>/<kbd>j</kbd>/<kbd>k</kbd>/<kbd>l</kbd> navigate the file list when no text field has focus. Settings are stored as plain text in <code>%APPDATA%\DirectoryFile\keybindings.txt</code>.</p>
+
+<h3 id="oplog">Operations log</h3>
+<p>Tools → Operations log... (or "Operations log" in the command palette) shows recent file operations with timestamps, actions and paths (copy, move, delete, rename, edit, custom commands). You can refresh or clear the log, saved in <code>%APPDATA%\DirectoryFile\operations.log</code> with a 2,000-line cap.</p>
 
 <h3 id="shell">Default file manager / Shell integration</h3>
 <p>Open <b>Tools → Default file manager / Shell integration...</b> to enable any combination of three independent scopes:</p>
@@ -210,8 +222,10 @@ figcaption { margin-top: 8px; font-size: 13px; color: #667; }
 <tr><td><kbd>Ctrl+P</kbd></td><td>Command palette</td><td><kbd>Ctrl+M</kbd></td><td>Batch rename</td></tr>
 <tr><td><kbd>Alt+F7</kbd></td><td>Filter current folder</td><td><kbd>Ctrl+Shift+A</kbd></td><td>Media tags (audio/video)</td></tr>
 <tr><td><kbd>Ctrl+Shift+D</kbd></td><td>Compare and sync</td><td><kbd>Ctrl+Shift+L / R / S</kbd></td><td>Mirror / Swap panes</td></tr>
-<tr><td><kbd>Ctrl+Shift+→ / ←</kbd></td><td>Copy left/right pane contents to the other pane's folder</td><td></td><td></td></tr>
+<tr><td><kbd>Ctrl+Shift+→ / ←</kbd></td><td>Copy left/right pane contents to the other pane's folder</td><td><kbd>F4</kbd></td><td>Built-in text editor</td></tr>
+<tr><td><kbd>Ctrl+B</kbd></td><td>Bookmark / unbookmark folder</td><td><kbd>Ctrl+D</kbd></td><td>Toggle dual pane</td></tr>
 </table>
+<p>These are the defaults; 18 commands can be rebound or disabled in Tools → Customize shortcuts..., and Vim h/j/k/l navigation can be enabled there. See <a href="#keybindings">Custom shortcuts and Vim keys</a>.</p>
 
 <h2 id="system">System and safety</h2>
 

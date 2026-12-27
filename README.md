@@ -38,7 +38,8 @@ Directory File（内部代号 **FilePilot**）是一个**双栏**文件管理器
 | **记住上次目录** | 左右窗格分别记住各自上次停留的文件夹，下次启动各自恢复；盘符或目录已不存在时该窗格自动打开「下载」目录，而不是用户主目录 |
 | **窗格投射、复制、移动与交换** | 中间 46px 图标列分上下两组，所有图标统一 22px 高、视觉大小一致（操作类：搜索、查看、定向新建 `L+📁 · R+📁`、移动 `←✂` / `→✂`、批量改名、定向全选/反选 `L☑ · R☑ · L⇄☐ · R⇄☐` / 类型视图类），正中竖排 5 行组合图标按钮 `→📁 · ←📁 · ⇄📁 · →⧉ · ←⧉`（交换图标蓝色高亮），每个图标悬停显示文字说明；箭头表方向，📁 表路径/目录、⧉ 表复制、✂ 表移动、⇄ 表交换；投射 `→📁` / `←📁`（**Ctrl+Shift+L / R**）只让目标窗格跳转到源窗格当前目录、不复制文件；复制 `→⧉` / `←⧉`（**Ctrl+Shift+→ / ←**）把选中文件复制到目标窗格打开的目录、不选则全复制，源文件保留、同名弹冲突对话框；移动 `→✂` / `←✂` 从左往右移 / 从右往左移，不选则全移；交换 `⇄📁`（**Ctrl+Shift+S**）对调两侧路径；「编辑」菜单中 7 个带文字与组合图标的命令（左→右 投射、右→左 投射、左→右 复制、右→左 复制、左→右 移动、右→左 移动、左右路径交换）替换原 F5 / F6「复制到另一窗格 / 移动到另一窗格」，tooltip 写明「源→目标」与是否复制文件，复制/移动前校验对侧目标目录是否有效；顶部已取消「复制 / 移动 / 删除」，「搜索」紧邻「全盘搜索」；「克隆窗格显示状态」（克隆标签页/视图/排序/选中/滚动，不改磁盘）保留在「编辑」菜单与命令面板；「编辑」菜单还以「左全选 / 右全选 / 左反选 / 右反选」替换原全选、反选，对应图标 `L☑ · R☑ · L⇄☐ · R⇄☐` 在中栏上组，仅改变选中状态、不改动文件；「编辑」菜单另提供「左新建文件夹 / 右新建文件夹」，对应中栏 `L+📁 · R+📁` 替换原单一「新建」按钮，分别在左右当前目录新建文件夹（F7 与「文件 > 新建文件夹」仍在活动窗格新建）。也见于窗格右键菜单和命令面板；顶部工具栏保留紧凑的一行带图标按钮 |
 | **单实例** | 再次双击 exe 或从资源管理器打开文件夹不会开出第二个窗口：已有窗口会被激活并跳转到该文件夹；像资源管理器一样，双击多个文件夹始终只有一个窗口 |
-| **快速访问** | 左侧导航树最上方的「快速访问」节点，启动时读取**最近访问的 4 个目录**并固定整个会话（运行中不跳动，重启后重新读取）；每项只显示最后一级目录名、无下级展开，点击只在文件窗格打开内容、左侧树不跳动；地址栏小箭头只列当前文件夹的子目录 |
+| **快速访问与书签** | 左侧导航树最上方的「快速访问」节点，启动时读取**最近访问的 4 个目录**并固定整个会话（运行中不跳动，重启后重新读取）；每项只显示最后一级目录名、无下级展开，点击只在文件窗格打开内容、左侧树不跳动；地址栏小箭头只列当前文件夹的子目录。下方「书签」持久化收藏目录（**Ctrl+B** 收藏/取消收藏，最多 100 项，存于 `%APPDATA%\DirectoryFile\bookmarks.txt`），重启后保留 |
+| **状态栏磁盘余量** | 每个窗格底部状态栏除项目数、总大小与选中项大小外，还显示所在磁盘剩余空间（借鉴 Oxide Explorer） |
 | **回收站** | 树里的回收站列出所有盘的内容，可**还原**、**永久删除**、**清空**；删除默认进回收站，Shift+Delete 才是永久删；确认框按 Enter 确认、Esc 取消，选中文件后 Del 可直接删除（重命名时也能删） |
 | **快捷键不再失灵** | 预览窗开着时快捷键照常可用；焦点停在过滤框里时点一下文件列表就把键盘还给列表，不会再出现「按了键什么也没发生」；Shift 状态同时向 Windows 查询（`GetAsyncKeyState`），**Shift+Delete 一定是永久删除**，不会退化成普通删除；右键菜单里的「永久删除」作用于**整个选中集**，和旁边的「删除」一致 |
 | **自动更新** | 菜单栏右侧的「⟳ 自动更新」按钮（也见于「帮助 > 检查更新…」和命令面板）：同时查询 GitHub 与 Gitee 的最新发布，自动挑选较新的版本，经系统自带的 WinHTTP 下载 `DirectoryFile.exe` 并按发布说明里的 SHA-256 校验；由隐藏的更新助手在窗口退出后把旧程序改名为 `.old`、放入新版本并重新启动（下次启动自动清理 `.old`）。程序位于 Program Files 等受保护目录时会弹 UAC 提权；已是最新版本只提示一句，下载/校验失败在对话框说明原因并可重试 |
@@ -50,7 +51,11 @@ Directory File（内部代号 **FilePilot**）是一个**双栏**文件管理器
 | **与 Shell 兼容的路径** | 交给系统的一切路径都是普通 Windows 路径：去掉 `canonicalize()` 带来的 `\\?\` 前缀并正确加引号，因此「在文件管理器中显示」「打开」「在此处打开命令行」「用外部程序解压」都能真正生效（Explorer、cmd、7-Zip/WinRAR 都不认这个前缀） |
 | **命令面板** | **Ctrl+P** 打开，输入命令名/快捷键/关键字即时模糊搜索（中英文皆可），↑↓ 选择、Enter 执行、Esc 关闭；覆盖文件、编辑、视图、转到、工具、选项的全部命令 |
 | **对比与同步** | **Ctrl+Shift+D** 把左右窗格当作两侧对比：按相对路径列出「相同/不同/仅左/仅右」，比较方式可选名称、大小、时间、大小+时间或**文件内容**（流式哈希）；勾选差异行后一键左→右或右→左同步（复制覆盖、删除进回收站） |
-| **可配置工具栏/列** | 工具栏「自定义…」勾选显示/隐藏按钮、↑ 调整顺序、恢复默认，布局存盘；详细视图可选择显示/隐藏「大小、类型、修改时间」列，列宽仍可拖动、双击复位 |
+| **可配置工具栏/列/外部命令** | 工具栏「自定义…」勾选显示/隐藏按钮、↑ 调整顺序、恢复默认，布局存盘；详细视图可选择显示/隐藏「大小、类型、修改时间」列，列宽仍可拖动、双击复位；同一窗口可添加自定义外部程序按钮（支持 `{dir}` / `{file}` / `{files}` 变量，存于 `user_commands.txt`，借鉴 Double Commander） |
+| **自定义快捷键与 Vim 键位** | 「工具 → 快捷键设置…」可重绑或禁用 18 项常用命令、恢复默认，并可开启 Vim `h/j/k/l` 导航，配置存于 `keybindings.txt` |
+| **操作日志** | 「工具 → 操作日志…」查看/刷新/清空最近的文件操作记录（含时间与路径），存于 `operations.log`，最多 2000 行 |
+| **F4 内置文本编辑器** | <kbd>F4</kbd> 打开选中文本文件（≤4 MB、非二进制），等宽代码编辑框带行号，支持 Ctrl+S 保存、另存为与未保存确认 |
+| **压缩包当目录浏览** | 双击 ZIP/JAR/TAR/TAR.GZ/TGZ/.gz 像文件夹一样浏览内部条目与子目录，可继续深入与返回；选中包内项目按 F5 或 Ctrl+C/Ctrl+V 提取到另一窗格当前目录，路径经越界校验 |
 | **就地改名** | F2 直接在列表里改名字，不弹窗；多选可批量改名（ReNamer Pro 风格布局）：顶部 文件 / 预设 / 设置 / 帮助 菜单与工具栏（添加文件、添加文件夹、预览、重命名、撤销），中间上方「规则」表格（#、规则、说明，可拖动 # 排序、启用/停用、双击或「编辑规则」打开「添加规则」窗口——左侧规则类型列表 + 右侧配置面板 + 实时示例），下方「文件」表格（状态、名称、新名称、错误信息，可拖动 ≡ 调整文件顺序，影响序号/逐个输入）；内置「常用模板」（含去除开头序号 001-/1./1、/(1)/第1集、序号前缀、纯序号、日期前缀、按标签命名、去括号、空格/下划线互换、中文转拼音、统一小写、清理非法字符等），支持保存命名方案与 **导入/导出 `.rnp` 方案文件**，18 类规则，预览与执行共用同一引擎 |
 | **预览区** | F3 打开预览窗：图片、文本、Markdown、EPUB、DOCX、PDF、CBZ、音频（播放与标签编辑）；视频信息读取 |
 | **媒体标签（音频/视频）** | 音频 MP3 / WAV / M4A / M4B / FLAC / **OGG / OGA / Opus**，视频 **MP4 / M4V / MOV / MKV / WEBM / MKA / AVI**（大文件流式读写，不整文件载入内存）；批量查看、编辑、删除标签与**自定义字段**、**封面预览/替换/删除** |
@@ -85,7 +90,7 @@ Win11 云母主题：
 git clone https://github.com/wxgoo/directoryfile.git
 cd directoryfile
 cargo build --release          # 产物在 target/release/DirectoryFile.exe
-cargo test                     # 299 个单元测试（含 3 项联网实测，默认忽略）
+cargo test                     # 368 个单元测试（含 3 项联网实测，默认忽略）
 ```
 
 命令行参数：
@@ -168,7 +173,16 @@ visited folders from `%APPDATA%\DirectoryFile\recent_dirs.txt` and keeps that
 list fixed for the whole session — it does not reshuffle as you navigate;
 the next launch picks up the latest four again. Each entry shows only the
 folder name (no expand arrow, no parent path), and a click opens it in the
-file pane without scrolling the tree to its physical location.
+file pane without scrolling the tree to its physical location. Below it, a
+persistent **Bookmarks** node (Ctrl+B to add/remove) and per-pane status bars
+showing the drive's free space are inspired by Oxide Explorer.
+
+Inspired by Double Commander, `F4` opens a small built-in text editor,
+ZIP/TAR.GZ archives can be browsed like folders (F5 or Ctrl+C/Ctrl+V extracts
+selected entries), custom external-tool buttons can be added to the toolbar,
+and an operations log records file actions. 18 common shortcuts can be rebound
+or disabled in Tools → Customize shortcuts..., with an optional Vim
+h/j/k/l navigation mode.
 
 This is an original program: its *behaviour* was studied, not anybody else's
 code, logos or names.

@@ -27,7 +27,7 @@ EXE = os.path.join(ROOT, "target", "release", "DirectoryFile.exe")
 
 SKIP_DIRS = {"target", "__pycache__", "dist", ".git", "shots", ".workbuddy"}
 SKIP_FILES = {"test.out", "patch.json"}
-SKIP_EXT = (".pyc", ".exe", ".zip")
+SKIP_EXT = (".pyc", ".exe", ".zip", ".miora")
 
 
 def version():

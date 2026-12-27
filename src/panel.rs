@@ -230,7 +230,11 @@ impl Tab {
                 // entries, so it is checked on disk instead of being dropped
                 // from the selection every time the pane is read again.
                 let alive: HashSet<PathBuf> = self.entries.iter().map(|e| e.path.clone()).collect();
-                self.selected.retain(|p| alive.contains(p) || p.exists());
+                if crate::archive_view::is_virtual(&self.path) {
+                    self.selected.retain(|p| alive.contains(p));
+                } else {
+                    self.selected.retain(|p| alive.contains(p) || p.exists());
+                }
             }
             Err(e) => {
                 self.entries.clear();
@@ -439,6 +443,12 @@ impl Tab {
     }
 
     pub fn parent(&self) -> Option<PathBuf> {
+        if let Some(loc) = crate::archive_view::parse(&self.path) {
+            return match loc.parent() {
+                Some(parent) => Some(crate::archive_view::encode(&parent)),
+                None => loc.archive.parent().map(|p| p.to_path_buf()),
+            };
+        }
         self.path.parent().map(|p| p.to_path_buf())
     }
 

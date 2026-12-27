@@ -10,7 +10,7 @@ How to build and run
 Install Rust (https://rustup.rs), then in this folder:
 
     cargo build                 # compile
-    cargo test                  # 348 unit tests (3 slow/live checks are ignored)
+    cargo test                  # 368 unit tests (3 slow/live checks are ignored)
     cargo run -- --screenshot shots/now.png
                                 # draw the window once, save it as a PNG, exit
 
@@ -233,6 +233,23 @@ Directional new folder: L+📁 / R+📁 in the middle column and "New folder in
 left/right pane" in the Edit menu replace the single New folder button there;
 each opens the name prompt in that pane's current directory (F7 / File > New
 folder still creates in the active pane).
+
+Borrowed from Oxide Explorer and Double Commander:
+- Ctrl+B bookmarks/unbookmarks the active folder; bookmarks persist in
+  APPDATA/DirectoryFile/bookmarks.txt and appear under the sidebar Bookmarks
+  node. Each pane's status bar also shows free space on the pane's drive.
+- F4 opens a built-in text editor for the selected file (up to 4 MB, text
+  only) with Ctrl+S save, Save as and an unsaved-changes check.
+- ZIP/JAR/TAR/TAR.GZ/TGZ/.gz archives open like folders: double-click to
+  enter, Backspace to leave, F5 or Ctrl+C / Ctrl+V in another pane to extract
+  selected entries.
+- Tools > Customize shortcuts... rebinds or disables 18 shortcuts and can
+  turn on Vim h/j/k/l navigation (APPDATA/DirectoryFile/keybindings.txt).
+- Tools > Operations log... shows recent file operations
+  (APPDATA/DirectoryFile/operations.log).
+- Toolbar > Customize... also accepts user-defined external command buttons
+  using {dir}, {file} and {files} variables
+  (APPDATA/DirectoryFile/user_commands.txt).
 
 The right-click menu on an empty place reads like Explorer's: 查看 (view),
 排序方式 (sort by), 刷新 (refresh), 粘贴 (paste), 新建 (new), 属性

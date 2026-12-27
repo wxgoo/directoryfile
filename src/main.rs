@@ -6,14 +6,17 @@
 //! Usage: DirectoryFile [folder] [--screenshot <file.png>]
 
 mod app;
+mod archive_view;
 mod audio_support;
 mod audio_tags;
+mod bookmarks;
 mod columns;
 mod clipboard;
 mod colorize;
 mod commands;
 mod compare;
 mod drives;
+mod editor;
 mod elevate;
 mod explorer_cleanup;
 mod fast_search;
@@ -21,11 +24,13 @@ mod fast_search_ui;
 mod http;
 mod icons;
 mod ime;
+mod keybindings;
 mod lang;
 mod manual;
 mod model;
 mod ops;
 mod open_with;
+mod oplog;
 mod panel;
 mod preview;
 mod recycle;

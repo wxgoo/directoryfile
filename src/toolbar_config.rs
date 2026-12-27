@@ -201,6 +201,76 @@ pub fn columns_path() -> PathBuf {
     state_dir().join("columns.txt")
 }
 
+/// A user-defined toolbar button that runs an external command (Double
+/// Commander's custom button bar). Placeholders: `{dir}`, `{file}`, `{files}`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct UserCommand {
+    pub label: String,
+    pub command: String,
+}
+
+pub fn user_commands_path() -> PathBuf {
+    state_dir().join("user_commands.txt")
+}
+
+pub fn load_user_commands() -> Vec<UserCommand> {
+    let Ok(text) = std::fs::read_to_string(user_commands_path()) else {
+        return Vec::new();
+    };
+    text.lines()
+        .filter_map(|line| {
+            let line = line.trim();
+            if line.is_empty() || line.starts_with('#') {
+                return None;
+            }
+            let (label, command) = line.split_once('=')?;
+            let label = label.trim();
+            let command = command.trim();
+            if label.is_empty() || command.is_empty() {
+                return None;
+            }
+            Some(UserCommand { label: label.to_string(), command: command.to_string() })
+        })
+        .collect()
+}
+
+pub fn save_user_commands(list: &[UserCommand]) {
+    let path = user_commands_path();
+    if let Some(parent) = path.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    let mut text = String::from("# Custom command buttons: Label=command\n");
+    for c in list {
+        if !c.label.is_empty() && !c.command.is_empty() {
+            text.push_str(&format!("{}={}\n", c.label, c.command));
+        }
+    }
+    let _ = std::fs::write(path, text);
+}
+
+/// Quote a Windows path for use inside `cmd /C`.
+pub fn quote_path(p: &std::path::Path) -> String {
+    let s = p.to_string_lossy();
+    if s.contains(' ') || s.contains('&') || s.contains('"') {
+        format!("\"{}\"", s.replace('"', "\"\""))
+    } else {
+        s.into_owned()
+    }
+}
+
+/// Expand `{dir}`, `{file}` and `{files}` in a user command.
+pub fn expand_command(command: &str, dir: &std::path::Path, selected: &[std::path::PathBuf]) -> String {
+    let files_joined = selected
+        .iter()
+        .map(|p| quote_path(p))
+        .collect::<Vec<_>>()
+        .join(" ");
+    command
+        .replace("{dir}", &quote_path(dir))
+        .replace("{files}", &files_joined)
+        .replace("{file}", &selected.first().map(|p| quote_path(p)).unwrap_or_default())
+}
+
 pub fn load_buttons() -> Vec<ButtonState> {
     std::fs::read_to_string(toolbar_path())
         .map(|s| parse_buttons(&s))
@@ -232,6 +302,15 @@ pub fn save_columns(c: &ColumnConfig) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn user_command_expands_placeholders_with_quoted_paths() {
+        let dir = std::path::PathBuf::from(r"C:\My Work");
+        let files = vec![std::path::PathBuf::from(r"C:\My Work\a b.txt")];
+        let cmd = expand_command("notepad.exe {file} && cd {dir}", &dir, &files);
+        assert_eq!(cmd, r#"notepad.exe "C:\My Work\a b.txt" && cd "C:\My Work""#);
+        assert_eq!(expand_command("echo {files}", &dir, &files), r#"echo "C:\My Work\a b.txt""#);
+    }
 
     #[test]
     fn default_has_every_button_visible() {

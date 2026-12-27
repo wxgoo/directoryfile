@@ -128,6 +128,9 @@ fn metadata_hidden(_meta: &fs::Metadata) -> bool {
 /// Read one folder: every child with the facts the list needs.
 /// Unreadable children are skipped rather than failing the whole folder.
 pub fn list_dir(path: &Path) -> Result<Vec<Entry>, String> {
+    if crate::archive_view::is_virtual(path) {
+        return crate::archive_view::list(path);
+    }
     if is_this_pc(path) {
         return Ok(crate::drives::drives()
             .into_iter()
@@ -254,6 +257,14 @@ pub const RECYCLE_BIN: &str = ":recycle:";
 /// it can never be confused with a folder on disk.
 pub const QUICK_ACCESS: &str = ":quick:";
 
+/// The Bookmarks node in the folder tree (persistent custom folders).
+pub const BOOKMARKS: &str = ":bookmarks:";
+
+/// Is this the Bookmarks root of the tree?
+pub fn is_bookmarks(p: &Path) -> bool {
+    p.to_string_lossy() == BOOKMARKS
+}
+
 /// Is this the Recycle Bin of the tree?
 pub fn is_recycle_bin(p: &Path) -> bool {
     p.to_string_lossy() == RECYCLE_BIN
@@ -279,6 +290,15 @@ pub fn is_this_pc(p: &Path) -> bool {
 }
 
 pub fn pretty_path(p: &Path) -> String {
+    if let Some(loc) = crate::archive_view::parse(p) {
+        let name = loc.archive.file_name().map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_else(|| loc.archive.display().to_string());
+        return if loc.inner.is_empty() {
+            name
+        } else {
+            format!("{}\\{}", name, loc.inner.replace('/', "\\"))
+        };
+    }
     if is_this_pc(p) {
         return if crate::lang::cur() == crate::lang::Lang::Zh {
             "此电脑".to_string()

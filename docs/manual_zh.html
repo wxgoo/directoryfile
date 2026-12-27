@@ -17,7 +17,7 @@ figcaption { margin-top: 8px; font-size: 13px; color: #667; }
 </head>
 <body>
 <h1>Directory File 使用手册</h1>
-<p>版本 0.1.58 · 一个用 Rust + eframe/egui 编写的 Windows 双栏文件管理器。窗口、列表与图标均由程序自绘，不依赖 Windows 资源管理器，也不需要额外安装任何运行库。</p>
+<p>版本 0.1.59 · 一个用 Rust + eframe/egui 编写的 Windows 双栏文件管理器。窗口、列表与图标均由程序自绘，不依赖 Windows 资源管理器，也不需要额外安装任何运行库。</p>
 
 <h2 id="start">快速开始</h2>
 
@@ -35,25 +35,26 @@ figcaption { margin-top: 8px; font-size: 13px; color: #667; }
 <ul>
 <li><b>顶部菜单栏</b>：文件、编辑、查看、转到、工具、选项、语言、关于，右侧并列「⬆ 管理员模式 / ⬇ 切回普通模式」切换按钮、「打赏」与「⟳ 自动更新」按钮；点击可在管理员与普通模式间相互切换（会自动重启程序，释放单实例端口后以目标权限重新打开）。</li>
 <li><b>工具栏</b>：常用操作按钮，紧凑排列并带小图例，可在「自定义…」中增删、排序；已取消顶部的「复制 / 移动 / 删除」三个按钮，「搜索」紧邻「全盘搜索」。</li>
-<li><b>左侧导航树</b>：以「此电脑」为根，包含快速访问、桌面/文档/下载/图片、各磁盘、回收站、网络。</li>
+<li><b>左侧导航树</b>：顶部为「快速访问」与持久化「书签」（<kbd>Ctrl+B</kbd> 收藏/取消收藏当前目录，存于 <code>%APPDATA%\DirectoryFile\bookmarks.txt</code>），其下以「此电脑」为根，包含桌面/文档/下载/图片、各磁盘、回收站、网络。</li>
 <li><b>中间命令栏</b>：46px 宽的竖排图标列，所有图标统一 22px 高、视觉大小一致；上组为搜索、查看、定向新建（<code>L+📁 · R+📁</code>）、定向移动（<code>←✂</code> / <code>→✂</code>）、批量改名与定向全选/反选（<code>L☑ · R☑ · L⇄☐ · R⇄☐</code>），正中竖排 5 行组合图标按钮（<code>→📁 · ←📁 · ⇄📁 · →⧉ · ←⧉</code>），下组为文档/媒体/图片与视图类；每个图标悬停均有文字说明，鼠标停在哪个窗格，命令栏与工具栏就作用在哪个窗格上。</li>
-<li><b>右侧双窗格</b>：两个独立的标签页文件列表，支持详细信息、列表、图标、平铺等视图；两个窗格底部各有独立状态栏（项目数、总大小）。</li>
+<li><b>右侧双窗格</b>：两个独立的标签页文件列表，支持详细信息、列表、图标、平铺等视图；两个窗格底部各有独立状态栏（项目数、总大小、选中项及所在磁盘剩余空间）。</li>
 </ul>
 <figure>
 <img src="main.jpg" alt="Directory File 主界面">
-<figcaption>默认「糖果星愿」主题下的 0.1.58 主界面：紧凑顶栏带小图例且「全盘搜索」与「搜索」相邻；46px 中栏图标统一放大、上组含 L+📁 / R+📁 定向新建与剪刀移动，正中 5 行 →📁 / ←📁 / ⇄📁 / →⧉ / ←⧉ 组合图标；左右窗格底部状态栏均完整显示</figcaption>
+<figcaption>默认「糖果星愿」主题下的 0.1.59 主界面：紧凑顶栏带小图例且「全盘搜索」与「搜索」相邻；46px 中栏图标统一放大、上组含 L+📁 / R+📁 定向新建与剪刀移动，正中 5 行 →📁 / ←📁 / ⇄📁 / →⧉ / ←⧉ 组合图标；左右窗格底部状态栏均完整显示并含所在盘剩余空间</figcaption>
 </figure>
 
 <h2 id="panes">双栏与导航</h2>
 
 <h3 id="two-panes">两个窗格</h3>
-<p>每个窗格都有独立的路径、标签页、排序方式、视图模式和展开状态，互不干扰。鼠标悬停在哪个窗格，工具栏和中间命令栏的按钮就作用于哪个窗格；当前活动窗格以高亮边框标识。两个窗格底部的状态栏各自锚定在窗格下沿，即使列表很长或滚动位置不同，也始终显示对应窗格的项目数与总大小。</p>
+<p>每个窗格都有独立的路径、标签页、排序方式、视图模式和展开状态，互不干扰。鼠标悬停在哪个窗格，工具栏和中间命令栏的按钮就作用于哪个窗格；当前活动窗格以高亮边框标识。两个窗格底部的状态栏各自锚定在窗格下沿，即使列表很长或滚动位置不同，也始终显示对应窗格的项目数、总大小、选中项大小及所在磁盘剩余空间（借鉴 Oxide Explorer）。</p>
 
 <h3 id="address">地址栏与文件夹树</h3>
 <ul>
 <li>地址栏每一段都是可点击按钮，点击直接跳到该级目录；段旁边的小箭头展开下拉列表，列出它的直接子目录。</li>
 <li>左侧树双击节点展开并打开；点击某个磁盘只展开它，其余磁盘及其已展开子目录自动收起。</li>
 <li>树最上方的「快速访问」在启动时读取最近访问的 4 个目录并在整个会话中固定，运行中不跳动，重启后重新读取；点击只在文件窗格打开内容，左侧树不跳动。</li>
+<li><b>书签（持久化）</b>：按 <kbd>Ctrl+B</kbd> 或在「转到 → 收藏当前目录 / 取消收藏当前目录」收藏/取消收藏活动窗格当前目录，固定显示在左侧树「书签」节点下，重启后保留，最多 100 项，存于 <code>%APPDATA%\DirectoryFile\bookmarks.txt</code>；点击即在文件窗格打开该目录。</li>
 <li><b>路径追踪</b>：左侧树高亮当前目录的完整祖先链并自动展开，按目录组件匹配，不会把 <code>UsersX</code> 当成 <code>Users</code> 的子目录。</li>
 </ul>
 
@@ -119,6 +120,7 @@ figcaption { margin-top: 8px; font-size: 13px; color: #667; }
 
 <h3 id="archive">压缩包</h3>
 <p>右键「压缩为 ZIP…」把选中项打包，文件夹在压缩包内保留目录结构；已是压缩包的文件不再显示该项（多选时保留）。右键压缩包有三条解压命令：解压到当前文件夹、解压到同名文件夹、使用外部解压程序。<code>ZIP / JAR / TAR / TAR.GZ / TGZ / 单个 .gz</code> 由程序内置解压；<code>7Z / RAR / ISO</code> 交给 7-Zip、WinRAR 或系统自带的 tar。</p>
+<p><b>把压缩包当文件夹浏览</b>（借鉴 Double Commander）：双击 <code>ZIP / JAR / TAR / TAR.GZ / TGZ / .gz</code> 即可像进入目录一样查看内部条目与子文件夹，地址栏显示虚拟路径，可继续双击深入，<kbd>Backspace</kbd> / 后退返回上一层或退出压缩包。选中包内文件或文件夹后按 <kbd>F5</kbd> 或 <kbd>Ctrl+C</kbd> 再在目标窗格按 <kbd>Ctrl+V</kbd>，即可提取到目标窗格当前目录；压缩包内路径做了越界校验，不会写出到目录之外。</p>
 
 <h3 id="compare">对比与同步</h3>
 <p><kbd>Ctrl+Shift+D</kbd> 把左右窗格当作两侧对比，按相对路径列出「相同 / 不同 / 仅左 / 仅右」。比较方式可选名称、大小、时间、大小+时间，或<b>文件内容</b>（流式哈希）。勾选差异行后一键左→右或右→左同步：复制覆盖、删除进回收站。</p>
@@ -159,6 +161,9 @@ figcaption { margin-top: 8px; font-size: 13px; color: #667; }
 <figcaption>按 F3 在右侧停靠预览窗格，跟随选中文件显示图片、尺寸、路径，并可用系统程序打开</figcaption>
 </figure>
 
+<h3 id="editor">内置文本编辑器（F4）</h3>
+<p>按 <kbd>F4</kbd> 或「工具 → 编辑文件（F4）」在内置窗口中打开选中的文本文件，适合快速改配置、脚本和日志，无需离开文件管理器。等宽代码编辑框带行号，支持 <kbd>Ctrl+S</kbd> 保存、「另存为…」、未保存修改关闭确认，并把编辑记录写入操作日志。为避免误伤，超过 4 MB 的文件和含 NUL 字节的二进制文件会被拒绝并提示。</p>
+
 <h3 id="audio">媒体标签（音频 / 视频）与媒体库</h3>
 <p><kbd>Ctrl+Shift+A</kbd> 打开批量媒体标签编辑（Mp3tag 风格）：音频支持 MP3 / WAV / M4A / M4B / FLAC / OGG / OGA / Opus，视频支持 MP4 / M4V / MOV / MKV / WEBM / MKA / AVI；大视频按需流式读写，不会整文件读进内存。可一次修改多个文件的标题、艺术家、专辑、年份、音轨、流派、注释等元数据，也可填写任意「自定义字段」（如 lyrics、director、description）；支持内嵌封面的预览、替换与删除（MP3/WAV/AVI APIC、MP4/M4A/MOV covr、FLAC PICTURE、OGG/Opus METADATA_BLOCK_PICTURE、MKV 图片附件）；批量改名的模板也能用 {meta:title} 等变量读取这些标签。另有媒体库与书签功能。</p>
 
@@ -179,6 +184,13 @@ figcaption { margin-top: 8px; font-size: 13px; color: #667; }
 
 <h3 id="toolbar">可配置工具栏与列</h3>
 <p>工具栏「自定义…」可勾选显示/隐藏按钮、用 ↑↓ 调整顺序、恢复默认，布局存盘。详细视图可选择显示/隐藏「大小、类型、修改时间」列，列宽可拖动、双击复位。</p>
+<p>同一窗口的「自定义命令按钮」区可添加外部程序或命令行按钮（借鉴 Double Commander）：填写按钮名称与命令，保存后出现在顶部工具栏，点击即在活动窗格当前目录执行。命令支持 <code>{dir}</code>（当前目录）、<code>{file}</code>（首个选中项）、<code>{files}</code>（全部选中项）变量，配置存于 <code>%APPDATA%\DirectoryFile\user_commands.txt</code>。</p>
+
+<h3 id="keybindings">自定义快捷键与 Vim 键位</h3>
+<p>「工具 → 快捷键设置…」或命令面板「自定义快捷键」打开设置窗口（借鉴 Oxide Explorer / Double Commander）：列出 18 个可绑定命令及其当前组合键，选中后输入新的组合键（如 <code>Ctrl+Shift+K</code>）点「应用」，留空则禁用该项；支持「恢复此项」「全部恢复默认」。勾选「Vim 键位：h/j/k/l 移动光标」后，在没有输入焦点时可用 <kbd>h</kbd>/<kbd>j</kbd>/<kbd>k</kbd>/<kbd>l</kbd> 导航文件列表。配置以纯文本保存在 <code>%APPDATA%\DirectoryFile\keybindings.txt</code>。</p>
+
+<h3 id="oplog">操作日志</h3>
+<p>「工具 → 操作日志…」或命令面板「操作日志」查看最近的文件操作记录（时间、动作与路径，如复制、移动、删除、改名、编辑与自定义命令），可刷新或清空；日志保存在 <code>%APPDATA%\DirectoryFile\operations.log</code>，最多保留 2000 行。</p>
 
 <h3 id="shell">默认文件管理器 / Shell 集成</h3>
 <p>在「工具 → 默认文件管理器 / Shell 集成…」中按需勾选，支持三个相互独立的范围：</p>
@@ -210,8 +222,10 @@ figcaption { margin-top: 8px; font-size: 13px; color: #667; }
 <tr><td><kbd>Ctrl+P</kbd></td><td>命令面板</td><td><kbd>Ctrl+M</kbd></td><td>批量重命名</td></tr>
 <tr><td><kbd>Alt+F7</kbd></td><td>当前目录查找</td><td><kbd>Ctrl+Shift+A</kbd></td><td>媒体标签（音频/视频）</td></tr>
 <tr><td><kbd>Ctrl+Shift+D</kbd></td><td>目录对比与同步</td><td><kbd>Ctrl+Shift+L / R / S</kbd></td><td>镜像 / 对调窗格</td></tr>
-<tr><td><kbd>Ctrl+Shift+→ / ←</kbd></td><td>复制左/右窗格内容到另一窗格目录</td><td></td><td></td></tr>
+<tr><td><kbd>Ctrl+Shift+→ / ←</kbd></td><td>复制左/右窗格内容到另一窗格目录</td><td><kbd>F4</kbd></td><td>内置文本编辑器</td></tr>
+<tr><td><kbd>Ctrl+B</kbd></td><td>收藏/取消收藏当前目录</td><td><kbd>Ctrl+D</kbd></td><td>切换双窗格</td></tr>
 </table>
+<p>上表为默认快捷键，其中 18 项可在「工具 → 快捷键设置…」中重绑或禁用，也可启用 Vim 的 h/j/k/l 导航；详见<a href="#keybindings">自定义快捷键与 Vim 键位</a>。</p>
 
 <h2 id="system">系统与安全</h2>
 

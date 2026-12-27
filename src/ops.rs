@@ -1152,6 +1152,20 @@ fn start_extract_inner(items: Vec<(PathBuf, PathBuf)>, force_external: bool) -> 
     })
 }
 
+/// Launch a user-defined command in `dir` (Double Commander's custom button
+/// bar). This intentionally uses the shell so built-in commands such as `dir`
+/// and pipes work; it is separate from `shell_open`, which never spawns cmd.
+pub fn run_shell_command(command: &str, dir: &std::path::Path) -> std::io::Result<()> {
+    #[cfg(windows)]
+    {
+        std::process::Command::new("cmd").arg("/C").arg(command).current_dir(dir).spawn().map(|_| ())
+    }
+    #[cfg(not(windows))]
+    {
+        std::process::Command::new("sh").arg("-c").arg(command).current_dir(dir).spawn().map(|_| ())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

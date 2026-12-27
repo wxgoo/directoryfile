@@ -91,6 +91,8 @@ pub enum Icon {
     NewFolderLeft,
     /// R + plus + folder: create a folder in the right pane's current directory (R+📁).
     NewFolderRight,
+    /// A bookmark ribbon: favourite / saved folder.
+    Bookmark,
 }
 
 fn pt(rect: Rect, x: f32, y: f32) -> Pos2 {
@@ -659,6 +661,15 @@ pub fn paint_weighted(p: &Painter, icon: Icon, rect: Rect, c: Color32, weight: f
         }
         Icon::NewFolderLeft => rail_new_folder(p, rect, false, w, c),
         Icon::NewFolderRight => rail_new_folder(p, rect, true, w, c),
+        Icon::Bookmark => {
+            poly(
+                p,
+                rect,
+                &[(0.26, 0.14), (0.74, 0.14), (0.74, 0.86), (0.50, 0.68), (0.26, 0.86)],
+                w,
+                c,
+            );
+        }
     }
 }
 

@@ -231,6 +231,8 @@ pub enum Action {
     NewFolderDialog(PathBuf),
     /// Open the new-folder dialog rooted at the given pane's current directory.
     NewFolderInPane(usize),
+    /// Add or remove the active pane's current folder from the sidebar bookmarks.
+    ToggleBookmark,
     /// Create an empty text file in this folder.
     NewTextFile(PathBuf),
     RenameDialog(Vec<PathBuf>),
@@ -311,6 +313,16 @@ pub enum Action {
     CompareFolders,
     /// Open the toolbar / column customization dialog.
     CustomizeToolbar,
+    /// Open the shortcut customisation dialog (custom combos + Vim mode).
+    CustomizeKeybindings,
+    /// Open the file-operations log dialog.
+    OperationLog,
+    /// Run a user-defined toolbar command by index.
+    RunUserCommand(usize),
+    /// Open the selected file in the built-in F4 text editor.
+    EditFile(Vec<PathBuf>),
+    /// Extract virtual archive items into a real destination folder.
+    ExtractFromArchive(Vec<PathBuf>, PathBuf),
     /// Open the safe, reversible shell integration / default file manager dialog.
     ShellIntegration,
     /// Execute a folder-sync plan produced by the compare window.
@@ -691,6 +703,28 @@ fn breadcrumb_chain(current: &Path) -> Vec<(String, PathBuf)> {
     if this_pc {
         return crumbs;
     }
+    if let Some(loc) = crate::archive_view::parse(current) {
+        let name = loc
+            .archive
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_else(|| loc.archive.display().to_string());
+        let parent = loc.archive.parent().unwrap_or(&loc.archive).to_path_buf();
+        crumbs.push((name, parent));
+        let mut inner = String::new();
+        for seg in loc.inner.split('/').filter(|s| !s.is_empty()) {
+            if !inner.is_empty() {
+                inner.push('/');
+            }
+            inner.push_str(seg);
+            let child = crate::archive_view::Location {
+                archive: loc.archive.clone(),
+                inner: inner.clone(),
+            };
+            crumbs.push((seg.to_string(), crate::archive_view::encode(&child)));
+        }
+        return crumbs;
+    }
     let drive_label = crate::drives::drive_of(current)
         .map(|c| format!("{c}:"))
         .unwrap_or_else(|| "…".into());
@@ -750,6 +784,12 @@ fn path_field(
             if ui.input(|i| i.key_pressed(egui::Key::Enter)) {
                 let target = PathBuf::from(tab.path_text.trim().trim_matches('"'));
                 if !target.as_os_str().is_empty() {
+                    let target = if crate::archive_view::supported(&target) && target.is_file() {
+                        let loc = crate::archive_view::Location { archive: target, inner: String::new() };
+                        crate::archive_view::encode(&loc)
+                    } else {
+                        target
+                    };
                     navigate = Some(target);
                 }
             }
@@ -1082,6 +1122,36 @@ fn status_bar(ui: &mut egui::Ui, tab: &Tab, rect: Rect, active: bool) {
         format!("{} ({})", lang::selected(sf + sfi), format_size_auto(sbytes))
     } else {
         format_size_auto(bytes)
+    };
+    // Oxide Explorer shows free disk space in the status bar. Derive it from
+    // the drive that holds this pane's current directory.
+    let drive_free = crate::drives::drive_of(&tab.path)
+        .and_then(|letter| {
+            crate::drives::drives()
+                .into_iter()
+                .find(|d| d.letter == letter)
+        })
+        .and_then(|d| {
+            d.free.map(|free| {
+                format!(
+                    "{}  {} {}",
+                    d.short(),
+                    lang::bi("剩余", "free"),
+                    format_size_auto(free)
+                )
+            })
+        });
+    let font = FontId::proportional(11.8);
+    let right_w = ui.fonts(|f| f.layout_no_wrap(right.clone(), font.clone(), TEXT_DIM()).size().x);
+    let left_full = match &drive_free {
+        Some(free) => format!("{left}  •  {free}"),
+        None => left.clone(),
+    };
+    let left_w = ui.fonts(|f| f.layout_no_wrap(left_full.clone(), font.clone(), TEXT_DIM()).size().x);
+    let left = if left_w + right_w + 24.0 > rect.width() {
+        left
+    } else {
+        left_full
     };
     if active {
         painter.circle_filled(
@@ -3132,6 +3202,7 @@ pub fn tree_view(
     reveal: Option<&Path>,
     path_tracing: bool,
     quick_access: &[PathBuf],
+    bookmarks: &[PathBuf],
 ) -> bool {
     let mut revealed = false;
     // egui warns (in red, on screen) when two widgets share an ID. The same
@@ -3158,13 +3229,19 @@ pub fn tree_view(
                 ui, Path::new(model::QUICK_ACCESS),
                 lang::t(lang::Key::QuickAccess),
                 current, pane, actions, Icon::Home, path_tracing,
-                open, reveal, &mut revealed, &mut next_salt, quick_access,
+                open, reveal, &mut revealed, &mut next_salt, quick_access, bookmarks,
+            );
+            tree_virtual(
+                ui, Path::new(model::BOOKMARKS),
+                lang::bi("书签", "Bookmarks"),
+                current, pane, actions, Icon::Bookmark, path_tracing,
+                open, reveal, &mut revealed, &mut next_salt, quick_access, bookmarks,
             );
             // Windows Explorer shows "This PC" as the root of the tree, and
             // inside it only the four places everybody uses plus the drives.
             // The other shell folders are left out, so the side panel does
             // not turn into a long list of folders.
-            tree_virtual(ui, Path::new(model::THIS_PC), lang::bi("此电脑", "This PC"), current, pane, actions, Icon::Drive, path_tracing, open, reveal, &mut revealed, &mut next_salt, quick_access);
+            tree_virtual(ui, Path::new(model::THIS_PC), lang::bi("此电脑", "This PC"), current, pane, actions, Icon::Drive, path_tracing, open, reveal, &mut revealed, &mut next_salt, quick_access, bookmarks);
         });
     let _ = scroll;
     revealed
@@ -3177,6 +3254,7 @@ enum TreeIcon {
     Home,
     Drive,
     Recycle,
+    Bookmark,
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -3194,6 +3272,7 @@ fn tree_virtual(
     revealed: &mut bool,
     salt: &mut dyn FnMut() -> usize,
     quick_access: &[PathBuf],
+    bookmarks: &[PathBuf],
 ) {
     // 复用 `tree_node`，让“快速访问/此电脑/网络”等每个文件夹也带折叠箭头，
     // 支持 `>` -> `v` 展开/折叠（`Network` 不可导航但仍可展开，由 tree_node 处理导航，
@@ -3202,6 +3281,7 @@ fn tree_virtual(
         Icon::Home => TreeIcon::Home,
         Icon::View => TreeIcon::Desktop,
         Icon::Drive => TreeIcon::Drive,
+        Icon::Bookmark => TreeIcon::Bookmark,
         _ => TreeIcon::Folder,
     };
     let _ = icon;
@@ -3220,6 +3300,7 @@ fn tree_virtual(
         path_tracing,
         salt,
         quick_access,
+        bookmarks,
     );
 }
 
@@ -3261,6 +3342,7 @@ fn tree_node(
     path_tracing: bool,
     salt: &mut dyn FnMut() -> usize,
     quick_access: &[PathBuf],
+    bookmarks: &[PathBuf],
 ) {
     // Depth is relative to the quick-access root, not the filesystem root;
     // deep user paths therefore still expand to the selected directory.
@@ -3306,6 +3388,7 @@ fn tree_node(
         && (resp.hovered() || drop_hover)
         && path.is_dir()
         && !model::is_quick_access(path)
+        && !model::is_bookmarks(path)
         && !model::is_recycle_bin(path)
     {
         set_drop_target(ui.ctx(), path);
@@ -3342,7 +3425,9 @@ fn tree_node(
     // Quick access is a virtual root: clicking it expands/collapses the list
     // of recent folders instead of navigating to a path that does not exist.
     let is_quick = model::is_quick_access(path);
-    let navigable = path != Path::new("\\\\ ") && !is_quick;
+    let is_bookmarks = model::is_bookmarks(path);
+    let is_flat = is_quick || is_bookmarks;
+    let navigable = path != Path::new("\\\\ ") && !is_flat;
     let drive = is_drive_root(path);
     // While a file is being dragged, clicks on the tree are drop targets,
     // not navigation. Without this guard a drop would also navigate the pane.
@@ -3384,8 +3469,8 @@ fn tree_node(
             toggle_open(open);
         }
         if resp.clicked() && !cresp.clicked() && !dragging {
-            if is_quick {
-                // Pointing at Quick access itself just opens its list.
+            if is_flat {
+                // Pointing at Quick access / Bookmarks itself just opens its list.
                 toggle_open(open);
             } else if path != Path::new("\\\\ ") {
                 // 单击磁盘：展开它、收起其他磁盘（同一时刻只开一个盘符）。
@@ -3413,6 +3498,7 @@ fn tree_node(
         TreeIcon::Desktop => icons::paint(&painter, Icon::View, irect, TEXT_DIM()),
         TreeIcon::Home => icons::paint(&painter, Icon::Home, irect, TEXT_DIM()),
         TreeIcon::Recycle => icons::paint(&painter, Icon::Delete, irect, TEXT_DIM()),
+        TreeIcon::Bookmark => icons::paint(&painter, Icon::Bookmark, irect, TEXT_DIM()),
         TreeIcon::Drive => icons::paint(&painter, Icon::Drive, irect, drive_colour(crate::drives::drives().iter().find(|d| d.root == *path).map(|d| d.kind).unwrap_or(crate::drives::DriveKind::Other))),
     }
     let label_ink = TEXT();
@@ -3446,6 +3532,23 @@ fn tree_node(
                 );
             } else {
                 for folder in quick_access {
+                    quick_access_row(ui, folder, depth + 1, current, pane, actions, salt);
+                }
+            }
+            return;
+        }
+        if is_bookmarks {
+            if bookmarks.is_empty() {
+                let (hint_rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 22.0), Sense::hover());
+                ui.painter().text(
+                    egui::pos2(hint_rect.left() + 4.0 + (depth as f32 + 1.0) * 16.0 + 20.0, hint_rect.center().y),
+                    Align2::LEFT_CENTER,
+                    lang::bi("按 Ctrl+B 收藏当前目录", "Press Ctrl+B to bookmark this folder"),
+                    FontId::proportional(12.0),
+                    TEXT_DIM(),
+                );
+            } else {
+                for folder in bookmarks {
                     quick_access_row(ui, folder, depth + 1, current, pane, actions, salt);
                 }
             }
@@ -3520,7 +3623,7 @@ fn tree_node(
             children.sort_by(|a, b| model::natural_cmp(&a.0, &b.0));
         }
         for (n, p, kind) in children {
-            tree_node(ui, &p, n, depth + 1, open, current, pane, actions, reveal, revealed, kind, path_tracing, salt, quick_access);
+            tree_node(ui, &p, n, depth + 1, open, current, pane, actions, reveal, revealed, kind, path_tracing, salt, quick_access, bookmarks);
         }
     }
 }
@@ -3699,6 +3802,8 @@ pub fn toolbar_icon(label: &str) -> Option<Icon> {
         || matches("右新建夹", "Right new folder")
     {
         Some(Icon::NewFolderRight)
+    } else if both("书签", "Bookmark") || both("收藏", "Favorite") {
+        Some(Icon::Bookmark)
     } else if matches("新建文件夹", "New folder") || matches("新建", "New") || has("新建", "New ") {
         Some(Icon::NewFolder)
     } else if matches("复制", "Copy") || has("复制", "Copy") || has("到另一窗格", "other pane") {
@@ -4588,6 +4693,7 @@ mod tests {
                         false,
                         &mut salt,
                         &[],
+                        &[],
                     );
                 });
             });
@@ -4672,6 +4778,7 @@ mod tests {
                         TreeIcon::Drive,
                         false,
                         &mut salt,
+                        &[],
                         &[],
                     );
                 });
