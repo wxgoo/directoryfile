@@ -7,9 +7,9 @@ When run_id is omitted the latest release-package workflow run is used.
 The files are copied flat into dist/, ready for tools/release.py to upload
 to GitHub and Gitee.
 """
-import io
 import json
 import os
+import subprocess
 import sys
 import urllib.request
 import zipfile
@@ -46,10 +46,21 @@ def main():
     for art in artifacts:
         if not art["name"].startswith("packages-"):
             continue
-        req = urllib.request.Request(art["archive_download_url"], headers=headers)
-        with urllib.request.urlopen(req, timeout=180) as r:
-            blob = r.read()
-        with zipfile.ZipFile(io.BytesIO(blob)) as z:
+        # GitHub redirects artifact downloads to Azure blob storage, which
+        # rejects the API token; curl strips Authorization on cross-host
+        # redirects while urllib forwards it and gets a 401.
+        tmp = os.path.join(DIST, "_artifact.zip")
+        subprocess.run(
+            [
+                "curl", "-sS", "-L", "--fail", "--ssl-no-revoke", "--retry", "3",
+                "--max-time", "300",
+                "-H", "Authorization: Bearer " + tok,
+                "-H", "Accept: application/vnd.github+json",
+                "-o", tmp, art["archive_download_url"],
+            ],
+            check=True,
+        )
+        with zipfile.ZipFile(tmp) as z:
             for info in z.infolist():
                 if info.is_dir():
                     continue
@@ -59,6 +70,7 @@ def main():
                     f.write(z.read(info))
                 print("  dist/" + name, os.path.getsize(dest))
                 got += 1
+        os.remove(tmp)
     print("downloaded", got, "files")
 
 
