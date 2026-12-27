@@ -175,7 +175,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          tag="${inputs.tag}"
+          tag="${{ inputs.tag }}"
           if [ -z "$tag" ]; then tag="${GITHUB_REF_NAME}"; fi
           echo "publishing to $tag"
           ls -lh out/

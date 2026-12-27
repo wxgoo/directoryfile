@@ -52,8 +52,9 @@ def main():
         tmp = os.path.join(DIST, "_artifact.zip")
         subprocess.run(
             [
-                "curl", "-sS", "-L", "--fail", "--ssl-no-revoke", "--retry", "3",
-                "--max-time", "300",
+                "curl", "-sS", "-L", "--fail", "--ssl-no-revoke",
+                "--continue-at", "-", "--retry", "5", "--retry-all-errors",
+                "--max-time", "600",
                 "-H", "Authorization: Bearer " + tok,
                 "-H", "Accept: application/vnd.github+json",
                 "-o", tmp, art["archive_download_url"],
