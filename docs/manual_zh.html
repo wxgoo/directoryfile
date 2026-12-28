@@ -17,7 +17,7 @@ figcaption { margin-top: 8px; font-size: 13px; color: #667; }
 </head>
 <body>
 <h1>Directory File 使用手册</h1>
-<p>版本 0.1.61 · 一个用 Rust + eframe/egui 编写的跨平台双栏文件管理器，支持 Windows、Linux（含银河麒麟、统信 UOS、openEuler 等信创环境）与 macOS。窗口、列表与图标均由程序自绘，不依赖系统文件管理器，也不需要额外安装任何运行库。</p>
+<p>版本 0.1.62 · 一个用 Rust + eframe/egui 编写的跨平台双栏文件管理器，支持 Windows、Linux（含银河麒麟、统信 UOS、openEuler 等信创环境）与 macOS。窗口、列表与图标均由程序自绘，不依赖系统文件管理器，也不需要额外安装任何运行库。</p>
 
 <h2 id="start">快速开始</h2>
 
@@ -41,7 +41,7 @@ figcaption { margin-top: 8px; font-size: 13px; color: #667; }
 </ul>
 <figure>
 <img src="manual_imgs/main.jpg" alt="Directory File 主界面">
-<figcaption>默认「糖果星愿」主题下的 0.1.61 主界面：紧凑顶栏带小图例且「全盘搜索」与「搜索」相邻；46px 中栏图标统一放大、上组含 L+📁 / R+📁 定向新建与剪刀移动，正中 5 行 →📁 / ←📁 / ⇄📁 / →⧉ / ←⧉ 组合图标；左右窗格底部状态栏均完整显示并含所在盘剩余空间</figcaption>
+<figcaption>默认「糖果星愿」主题下的 0.1.62 主界面：紧凑顶栏带小图例且「全盘搜索」与「搜索」相邻；46px 中栏图标统一放大、上组含 L+📁 / R+📁 定向新建与剪刀移动，正中 5 行 →📁 / ←📁 / ⇄📁 / →⧉ / ←⧉ 组合图标；左右窗格底部状态栏均完整显示并含所在盘剩余空间</figcaption>
 </figure>
 
 <h2 id="panes">双栏与导航</h2>
@@ -83,7 +83,7 @@ figcaption { margin-top: 8px; font-size: 13px; color: #667; }
 </table>
 <p>符号用意：箭头（→ / ←）表示方向；📁 文件夹表示操作对象是「路径/目录」本身而非文件内容；⧉ 表示复制文件；✂ 表示移动文件（剪切）；⇄ 表示两侧对调。箭头指向目标侧。这 7 个带文字与组合图标的命令位于「编辑」菜单（替换原 F5 / F6「复制到另一窗格 / 移动到另一窗格」），悬停提示写明「源→目标」与是否复制文件；复制/移动前会校验对侧目标目录是否有效，无效则拦截提示、不改动文件。顶部工具栏保持精简一行（不含复制、移动、删除），窗格操作也见于窗格右键菜单和命令面板。</p>
 <p>定向选择：<code>L☑</code> 左全选、<code>R☑</code> 右全选、<code>L⇄☐</code> 左反选、<code>R⇄☐</code> 右反选（字母 L / R 标明目标窗格，☑ 为全选，⇄☐ 为反选）。这四个图标置于中栏上组，对应文字命令「左全选 / 右全选 / 左反选 / 右反选」位于「编辑」菜单（替换原全选、反选两项），每个图标悬停均说明作用于哪个窗格且仅改变选中状态、不改动文件。</p>
-<p>定向新建：<code>L+📁</code> 左新建、<code>R+📁</code> 右新建（字母 L / R 标明目标窗格，+ 表示新建，📁 表示文件夹），取代中栏原来单一的「新建」按钮；「编辑」菜单相应提供「左新建文件夹 / 右新建文件夹」，分别在左、右窗格当前目录打开新建文件夹对话框。F7 与「文件 > 新建文件夹」仍在活动窗格新建。</p>
+<p>定向新建：<code>L+📁</code> 左新建、<code>R+📁</code> 右新建（字母 L / R 标明目标窗格，+ 表示新建，📁 表示文件夹），取代中栏原来单一的「新建」按钮；「编辑」菜单相应提供「左新建文件夹 / 右新建文件夹」，分别在左、右窗格当前目录打开新建文件夹对话框。F7 与「文件 > 新建文件夹」仍在活动窗格新建。在文件列表空白处右键「新建」可创建文件夹、ZIP 压缩文件、BMP 图像、Microsoft Word / Excel / PowerPoint 文档、PDF 文档与文本文档；各类模板均为可直接打开的有效文件，创建后自动进入原地重命名。</p>
 
 <h3 id="memory">单实例与目录记忆</h3>
 <p>再次双击 exe，或从资源管理器打开文件夹时，不会开出第二个窗口：已有窗口会被激活并跳转到该文件夹，与 Windows 资源管理器一致。左右窗格分别记住各自最后停留的目录，下次启动分别恢复；某个目录被删除或盘符消失时，只有对应窗格退回「下载」目录，不会互相覆盖。</p>
@@ -253,7 +253,7 @@ figcaption { margin-top: 8px; font-size: 13px; color: #667; }
 <p>双栏、标签、预览、批量改名、内置压缩与解压、压缩包当目录浏览、书签、自定义快捷键、操作日志、F4 文本编辑器等核心功能在三个平台完全一致。配置文件位于 Windows 的 <code>%APPDATA%\DirectoryFile</code>，以及 Linux / macOS 的 <code>$XDG_CONFIG_HOME/DirectoryFile</code>（默认 <code>~/.config/DirectoryFile</code>）。</p>
 
 <h3 id="platform-build">Linux / 信创安装</h3>
-<p>各平台发行包随 v0.1.61 Release 一并发布：Windows 提供 <code>DirectoryFile.exe</code> 与 <code>FilePilot-exe-win-x64.zip</code>；Linux x86_64 提供 <code>.deb</code>、<code>-linux-x86_64.tar.gz</code> 与 RPM spec，Linux aarch64 提供 <code>-linux-aarch64.tar.gz</code>；macOS 提供 arm64 / x86_64 的 <code>.dmg</code> 与 <code>.tar.gz</code>（内含 <code>DirectoryFile.app</code>）；<code>DirectoryFile-src-v0.1.61.zip</code> 是跨平台同一份源码包，可在任意架构编译打包。Linux 下 <code>.deb</code> 安装后可执行文件为 <code>/usr/bin/directoryfile</code>，<code>.tar.gz</code> 解压后直接运行，macOS 可将 <code>.dmg</code> 拖入「应用程序」。</p>
+<p>各平台发行包随 v0.1.62 Release 一并发布：Windows 提供 <code>DirectoryFile.exe</code> 与 <code>FilePilot-exe-win-x64.zip</code>；Linux x86_64 提供 <code>.deb</code>、<code>-linux-x86_64.tar.gz</code> 与 RPM spec，Linux aarch64 提供 <code>-linux-aarch64.tar.gz</code>；macOS 提供 arm64 / x86_64 的 <code>.dmg</code> 与 <code>.tar.gz</code>（内含 <code>DirectoryFile.app</code>）；<code>DirectoryFile-src-v0.1.62.zip</code> 是跨平台同一份源码包，可在任意架构编译打包。Linux 下 <code>.deb</code> 安装后可执行文件为 <code>/usr/bin/directoryfile</code>，<code>.tar.gz</code> 解压后直接运行，macOS 可将 <code>.dmg</code> 拖入「应用程序」。</p>
 <p>在目标架构上执行 <code>cargo build --release</code> 后运行 <code>rustc --edition 2021 -O tools/package_linux.rs -o package_linux &amp;&amp; ./package_linux</code>，可生成 <code>directoryfile.desktop</code> 启动器、<code>.deb</code> 安装包（Debian / 银河麒麟 / 统信 UOS）以及 <code>directoryfile.spec</code>（供 <code>rpmbuild -bb</code> 构建 openEuler / 麒麟 RPM）。安装后可执行文件为 <code>/usr/bin/directoryfile</code>，图标为 <code>/usr/share/icons/hicolor/256x256/apps/directoryfile.png</code>。Linux / macOS 版不提供 Windows 自动更新，请通过发行包或手动替换二进制升级。Linux 编译需要 X11 / Wayland 与 GTK 开发库，具体命令见 README.md。</p>
 
 <h2 id="system">系统与安全</h2>

@@ -233,8 +233,11 @@ pub enum Action {
     NewFolderInPane(usize),
     /// Add or remove the active pane's current folder from the sidebar bookmarks.
     ToggleBookmark,
-    /// Create an empty text file in this folder.
-    NewTextFile(PathBuf),
+    /// Create a new file from a template in this folder.
+    NewFile {
+        kind: crate::new_file::NewFileKind,
+        dir: PathBuf,
+    },
     RenameDialog(Vec<PathBuf>),
     /// Start renaming one entry inside the list (F2 on a single selection).
     StartRename(usize, PathBuf),
@@ -2458,6 +2461,19 @@ pub fn marked_item(ui: &mut egui::Ui, on: bool, label: &str) -> egui::Response {
     resp
 }
 
+/// The "New" submenu's file templates (the folder item is above it).
+fn new_file_submenu(ui: &mut egui::Ui, actions: &mut Vec<Action>) {
+    for (zh, en, kind) in crate::new_file::MENU_ITEMS {
+        if ui.button(lang::bi(zh, en)).clicked() {
+            actions.push(Action::NewFile {
+                kind: *kind,
+                dir: PathBuf::new(),
+            });
+            menu_close(ui);
+        }
+    }
+}
+
 pub fn background_menu(ui: &mut egui::Ui, actions: &mut Vec<Action>, index: usize) {
     // The same order as the Windows Explorer menu: view, sort, refresh, then
     // the commands that work on the folder itself.
@@ -2553,13 +2569,8 @@ pub fn background_menu(ui: &mut egui::Ui, actions: &mut Vec<Action>, index: usiz
             actions.push(Action::NewFolderDialog(PathBuf::new()));
             menu_close(ui);
         }
-        if ui
-            .button(lang::bi("文本文档", "Text Document"))
-            .clicked()
-        {
-            actions.push(Action::NewTextFile(PathBuf::new()));
-            menu_close(ui);
-        }
+        ui.separator();
+        new_file_submenu(ui, actions);
     });
     if ui
         .button(format!(
@@ -5032,6 +5043,52 @@ mod tests {
         assert_eq!(ls.height(), 22.0);
         assert_eq!(rs.height(), 22.0);
         assert_eq!(ls.top(), rs.top(), "both panes align regardless of body content");
+    }
+
+    /// Render the real "New" submenu body and click at every y with a fresh
+    /// context, verifying every advertised template actually fires an Action.
+    #[test]
+    fn new_submenu_exposes_and_clicks_every_common_file_template() {
+        let mut fired: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
+        for y in (4..320).step_by(2) {
+            let ctx = egui::Context::default();
+            let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(600.0, 400.0));
+            let pos = egui::pos2(30.0, y as f32);
+            let mut actions: Vec<Action> = Vec::new();
+            for (t, pressed, moved) in [(0.0, false, true), (0.01, true, true), (0.02, false, true)] {
+                let mut events = Vec::new();
+                if moved {
+                    events.push(egui::Event::PointerMoved(pos));
+                }
+                events.push(egui::Event::PointerButton {
+                    pos,
+                    button: egui::PointerButton::Primary,
+                    pressed,
+                    modifiers: Default::default(),
+                });
+                let input = egui::RawInput {
+                    screen_rect: Some(screen),
+                    time: Some(t),
+                    events,
+                    ..Default::default()
+                };
+                let _ = ctx.run(input, |c| {
+                    egui::CentralPanel::default().show(c, |ui| {
+                        super::new_file_submenu(ui, &mut actions);
+                    });
+                });
+            }
+            for a in actions {
+                if let Action::NewFile { kind, .. } = a {
+                    fired.insert(kind.extension().to_string());
+                }
+            }
+        }
+        let expected: std::collections::BTreeSet<String> = crate::new_file::MENU_ITEMS
+            .iter()
+            .map(|(_, _, k)| k.extension().to_string())
+            .collect();
+        assert_eq!(fired, expected, "every New submenu item must be clickable");
     }
 }
 

@@ -2616,28 +2616,20 @@ impl App {
                     checked: HashSet::new(),
                 });
             }
-            Action::NewTextFile(dir) => {
-                // An empty text file in this folder, named the way Explorer
-                // names it, ready to be typed into.
+            Action::NewFile { kind, dir } => {
                 let folder = if dir.as_os_str().is_empty() {
                     self.panes[self.active].tab().path.clone()
                 } else {
                     dir.clone()
                 };
-                let base = lang::bi("新建文本文档", "New Text Document");
-                let mut name = format!("{base}.txt");
-                let mut n = 1;
-                while folder.join(&name).exists() {
-                    name = format!("{base} ({n}).txt");
-                    n += 1;
-                }
-                let target = folder.join(&name);
-                if std::fs::write(&target, b"").is_ok() {
-                    let pane = self.active;
-                    self.panes[pane].tab_mut().reload(&self.opts);
-                    self.begin_inplace_rename(pane, target);
-                } else {
-                    self.toast(ctx, lang::could_not_create(&name));
+                let base = lang::bi(kind.base_name(true), kind.base_name(false));
+                match crate::new_file::create_in_dir(&folder, kind, lang::cur() == lang::Lang::Zh) {
+                    Ok(target) => {
+                        let pane = self.active;
+                        self.panes[pane].tab_mut().reload(&self.opts);
+                        self.begin_inplace_rename(pane, target);
+                    }
+                    Err(e) => self.toast(ctx, lang::could_not_create(&format!("{base}.{}", kind.extension()))),
                 }
             }
             Action::OpenTerminal(path, shell, admin) => {
@@ -8758,6 +8750,42 @@ mod pane_tests {
             }
             _ => panic!("expected a NewFolder dialog for the left pane"),
         }
+    }
+
+    #[test]
+    fn new_file_action_creates_valid_templates_in_the_active_pane() {
+        use crate::new_file::NewFileKind;
+        let dir = temp_folder("new-file-templates");
+        let mut app = app_with(dir.clone(), temp_folder("new-file-templates-other"));
+        let ctx = egui::Context::default();
+        for kind in [
+            NewFileKind::Text,
+            NewFileKind::Bmp,
+            NewFileKind::Pdf,
+            NewFileKind::Docx,
+            NewFileKind::Xlsx,
+            NewFileKind::Pptx,
+            NewFileKind::Zip,
+        ] {
+            app.apply(
+                &ctx,
+                Action::NewFile {
+                    kind,
+                    dir: PathBuf::new(),
+                },
+            );
+            let renaming = app.panes[app.active]
+                .tab()
+                .renaming
+                .as_ref()
+                .expect("a new file should open in-place rename");
+            assert_eq!(
+                renaming.0.extension().and_then(|e| e.to_str()),
+                Some(kind.extension())
+            );
+            assert_eq!(std::fs::read(&renaming.0).unwrap(), kind.bytes().unwrap());
+        }
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 7);
     }
 
     /// Windows file opening must never spawn a console process: `cmd.exe` is

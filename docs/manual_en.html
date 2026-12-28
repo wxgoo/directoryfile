@@ -17,7 +17,7 @@ figcaption { margin-top: 8px; font-size: 13px; color: #667; }
 </head>
 <body>
 <h1>Directory File User Manual</h1>
-<p>Version 0.1.61 · A cross-platform two-pane file manager written in Rust with eframe/egui, supporting Windows, Linux (including Kylin, UOS and openEuler) and macOS. The window, lists and icons are drawn by the program itself; it does not rely on the system file manager or any external runtime.</p>
+<p>Version 0.1.62 · A cross-platform two-pane file manager written in Rust with eframe/egui, supporting Windows, Linux (including Kylin, UOS and openEuler) and macOS. The window, lists and icons are drawn by the program itself; it does not rely on the system file manager or any external runtime.</p>
 
 <h2 id="start">Getting started</h2>
 
@@ -41,7 +41,7 @@ figcaption { margin-top: 8px; font-size: 13px; color: #667; }
 </ul>
 <figure>
 <img src="manual_imgs/main.jpg" alt="Directory File main window">
-<figcaption>0.1.61 main window in the default Candy stars theme: compact icon-led top bar with Fast search next to Search; the 46 px middle column with uniformly enlarged icons, L+📁 / R+📁 directional new folder and scissors moves above five stacked →📁 / ←📁 / ⇄📁 / →⧉ / ←⧉ icons; both bottom status bars visible with free drive space</figcaption>
+<figcaption>0.1.62 main window in the default Candy stars theme: compact icon-led top bar with Fast search next to Search; the 46 px middle column with uniformly enlarged icons, L+📁 / R+📁 directional new folder and scissors moves above five stacked →📁 / ←📁 / ⇄📁 / →⧉ / ←⧉ icons; both bottom status bars visible with free drive space</figcaption>
 </figure>
 
 <h2 id="panes">Panes and navigation</h2>
@@ -83,7 +83,7 @@ figcaption { margin-top: 8px; font-size: 13px; color: #667; }
 </table>
 <p>Symbol guide: arrows (→ / ←) show direction; 📁 folder means the target is the path/folder itself, not file contents; ⧉ means copy files; ✂ means move files (cut); ⇄ means swap. The arrow points to the target side. The seven labelled icon commands live in the Edit menu (replacing the old F5 / F6 "Copy / Move to other pane" items), with hover tooltips stating source → target and whether files are copied; copy/move first validates that the opposite pane's destination is a real folder and cancels with a notice otherwise. The top toolbar stays compact without Copy, Move or Delete. Pane actions also live in the pane context menu and the command palette.</p>
 <p>Directional selection: <code>L☑</code> select left, <code>R☑</code> select right, <code>L⇄☐</code> invert left, <code>R⇄☐</code> invert right (L / R marks the target pane, ☑ select all, ⇄☐ invert). These four icons sit in the middle column's upper group, with matching labelled commands "Select left / Select right / Invert left / Invert right" in the Edit menu (replacing the old Select all / Invert selection items). Each icon's hover text states which pane it affects and that only the selection changes, never files on disk.</p>
-<p>Directional new folder: <code>L+📁</code> / <code>R+📁</code> in the middle column, plus "New folder in left pane / New folder in right pane" in the Edit menu, replace the single New folder button there. Each opens the name prompt in that pane's current directory; <kbd>F7</kbd> and File &gt; New folder still create in the active pane.</p>
+<p>Directional new folder: <code>L+📁</code> / <code>R+📁</code> in the middle column, plus "New folder in left pane / New folder in right pane" in the Edit menu, replace the single New folder button there. Each opens the name prompt in that pane's current directory; <kbd>F7</kbd> and File &gt; New folder still create in the active pane. Right-click the empty file list and choose New to create a folder, ZIP archive, BMP image, Microsoft Word / Excel / PowerPoint document, PDF document or text file; the templates are valid, directly openable files and open in-place rename immediately after creation.</p>
 
 <h3 id="memory">Single instance and folder memory</h3>
 <p>Launching the program again or opening a folder from Explorer does not create a second window: the existing window is activated and follows that folder. The left and right panes remember their own last folder and restore it separately; if a folder is deleted or a drive disappears, only that pane falls back to Downloads.</p>
@@ -253,7 +253,7 @@ figcaption { margin-top: 8px; font-size: 13px; color: #667; }
 <p>Core features — dual panes, tabs, preview, batch renaming, built-in archiving and extraction, archive browsing, bookmarks, custom shortcuts, operations log and the F4 text editor — behave identically on all three platforms. Settings live in <code>%APPDATA%\DirectoryFile</code> on Windows and <code>$XDG_CONFIG_HOME/DirectoryFile</code> (default <code>~/.config/DirectoryFile</code>) on Linux and macOS.</p>
 
 <h3 id="platform-build">Linux / Xinchuang installation</h3>
-<p>Release packages for every platform ship with v0.1.61: Windows gets <code>DirectoryFile.exe</code> and <code>FilePilot-exe-win-x64.zip</code>; Linux x86_64 gets a <code>.deb</code>, <code>-linux-x86_64.tar.gz</code> and RPM spec, while Linux aarch64 gets <code>-linux-aarch64.tar.gz</code>; macOS gets arm64 / x86_64 <code>.dmg</code> and <code>.tar.gz</code> archives containing <code>DirectoryFile.app</code>; <code>DirectoryFile-src-v0.1.61.zip</code> is the single cross-platform source archive that builds on any architecture. On Linux the <code>.deb</code> installs <code>/usr/bin/directoryfile</code>, the tarball runs as-is, and on macOS the <code>.dmg</code> can be dragged into Applications.</p>
+<p>Release packages for every platform ship with v0.1.62: Windows gets <code>DirectoryFile.exe</code> and <code>FilePilot-exe-win-x64.zip</code>; Linux x86_64 gets a <code>.deb</code>, <code>-linux-x86_64.tar.gz</code> and RPM spec, while Linux aarch64 gets <code>-linux-aarch64.tar.gz</code>; macOS gets arm64 / x86_64 <code>.dmg</code> and <code>.tar.gz</code> archives containing <code>DirectoryFile.app</code>; <code>DirectoryFile-src-v0.1.62.zip</code> is the single cross-platform source archive that builds on any architecture. On Linux the <code>.deb</code> installs <code>/usr/bin/directoryfile</code>, the tarball runs as-is, and on macOS the <code>.dmg</code> can be dragged into Applications.</p>
 <p>After <code>cargo build --release</code> on the target architecture, run <code>rustc --edition 2021 -O tools/package_linux.rs -o package_linux &amp;&amp; ./package_linux</code> to produce a <code>directoryfile.desktop</code> launcher, a <code>.deb</code> package (Debian / Kylin / UOS) and <code>directoryfile.spec</code> for <code>rpmbuild -bb</code> (openEuler / Kylin RPM). The binary installs to <code>/usr/bin/directoryfile</code> and the icon to <code>/usr/share/icons/hicolor/256x256/apps/directoryfile.png</code>. Linux / macOS builds do not use the Windows auto-updater; upgrade via your package manager or by replacing the binary. Linux builds need X11 / Wayland and GTK development libraries; see README.md for the exact command.</p>
 
 <h2 id="system">System and safety</h2>

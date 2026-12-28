@@ -47,7 +47,7 @@ Directory File（内部代号 **FilePilot**）是一个**双栏**文件管理器
 | **撤销删除** | 删除后按 **Ctrl+Z** 直接把最近一次删的项目还原到原位置（不用打开回收站）；永久删除会提示无法撤销 |
 | **剪贴板互通** | 复制/剪切写到系统剪贴板（含剪切标记），粘贴能从资源管理器、其它程序取文件 |
 | **鼠标拖放** | 把选中的文件拖到另一窗格、文件夹行或左侧树的文件夹：**同一磁盘内移动、跨磁盘复制**，无需按键；从资源管理器/桌面拖进来也按同盘/跨盘规则处理；空白区域拖动仍是框选多选 |
-| **右键菜单** | 全应用统一的**自绘右键菜单**（文件行与空白处行为一致，不会一会儿一个样）：打开、打开方式、复制/剪切/粘贴、复制到/移动到另一窗格、就地改名、删除、永久删除、复制路径、反选、压缩为 ZIP、解压到此处/同名文件夹/外部程序、「打开终端」子菜单（cmd / PowerShell，各有普通与**以管理员身份**入口）、在文件管理器中显示、属性(Alt+Enter)；可执行文件（exe/com/bat/cmd/msi）有「**以管理员身份运行**」。多选时整组生效；右键未选项会先选中 |
+| **右键菜单** | 全应用统一的**自绘右键菜单**（文件行与空白处行为一致，不会一会儿一个样）：打开、打开方式、复制/剪切/粘贴、复制到/移动到另一窗格、就地改名、删除、永久删除、复制路径、反选、压缩为 ZIP、解压到此处/同名文件夹/外部程序、「打开终端」子菜单（cmd / PowerShell，各有普通与**以管理员身份**入口）、在文件管理器中显示、属性(Alt+Enter)；可执行文件（exe/com/bat/cmd/msi）有「**以管理员身份运行**」。空白处的「**新建**」子菜单提供文件夹、ZIP 压缩文件、BMP 图像、Word / Excel / PowerPoint 文档、PDF 文档与文本文档，Office / PDF / BMP / ZIP 均生成可直接打开的有效文件并自动进入原地重命名。多选时整组生效；右键未选项会先选中 |
 | **打开方式** | 右键「打开方式」列出当前格式注册的关联程序并**直接按程序启动**（不经过 Windows 的“选择应用”对话框，不会跳系统设置）；「选择其他应用…」打开本程序自带的程序选择框。压缩包隐藏该项，改用内置/外部解压命令 |
 | **与 Shell 兼容的路径** | 交给系统的一切路径都是普通 Windows 路径：去掉 `canonicalize()` 带来的 `\\?\` 前缀并正确加引号，因此「在文件管理器中显示」「打开」「在此处打开命令行」「用外部程序解压」都能真正生效（Explorer、cmd、7-Zip/WinRAR 都不认这个前缀） |
 | **命令面板** | **Ctrl+P** 打开，输入命令名/快捷键/关键字即时模糊搜索（中英文皆可），↑↓ 选择、Enter 执行、Esc 关闭；覆盖文件、编辑、视图、转到、工具、选项的全部命令 |
@@ -112,7 +112,7 @@ DirectoryFile[.exe] [文件夹] [--theme mac|win11|bright|warm|dark|system|time]
 
 ### 跨平台与信创适配
 
-从 v0.1.61 起，同一套 Rust 代码可在 **Windows、Linux（含银河麒麟、统信 UOS、openEuler）与 macOS** 上编译运行，
+从 v0.1.62 起，同一套 Rust 代码可在 **Windows、Linux（含银河麒麟、统信 UOS、openEuler）与 macOS** 上编译运行，
 覆盖 **x86_64（兆芯 / 海光）、aarch64（鲲鹏 / 飞腾）、loongarch64（龙芯）** 架构，适配 UKUI / DDE / GNOME / KDE 桌面。
 CI 在三个系统执行 `cargo check --all-targets` 与 `cargo test --locked`，并交叉检查 `aarch64-unknown-linux-gnu`
 与 `loongarch64-unknown-linux-gnu`。
@@ -135,15 +135,15 @@ rustc --edition 2021 -O tools/package_linux.rs -o package_linux && ./package_lin
 # 与 dist/linux/directoryfile.spec（rpmbuild -bb 可构建 openEuler / 麒麟 RPM）
 ```
 
-**v0.1.61 起各平台发行包随 Release 一并发布**（GitHub / Gitee 同名）：
+**v0.1.62 起各平台发行包随 Release 一并发布**（GitHub / Gitee 同名）：
 
 | 平台 | 文件 |
 |---|---|
 | Windows | `DirectoryFile.exe`、`FilePilot-exe-win-x64.zip`（含手册与截图） |
-| Linux x86_64 | `directoryfile_0.1.61_amd64.deb`、`DirectoryFile-v0.1.61-linux-x86_64.tar.gz`、`directoryfile-0.1.61-rpm.spec`、`directoryfile-0.1.61.desktop` |
-| Linux aarch64（鲲鹏 / 飞腾） | `DirectoryFile-v0.1.61-linux-aarch64.tar.gz`（由 CI 交叉构建） |
-| macOS arm64 / x86_64 | `DirectoryFile-v0.1.61-macos-arm64.dmg` / `.tar.gz`、`DirectoryFile-v0.1.61-macos-x86_64.dmg` / `.tar.gz`（含 `DirectoryFile.app`） |
-| 跨平台源码 | `DirectoryFile-src-v0.1.61.zip`（同一份源码可构建全部平台，含 Rust 图标与 Linux 打包工具） |
+| Linux x86_64 | `directoryfile_0.1.62_amd64.deb`、`DirectoryFile-v0.1.62-linux-x86_64.tar.gz`、`directoryfile-0.1.62-rpm.spec`、`directoryfile-0.1.62.desktop` |
+| Linux aarch64（鲲鹏 / 飞腾） | `DirectoryFile-v0.1.62-linux-aarch64.tar.gz`（由 CI 交叉构建） |
+| macOS arm64 / x86_64 | `DirectoryFile-v0.1.62-macos-arm64.dmg` / `.tar.gz`、`DirectoryFile-v0.1.62-macos-x86_64.dmg` / `.tar.gz`（含 `DirectoryFile.app`） |
+| 跨平台源码 | `DirectoryFile-src-v0.1.62.zip`（同一份源码可构建全部平台，含 Rust 图标与 Linux 打包工具） |
 
 其中 `.deb` 安装后的可执行文件为 `/usr/bin/directoryfile`，图标为 `/usr/share/icons/hicolor/256x256/apps/directoryfile.png`；`.tar.gz` 解压后直接运行 `DirectoryFile`；macOS `.dmg` 拖入「应用程序」即可。信创平台（麒麟 / UOS / openEuler，含 loongarch64 龙芯）可在目标架构用上面的源码与 `tools/package_linux.rs` 生成对应架构的 `.deb` / RPM。
 配置文件位于 `~/.config/DirectoryFile`（若设置了 `XDG_CONFIG_HOME` 则随其变化）。
@@ -239,7 +239,7 @@ Program Files, $Recycle.Bin, Unix system folders, plus custom absolute paths):
 checking a directory shows all of its subdirectories, unchecking hides the
 whole subtree, and the choice is saved in `system_dirs.txt`.
 
-Since v0.1.61 the same source builds on **Windows, Linux (Kylin / UOS /
+Since v0.1.62 the same source builds on **Windows, Linux (Kylin / UOS /
 openEuler, UKUI / DDE / GNOME / KDE) and macOS**, for x86_64 (Zhaoxin /
 Hygon), aarch64 (Kunpeng / Feiteng) and loongarch64 (Loongson). On Unix the
 Recycle Bin uses the FreeDesktop Trash spec (`~/.local/share/Trash`) or

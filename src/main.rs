@@ -28,6 +28,7 @@ mod keybindings;
 mod lang;
 mod manual;
 mod model;
+mod new_file;
 mod ops;
 mod open_with;
 mod oplog;

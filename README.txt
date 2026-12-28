@@ -14,15 +14,15 @@ Install Rust (https://rustup.rs), then in this folder:
     cargo run -- --screenshot shots/now.png
                                 # draw the window once, save it as a PNG, exit
 
-Release packages (v0.1.61)
+Release packages (v0.1.62)
 --------------------------
 Windows:   DirectoryFile.exe, FilePilot-exe-win-x64.zip
-Linux:     directoryfile_0.1.61_amd64.deb, DirectoryFile-v0.1.61-linux-x86_64.tar.gz,
-           DirectoryFile-v0.1.61-linux-aarch64.tar.gz, directoryfile-0.1.61-rpm.spec,
-           directoryfile-0.1.61.desktop
-macOS:     DirectoryFile-v0.1.61-macos-arm64.dmg / .tar.gz,
-           DirectoryFile-v0.1.61-macos-x86_64.dmg / .tar.gz (with DirectoryFile.app)
-Source:    DirectoryFile-src-v0.1.61.zip (one cross-platform source tree for all
+Linux:     directoryfile_0.1.62_amd64.deb, DirectoryFile-v0.1.62-linux-x86_64.tar.gz,
+           DirectoryFile-v0.1.62-linux-aarch64.tar.gz, directoryfile-0.1.62-rpm.spec,
+           directoryfile-0.1.62.desktop
+macOS:     DirectoryFile-v0.1.62-macos-arm64.dmg / .tar.gz,
+           DirectoryFile-v0.1.62-macos-x86_64.dmg / .tar.gz (with DirectoryFile.app)
+Source:    DirectoryFile-src-v0.1.62.zip (one cross-platform source tree for all
            architectures; includes the Rust icon and Linux packaging tools)
 
 The app only ever draws a window on request:
@@ -423,7 +423,7 @@ custom absolute paths you add). A checked directory is visible together with
 all of its subdirectories; an unchecked directory hides its entire subtree.
 Settings apply immediately and are saved in system_dirs.txt.
 
-Cross-platform and Xinchuang (since v0.1.61)
+Cross-platform and Xinchuang (since v0.1.62)
 --------------------------------------------
 The same source builds on Windows, Linux (including Kylin, UOS and openEuler,
 with UKUI / DDE / GNOME / KDE desktops) and macOS, on x86_64 (Zhaoxin / Hygon),
