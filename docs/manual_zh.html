@@ -17,7 +17,7 @@ figcaption { margin-top: 8px; font-size: 13px; color: #667; }
 </head>
 <body>
 <h1>Directory File 使用手册</h1>
-<p>版本 0.1.63 · 一个用 Rust + eframe/egui 编写的跨平台双栏文件管理器，支持 Windows、Linux（含银河麒麟、统信 UOS、openEuler 等信创环境）与 macOS。窗口、列表与图标均由程序自绘，不依赖系统文件管理器，也不需要额外安装任何运行库。</p>
+<p>版本 0.1.64 · 一个用 Rust + eframe/egui 编写的跨平台双栏文件管理器，支持 Windows、Linux（含银河麒麟、统信 UOS、openEuler 等信创环境）与 macOS。窗口、列表与图标均由程序自绘，不依赖系统文件管理器，也不需要额外安装任何运行库。</p>
 
 <h2 id="start">快速开始</h2>
 
@@ -41,7 +41,7 @@ figcaption { margin-top: 8px; font-size: 13px; color: #667; }
 </ul>
 <figure>
 <img src="manual_imgs/main.jpg" alt="Directory File 主界面">
-<figcaption>默认「糖果星愿」主题下的 0.1.63 主界面：紧凑顶栏带小图例且「全盘搜索」与「搜索」相邻；46px 中栏图标统一放大、上组含 L+📁 / R+📁 定向新建与剪刀移动，正中 5 行 →📁 / ←📁 / ⇄📁 / →⧉ / ←⧉ 组合图标；左右窗格底部状态栏均完整显示并含所在盘剩余空间</figcaption>
+<figcaption>默认「糖果星愿」主题下的 0.1.64 主界面：紧凑顶栏带小图例且「全盘搜索」与「搜索」相邻；46px 中栏图标统一放大、上组含 L+📁 / R+📁 定向新建与剪刀移动，正中 5 行 →📁 / ←📁 / ⇄📁 / →⧉ / ←⧉ 组合图标；左右窗格底部状态栏均完整显示并含所在盘剩余空间</figcaption>
 </figure>
 
 <h2 id="panes">双栏与导航</h2>
@@ -104,7 +104,7 @@ figcaption { margin-top: 8px; font-size: 13px; color: #667; }
 <p><kbd>Delete</kbd> 默认把文件送进回收站；<kbd>Shift+Delete</kbd> 永久删除。Shift 状态同时向 Windows 查询（<code>GetAsyncKeyState</code>），确保永久删除不会退化成普通删除。删除后按 <kbd>Ctrl+Z</kbd> 可直接把最近一次删除的项目还原到原位置，无需打开回收站；永久删除会提示无法撤销。左侧树中的「回收站」汇总所有磁盘的内容，可还原、永久删除、清空。确认框支持 Enter 确认、Esc 取消。</p>
 
 <h3 id="rename">就地改名与批量重命名</h3>
-<p><kbd>F2</kbd> 直接在列表里改名，不弹窗；多选时进入 ReNamer Pro 风格的批量重命名窗口：顶部菜单（文件 / 预设 / 设置 / 帮助）与工具栏（添加文件、添加文件夹、预览、重命名、撤销）；上半部分是「规则」表格（# / 规则 / 说明，可拖动 # 排序、勾选启用、双击或点「编辑规则」打开「添加规则」窗口：左侧规则类型列表 + 右侧配置面板 + 实时示例）；下半部分是「文件」表格（状态 / 名称 / 新名称 / 错误信息，可拖动 ≡ 调整文件顺序，顺序会影响序号与逐个输入）。内置常用模板（去除开头序号 001-/1./1、/(1)/第1集、序号前缀、纯序号、日期前缀、按标签命名、去括号、空格/下划线互换、中文转拼音、统一小写、清理非法字符等），命名方案可保存、加载并导入/导出为 <code>.rnp</code> 文件。支持插入/删除区间/移除/替换/重排/扩展名/清除/大小写/序列/随机/填充/清理/音译/日期/正则/模板/逐个输入/映射表 18 类规则，模板与替换支持 {index:3}、{meta:title}、{default(...)} 等变量/函数；也可通过 <kbd>Ctrl+M</kbd> 打开。</p>
+<p><kbd>F2</kbd> 直接在列表里改名，不弹窗；编辑状态下可双击选中一个词，再在编辑框上右键调出与资源管理器一致的文本菜单（撤销 / 剪切 / 复制 / 粘贴 / 删除 / 全选）：右键不会清除选区，复制即得到双击选中的词；粘贴只取剪贴板文本的第一行并把制表符换成空格，使用菜单期间不会提交改名。多选时进入 ReNamer Pro 风格的批量重命名窗口：顶部菜单（文件 / 预设 / 设置 / 帮助）与工具栏（添加文件、添加文件夹、预览、重命名、撤销）；上半部分是「规则」表格（# / 规则 / 说明，可拖动 # 排序、勾选启用、双击或点「编辑规则」打开「添加规则」窗口：左侧规则类型列表 + 右侧配置面板 + 实时示例）；下半部分是「文件」表格（状态 / 名称 / 新名称 / 错误信息，可拖动 ≡ 调整文件顺序，顺序会影响序号与逐个输入）。内置常用模板（去除开头序号 001-/1./1、/(1)/第1集、序号前缀、纯序号、日期前缀、按标签命名、去括号、空格/下划线互换、中文转拼音、统一小写、清理非法字符等），命名方案可保存、加载并导入/导出为 <code>.rnp</code> 文件。支持插入/删除区间/移除/替换/重排/扩展名/清除/大小写/序列/随机/填充/清理/音译/日期/正则/模板/逐个输入/映射表 18 类规则，模板与替换支持 {index:3}、{meta:title}、{default(...)} 等变量/函数；也可通过 <kbd>Ctrl+M</kbd> 打开。</p>
 
 <h3 id="clipboard">剪贴板互通</h3>
 <p>复制/剪切写入系统剪贴板（含剪切标记），可以从 Windows 资源管理器复制、在这里粘贴，也可以反向操作，与系统里的其他程序互通文件。</p>
@@ -253,7 +253,7 @@ figcaption { margin-top: 8px; font-size: 13px; color: #667; }
 <p>双栏、标签、预览、批量改名、内置压缩与解压、压缩包当目录浏览、书签、自定义快捷键、操作日志、F4 文本编辑器等核心功能在三个平台完全一致。配置文件位于 Windows 的 <code>%APPDATA%\DirectoryFile</code>，以及 Linux / macOS 的 <code>$XDG_CONFIG_HOME/DirectoryFile</code>（默认 <code>~/.config/DirectoryFile</code>）。</p>
 
 <h3 id="platform-build">Linux / 信创安装</h3>
-<p>各平台发行包随 v0.1.63 Release 一并发布：Windows 提供 <code>DirectoryFile.exe</code> 与 <code>FilePilot-exe-win-x64.zip</code>；Linux x86_64 提供 <code>.deb</code>、<code>-linux-x86_64.tar.gz</code> 与 RPM spec，Linux aarch64 提供 <code>-linux-aarch64.tar.gz</code>；macOS 提供 arm64 / x86_64 的 <code>.dmg</code> 与 <code>.tar.gz</code>（内含 <code>DirectoryFile.app</code>）；<code>DirectoryFile-src-v0.1.63.zip</code> 是跨平台同一份源码包，可在任意架构编译打包。Linux 下 <code>.deb</code> 安装后可执行文件为 <code>/usr/bin/directoryfile</code>，<code>.tar.gz</code> 解压后直接运行，macOS 可将 <code>.dmg</code> 拖入「应用程序」。</p>
+<p>各平台发行包随 v0.1.64 Release 一并发布：Windows 提供 <code>DirectoryFile.exe</code> 与 <code>FilePilot-exe-win-x64.zip</code>；Linux x86_64 提供 <code>.deb</code>、<code>-linux-x86_64.tar.gz</code> 与 RPM spec，Linux aarch64 提供 <code>-linux-aarch64.tar.gz</code>；macOS 提供 arm64 / x86_64 的 <code>.dmg</code> 与 <code>.tar.gz</code>（内含 <code>DirectoryFile.app</code>）；<code>DirectoryFile-src-v0.1.64.zip</code> 是跨平台同一份源码包，可在任意架构编译打包。Linux 下 <code>.deb</code> 安装后可执行文件为 <code>/usr/bin/directoryfile</code>，<code>.tar.gz</code> 解压后直接运行，macOS 可将 <code>.dmg</code> 拖入「应用程序」。</p>
 <p>在目标架构上执行 <code>cargo build --release</code> 后运行 <code>rustc --edition 2021 -O tools/package_linux.rs -o package_linux &amp;&amp; ./package_linux</code>，可生成 <code>directoryfile.desktop</code> 启动器、<code>.deb</code> 安装包（Debian / 银河麒麟 / 统信 UOS）以及 <code>directoryfile.spec</code>（供 <code>rpmbuild -bb</code> 构建 openEuler / 麒麟 RPM）。安装后可执行文件为 <code>/usr/bin/directoryfile</code>，图标为 <code>/usr/share/icons/hicolor/256x256/apps/directoryfile.png</code>。Linux / macOS 版不提供 Windows 自动更新，请通过发行包或手动替换二进制升级。Linux 编译需要 X11 / Wayland 与 GTK 开发库，具体命令见 README.md。</p>
 
 <h2 id="system">系统与安全</h2>

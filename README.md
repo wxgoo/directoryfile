@@ -58,7 +58,7 @@ Directory File（内部代号 **FilePilot**）是一个**双栏**文件管理器
 | **操作日志** | 「工具 → 操作日志…」查看/刷新/清空最近的文件操作记录（含时间与路径），存于 `operations.log`，最多 2000 行 |
 | **F4 内置文本编辑器** | <kbd>F4</kbd> 打开选中文本文件（≤4 MB、非二进制），等宽代码编辑框带行号，支持 Ctrl+S 保存、另存为与未保存确认 |
 | **压缩包当目录浏览** | 双击 ZIP/JAR/TAR/TAR.GZ/TGZ/.gz 像文件夹一样浏览内部条目与子目录，可继续深入与返回；选中包内项目按 F5 或 Ctrl+C/Ctrl+V 提取到另一窗格当前目录，路径经越界校验 |
-| **就地改名** | F2 直接在列表里改名字，不弹窗；多选可批量改名（ReNamer Pro 风格布局）：顶部 文件 / 预设 / 设置 / 帮助 菜单与工具栏（添加文件、添加文件夹、预览、重命名、撤销），中间上方「规则」表格（#、规则、说明，可拖动 # 排序、启用/停用、双击或「编辑规则」打开「添加规则」窗口——左侧规则类型列表 + 右侧配置面板 + 实时示例），下方「文件」表格（状态、名称、新名称、错误信息，可拖动 ≡ 调整文件顺序，影响序号/逐个输入）；内置「常用模板」（含去除开头序号 001-/1./1、/(1)/第1集、序号前缀、纯序号、日期前缀、按标签命名、去括号、空格/下划线互换、中文转拼音、统一小写、清理非法字符等），支持保存命名方案与 **导入/导出 `.rnp` 方案文件**，18 类规则，预览与执行共用同一引擎 |
+| **就地改名** | F2 直接在列表里改名字，不弹窗；编辑时双击选中一个词后右键，弹出与资源管理器一致的文本菜单（撤销 / 剪切 / 复制 / 粘贴 / 删除 / 全选），右键不清除选区，复制即得选中词、菜单操作不会提交改名；多选可批量改名（ReNamer Pro 风格布局）：顶部 文件 / 预设 / 设置 / 帮助 菜单与工具栏（添加文件、添加文件夹、预览、重命名、撤销），中间上方「规则」表格（#、规则、说明，可拖动 # 排序、启用/停用、双击或「编辑规则」打开「添加规则」窗口——左侧规则类型列表 + 右侧配置面板 + 实时示例），下方「文件」表格（状态、名称、新名称、错误信息，可拖动 ≡ 调整文件顺序，影响序号/逐个输入）；内置「常用模板」（含去除开头序号 001-/1./1、/(1)/第1集、序号前缀、纯序号、日期前缀、按标签命名、去括号、空格/下划线互换、中文转拼音、统一小写、清理非法字符等），支持保存命名方案与 **导入/导出 `.rnp` 方案文件**，18 类规则，预览与执行共用同一引擎 |
 | **预览区** | F3 打开预览窗：图片、文本、Markdown、EPUB、DOCX、PDF、CBZ、音频（播放与标签编辑）；视频信息读取 |
 | **媒体标签（音频/视频）** | 音频 MP3 / WAV / M4A / M4B / FLAC / **OGG / OGA / Opus**，视频 **MP4 / M4V / MOV / MKV / WEBM / MKA / AVI**（大文件流式读写，不整文件载入内存）；批量查看、编辑、删除标签与**自定义字段**、**封面预览/替换/删除** |
 | **内置解压** | zip/jar、tar、tar.gz/tgz、单个 .gz 直接解，7z/rar/iso 交给外部程序 |
@@ -136,15 +136,15 @@ rustc --edition 2021 -O tools/package_linux.rs -o package_linux && ./package_lin
 # 与 dist/linux/directoryfile.spec（rpmbuild -bb 可构建 openEuler / 麒麟 RPM）
 ```
 
-**v0.1.63 起各平台发行包随 Release 一并发布**（GitHub / Gitee 同名）：
+**v0.1.64 各平台发行包随 Release 一并发布**（GitHub / Gitee 同名，v0.1.63 起提供全平台包）：
 
 | 平台 | 文件 |
 |---|---|
 | Windows | `DirectoryFile.exe`、`FilePilot-exe-win-x64.zip`（含手册与截图） |
-| Linux x86_64 | `directoryfile_0.1.63_amd64.deb`、`DirectoryFile-v0.1.63-linux-x86_64.tar.gz`、`directoryfile-0.1.63-rpm.spec`、`directoryfile-0.1.63.desktop` |
-| Linux aarch64（鲲鹏 / 飞腾） | `DirectoryFile-v0.1.63-linux-aarch64.tar.gz`（由 CI 交叉构建） |
-| macOS arm64 / x86_64 | `DirectoryFile-v0.1.63-macos-arm64.dmg` / `.tar.gz`、`DirectoryFile-v0.1.63-macos-x86_64.dmg` / `.tar.gz`（含 `DirectoryFile.app`） |
-| 跨平台源码 | `DirectoryFile-src-v0.1.63.zip`（同一份源码可构建全部平台，含 Rust 图标与 Linux 打包工具） |
+| Linux x86_64 | `directoryfile_0.1.64_amd64.deb`、`DirectoryFile-v0.1.64-linux-x86_64.tar.gz`、`directoryfile-0.1.64-rpm.spec`、`directoryfile-0.1.64.desktop` |
+| Linux aarch64（鲲鹏 / 飞腾） | `DirectoryFile-v0.1.64-linux-aarch64.tar.gz`（由 CI 交叉构建） |
+| macOS arm64 / x86_64 | `DirectoryFile-v0.1.64-macos-arm64.dmg` / `.tar.gz`、`DirectoryFile-v0.1.64-macos-x86_64.dmg` / `.tar.gz`（含 `DirectoryFile.app`） |
+| 跨平台源码 | `DirectoryFile-src-v0.1.64.zip`（同一份源码可构建全部平台，含 Rust 图标与 Linux 打包工具） |
 
 其中 `.deb` 安装后的可执行文件为 `/usr/bin/directoryfile`，图标为 `/usr/share/icons/hicolor/256x256/apps/directoryfile.png`；`.tar.gz` 解压后直接运行 `DirectoryFile`；macOS `.dmg` 拖入「应用程序」即可。信创平台（麒麟 / UOS / openEuler，含 loongarch64 龙芯）可在目标架构用上面的源码与 `tools/package_linux.rs` 生成对应架构的 `.deb` / RPM。
 配置文件位于 `~/.config/DirectoryFile`（若设置了 `XDG_CONFIG_HOME` 则随其变化）。

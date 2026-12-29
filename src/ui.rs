@@ -3138,13 +3138,54 @@ pub(crate) fn release_text_focus(ctx: &egui::Context) {
     }
 }
 
+/// The six ordinary commands in Windows Explorer's rename-box context menu.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum RenameTextCommand {
+    Undo,
+    Cut,
+    Copy,
+    Paste,
+    Delete,
+    SelectAll,
+}
+
+/// Byte offsets of a pair of character indices inside `text`. egui's text
+/// cursor counts characters, while `String::replace_range` wants bytes.
+fn rename_byte_offsets(text: &str, a: usize, b: usize) -> (usize, usize) {
+    let mut offsets: Vec<usize> = text.char_indices().map(|(i, _)| i).collect();
+    offsets.push(text.len());
+    let last = offsets.len() - 1;
+    let lo = a.min(b).min(last);
+    let hi = a.max(b).min(last);
+    (offsets[lo].min(offsets[hi]), offsets[lo].max(offsets[hi]))
+}
+
+/// Replace the selected characters with `insert`; returns the new caret as a
+/// character index. Used by Cut, Paste and Delete on the rename buffer.
+fn rename_replace(buf: &mut String, sel: (usize, usize), insert: &str) -> usize {
+    let (a, b) = rename_byte_offsets(buf, sel.0, sel.1);
+    let lead = buf[..a].chars().count();
+    buf.replace_range(a..b, insert);
+    lead + insert.chars().count()
+}
+
+/// A single-line name cannot carry the line breaks of a multi-line paste.
+fn rename_paste_text(text: &str) -> String {
+    text.split(['\r', '\n'])
+        .next()
+        .unwrap_or_default()
+        .replace('\t', " ")
+}
+
 /// Put the in-place rename field over the name it is replacing.
 ///
 /// The details view records where the name would have been (`tab.rename_rect`);
 /// this draws the field there, gives it the keyboard once, pre-selects the name
 /// without its extension, and turns Enter into a commit and Escape into a
-/// cancel. Nothing touches the disk here, so the picture behaves the same
-/// whether the rename later succeeds or fails.
+/// cancel. Right-clicking the field offers the same text-edit menu Explorer
+/// shows while renaming (Undo / Cut / Copy / Paste / Delete / Select All) -
+/// egui's TextEdit has the keyboard shortcuts but no context menu, so a
+/// selected word could not be copied with the mouse before.
 fn rename_field(ui: &mut egui::Ui, tab: &mut Tab, actions: &mut Vec<Action>, index: usize) {
     let Some((path, mut buf)) = tab.renaming.clone() else {
         return;
@@ -3161,6 +3202,13 @@ fn rename_field(ui: &mut egui::Ui, tab: &mut Tab, actions: &mut Vec<Action>, ind
     };
     let rect = Rect::from_min_max(egui::pos2(r[0], r[1]), egui::pos2(r[2], r[3]));
     let id = ui.id().with(("rename_field", index));
+    // Explorer keeps a double-clicked word selected when the rename box is
+    // right-clicked. egui's TextEdit collapses the selection on *any* pointer
+    // press, so remember the range before the widget sees the event and put it
+    // back for the context menu.
+    let before_click = egui::TextEdit::load_state(ui.ctx(), id)
+        .and_then(|s| s.cursor.char_range());
+    let secondary = ui.input(|i| i.pointer.secondary_pressed());
     let resp = ui.put(
         rect,
         egui::TextEdit::singleline(&mut buf)
@@ -3168,6 +3216,13 @@ fn rename_field(ui: &mut egui::Ui, tab: &mut Tab, actions: &mut Vec<Action>, ind
             .font(font_row())
             .margin(egui::Margin::symmetric(3, 0)),
     );
+    if secondary {
+        if let Some(range) = before_click {
+            let mut state = egui::TextEdit::load_state(ui.ctx(), id).unwrap_or_default();
+            state.cursor.set_char_range(Some(range));
+            state.store(ui.ctx(), id);
+        }
+    }
     if !tab.rename_focus {
         resp.request_focus();
         let stem = std::path::Path::new(&buf)
@@ -3183,6 +3238,108 @@ fn rename_field(ui: &mut egui::Ui, tab: &mut Tab, actions: &mut Vec<Action>, ind
         }
         tab.rename_focus = true;
     }
+
+    // One state read for the menu: which characters are selected and whether
+    // egui's undoer has anything to undo. TextEdit stored this after drawing,
+    // so it matches what the person sees (including a double-clicked word).
+    let state = egui::TextEdit::load_state(ui.ctx(), id).unwrap_or_default();
+    let cursor = state
+        .cursor
+        .char_range()
+        .unwrap_or_else(|| egui::text::CCursorRange::one(egui::text::CCursor::new(0)));
+    let ends = cursor.sorted();
+    let has_sel = ends[0].index != ends[1].index;
+    let has_undo = state.undoer().has_undo(&(cursor, buf.clone()));
+
+    let mut command: Option<RenameTextCommand> = None;
+    resp.context_menu(|ui| {
+        // Reading the clipboard on Unix starts a helper process, so this is
+        // only done when Paste is actually chosen (below), not on every frame
+        // the menu is open. Paste stays enabled, as it is in Explorer.
+        let mut item = |ui: &mut egui::Ui, label: &str, enabled: bool, cmd: RenameTextCommand| {
+            let r = ui.add_enabled(
+                enabled,
+                egui::Button::new(label).wrap_mode(egui::TextWrapMode::Extend),
+            );
+            if r.clicked() {
+                command = Some(cmd);
+                ui.close_menu();
+            }
+        };
+        item(ui, lang::bi("撤销(U)", "Undo"), has_undo, RenameTextCommand::Undo);
+        ui.separator();
+        item(ui, lang::bi("剪切(T)", "Cut"), has_sel, RenameTextCommand::Cut);
+        item(ui, lang::bi("复制(C)", "Copy"), has_sel, RenameTextCommand::Copy);
+        item(ui, lang::bi("粘贴(P)", "Paste"), true, RenameTextCommand::Paste);
+        item(ui, lang::bi("删除(D)", "Delete"), has_sel, RenameTextCommand::Delete);
+        ui.separator();
+        item(
+            ui,
+            lang::bi("全选(A)", "Select All"),
+            !buf.is_empty(),
+            RenameTextCommand::SelectAll,
+        );
+    });
+
+    if let Some(cmd) = command {
+        let mut state = egui::TextEdit::load_state(ui.ctx(), id).unwrap_or_default();
+        let cur = state
+            .cursor
+            .char_range()
+            .unwrap_or_else(|| egui::text::CCursorRange::one(egui::text::CCursor::new(0)));
+        let ends = cur.sorted();
+        let sel = (ends[0].index, ends[1].index);
+        let caret = |index: usize| {
+            egui::text::CCursorRange::one(egui::text::CCursor::new(index))
+        };
+        match cmd {
+            RenameTextCommand::Undo => {
+                let mut undoer = state.undoer();
+                let now = (cur, buf.clone());
+                if let Some((range, text)) = undoer.undo(&now).cloned() {
+                    buf = text;
+                    state.cursor.set_char_range(Some(range));
+                    state.set_undoer(undoer);
+                    state.store(ui.ctx(), id);
+                }
+            }
+            RenameTextCommand::Copy | RenameTextCommand::Cut | RenameTextCommand::Delete => {
+                let (a, b) = rename_byte_offsets(&buf, sel.0, sel.1);
+                if cmd != RenameTextCommand::Delete {
+                    ui.ctx().copy_text(buf[a..b].to_string());
+                }
+                if cmd != RenameTextCommand::Copy {
+                    let at = rename_replace(&mut buf, sel, "");
+                    state.cursor.set_char_range(Some(caret(at)));
+                    state.store(ui.ctx(), id);
+                }
+            }
+            RenameTextCommand::Paste => {
+                if let Some(text) = crate::clipboard::text().map(|s| rename_paste_text(&s)) {
+                    if !text.is_empty() {
+                        let at = rename_replace(&mut buf, sel, &text);
+                        state.cursor.set_char_range(Some(caret(at)));
+                        state.store(ui.ctx(), id);
+                    }
+                }
+            }
+            RenameTextCommand::SelectAll => {
+                state.cursor.set_char_range(Some(egui::text::CCursorRange::two(
+                    egui::text::CCursor::new(0),
+                    egui::text::CCursor::new(buf.chars().count()),
+                )));
+                state.store(ui.ctx(), id);
+            }
+        }
+    }
+
+    // Clicking a menu item (or holding the menu open) moves egui's keyboard
+    // focus. Explorer keeps the caret in the name throughout, so take it back
+    // and do not let the momentary focus loss commit the rename.
+    let menu_open = resp.context_menu_opened();
+    if command.is_some() || menu_open {
+        resp.request_focus();
+    }
     let (enter, esc) = ui.input(|i| {
         (
             i.key_pressed(egui::Key::Enter),
@@ -3190,10 +3347,12 @@ fn rename_field(ui: &mut egui::Ui, tab: &mut Tab, actions: &mut Vec<Action>, ind
         )
     });
     tab.renaming = Some((path.clone(), buf.clone()));
-    if esc {
-        actions.push(Action::CancelRename(index));
-    } else if enter || resp.lost_focus() {
-        actions.push(Action::CommitRename(index, path, buf));
+    if command.is_none() && !menu_open {
+        if esc {
+            actions.push(Action::CancelRename(index));
+        } else if enter || resp.lost_focus() {
+            actions.push(Action::CommitRename(index, path, buf));
+        }
     }
 }
 
@@ -4077,6 +4236,168 @@ mod tests {
             tab.renaming.is_none(),
             "a rename with no field on screen must be dropped, not left hanging"
         );
+    }
+
+    /// The rename menu works in character indices (what egui's caret uses),
+    /// not byte offsets - Chinese names take three bytes per character.
+    #[test]
+    fn rename_menu_edits_by_character_not_by_byte() {
+        assert_eq!(super::rename_byte_offsets("书格-a.txt", 0, 3), (0, 7));
+        let mut buf = "书格-a.txt".to_string();
+        assert_eq!(super::rename_replace(&mut buf, (0, 3), "X"), 1);
+        assert_eq!(buf, "Xa.txt");
+        assert_eq!(super::rename_replace(&mut buf, (1, 6), ""), 1);
+        assert_eq!(buf, "X");
+        assert_eq!(super::rename_paste_text("hello\r\nworld\n"), "hello");
+        assert_eq!(super::rename_paste_text("a\tb"), "a b");
+    }
+
+    /// Explorer lets you double-click a word in the rename box, right-click
+    /// and Copy. egui's TextEdit has the Ctrl+C shortcut but no context menu,
+    /// so the rename field supplies one over the same text cursor state.
+    #[test]
+    fn rename_context_menu_copies_the_selected_word_without_committing() {
+        let ctx = egui::Context::default();
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(900.0, 600.0));
+        let pos = egui::pos2(60.0, 22.0);
+        let mut tab = crate::panel::Tab::new(std::env::temp_dir());
+        tab.rename_rect = Some([20.0, 10.0, 340.0, 34.0]);
+        tab.renaming = Some((
+            PathBuf::from("demo.rar"),
+            "LunarClock_Lite.rar".into(),
+        ));
+        tab.rename_focus = true;
+        let mut actions: Vec<Action> = Vec::new();
+
+        // One frame so the TextEdit has stored its state, then select the
+        // word the way a double click would have ("LunarClock").
+        let mut field_id = None;
+        let _ = ctx.run(
+            egui::RawInput { screen_rect: Some(screen), ..Default::default() },
+            |c| {
+                egui::CentralPanel::default().show(c, |ui| {
+                    field_id = Some(ui.id().with(("rename_field", 0)));
+                    super::rename_field(ui, &mut tab, &mut actions, 0);
+                });
+            },
+        );
+        let id = field_id.expect("the rename field has a state id");
+        let mut st = egui::TextEdit::load_state(&ctx, id).unwrap_or_default();
+        st.cursor.set_char_range(Some(egui::text::CCursorRange::two(
+            egui::text::CCursor::new(0),
+            egui::text::CCursor::new(10),
+        )));
+        st.store(&ctx, id);
+
+        let mut draw = |input: egui::RawInput| {
+            ctx.run(input, |c| {
+                egui::CentralPanel::default().show(c, |ui| {
+                    super::rename_field(ui, &mut tab, &mut actions, 0);
+                });
+            })
+        };
+        // Right-click the field and let egui open the context menu.
+        let _ = draw(egui::RawInput {
+            screen_rect: Some(screen),
+            time: Some(0.2),
+            events: vec![
+                egui::Event::PointerMoved(pos),
+                egui::Event::PointerButton {
+                    pos,
+                    button: egui::PointerButton::Secondary,
+                    pressed: true,
+                    modifiers: Default::default(),
+                },
+            ],
+            ..Default::default()
+        });
+        let _ = draw(egui::RawInput {
+            screen_rect: Some(screen),
+            time: Some(0.25),
+            events: vec![
+                egui::Event::PointerMoved(pos),
+                egui::Event::PointerButton {
+                    pos,
+                    button: egui::PointerButton::Secondary,
+                    pressed: false,
+                    modifiers: Default::default(),
+                },
+            ],
+            ..Default::default()
+        });
+        // The popup layer gets its rect on the frame it opens; the menu
+        // contents are laid out on the next one.
+        let opened = draw(egui::RawInput {
+            screen_rect: Some(screen),
+            time: Some(0.28),
+            events: vec![egui::Event::PointerMoved(pos)],
+            ..Default::default()
+        });
+        let texts: Vec<String> = opened
+            .shapes
+            .iter()
+            .filter_map(|s| match &s.shape {
+                egui::epaint::Shape::Text(t) => Some(t.galley.job.text.clone()),
+                _ => None,
+            })
+            .collect();
+        for (zh, en) in [
+            ("撤销", "Undo"),
+            ("剪切", "Cut"),
+            ("复制", "Copy"),
+            ("粘贴", "Paste"),
+            ("删除", "Delete"),
+            ("全选", "Select All"),
+        ] {
+            assert!(
+                texts.iter().any(|t| t.contains(zh) || t.contains(en)),
+                "the rename menu must show {zh}/{en}; got {texts:?}"
+            );
+        }
+
+        // Another test may have switched the global language to English.
+        let copy_pos = opened
+            .shapes
+            .iter()
+            .find_map(|s| match &s.shape {
+                egui::epaint::Shape::Text(t)
+                    if t.galley.job.text.contains("复制") || t.galley.job.text == "Copy" =>
+                {
+                    Some(t.pos)
+                }
+                _ => None,
+            })
+            .expect("Copy has a label position")
+            + egui::vec2(4.0, 4.0);
+
+        let mut copied = String::new();
+        for (t, pressed) in [(0.3, true), (0.31, false)] {
+            let out = draw(egui::RawInput {
+                screen_rect: Some(screen),
+                time: Some(t),
+                events: vec![
+                    egui::Event::PointerMoved(copy_pos),
+                    egui::Event::PointerButton {
+                        pos: copy_pos,
+                        button: egui::PointerButton::Primary,
+                        pressed,
+                        modifiers: Default::default(),
+                    },
+                ],
+                ..Default::default()
+            });
+            for cmd in &out.platform_output.commands {
+                if let egui::OutputCommand::CopyText(text) = cmd {
+                    copied = text.clone();
+                }
+            }
+        }
+        assert_eq!(copied, "LunarClock", "Copy must put the selected word on the clipboard");
+        assert!(
+            !actions.iter().any(|a| matches!(a, Action::CommitRename(..))),
+            "using the text menu must not commit the rename"
+        );
+        assert!(tab.renaming.is_some(), "the rename stays open after Copy");
     }
 
     /// Clicking a file has to take the keyboard back from the filter box,

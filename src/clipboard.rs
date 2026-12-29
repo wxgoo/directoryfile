@@ -22,6 +22,7 @@ mod win {
     use std::path::PathBuf;
 
     const CF_HDROP: u32 = 0x000F;
+    const CF_UNICODETEXT: u32 = 0x000D;
     const GMEM_MOVEABLE: u32 = 0x0002;
     const DROPEFFECT_COPY: u32 = 1;
     const DROPEFFECT_MOVE: u32 = 2;
@@ -178,6 +179,32 @@ mod win {
         }
     }
 
+    /// Plain Unicode text on the clipboard (CF_UNICODETEXT). Used by the
+    /// in-place rename editor's context menu, the way Explorer's rename box
+    /// can paste text from any other application.
+    pub fn text() -> Option<String> {
+        unsafe {
+            if OpenClipboard(std::ptr::null_mut()) == 0 {
+                return None;
+            }
+            let handle = GetClipboardData(CF_UNICODETEXT);
+            let mut out = None;
+            if !handle.is_null() {
+                let ptr = GlobalLock(handle) as *const u16;
+                if !ptr.is_null() {
+                    let mut len = 0usize;
+                    while *ptr.add(len) != 0 {
+                        len += 1;
+                    }
+                    out = Some(String::from_utf16_lossy(std::slice::from_raw_parts(ptr, len)));
+                    GlobalUnlock(handle);
+                }
+            }
+            CloseClipboard();
+            out.filter(|s| !s.is_empty())
+        }
+    }
+
     /// Did the person cut (rather than copy) the files?
     pub fn is_cut() -> bool {
         unsafe {
@@ -312,6 +339,18 @@ pub fn has_files() -> bool {
     !files().is_empty()
 }
 
+/// Plain text on the clipboard, or `None` when it has no text.
+pub fn text() -> Option<String> {
+    #[cfg(windows)]
+    {
+        win::text()
+    }
+    #[cfg(not(windows))]
+    {
+        unix::text()
+    }
+}
+
 /// Were the files on the clipboard cut rather than copied?
 pub fn is_cut() -> bool {
     #[cfg(windows)]
@@ -350,6 +389,31 @@ mod unix {
 
     pub(super) fn is_cut() -> bool {
         CUT.load(Ordering::Relaxed)
+    }
+
+    /// Read the ordinary text target of the clipboard. On Wayland and X11 the
+    /// same helper the file list uses is available; macOS has `pbpaste`.
+    pub(super) fn text() -> Option<String> {
+        #[cfg(target_os = "macos")]
+        let output = std::process::Command::new("pbpaste").output().ok();
+        #[cfg(not(target_os = "macos"))]
+        let output = if std::env::var_os("WAYLAND_DISPLAY").is_some() {
+            std::process::Command::new("wl-paste")
+                .args(["--no-newline"])
+                .output()
+                .ok()
+        } else {
+            std::process::Command::new("xclip")
+                .args(["-selection", "clipboard", "-o"])
+                .output()
+                .ok()
+        };
+        let out = output?;
+        if !out.status.success() {
+            return None;
+        }
+        let text = String::from_utf8_lossy(&out.stdout).into_owned();
+        if text.is_empty() { None } else { Some(text) }
     }
 
     fn encode_path(path: &str) -> String {

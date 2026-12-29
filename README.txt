@@ -14,15 +14,15 @@ Install Rust (https://rustup.rs), then in this folder:
     cargo run -- --screenshot shots/now.png
                                 # draw the window once, save it as a PNG, exit
 
-Release packages (v0.1.63)
+Release packages (v0.1.64)
 --------------------------
 Windows:   DirectoryFile.exe, FilePilot-exe-win-x64.zip
-Linux:     directoryfile_0.1.63_amd64.deb, DirectoryFile-v0.1.63-linux-x86_64.tar.gz,
-           DirectoryFile-v0.1.63-linux-aarch64.tar.gz, directoryfile-0.1.63-rpm.spec,
-           directoryfile-0.1.63.desktop
-macOS:     DirectoryFile-v0.1.63-macos-arm64.dmg / .tar.gz,
-           DirectoryFile-v0.1.63-macos-x86_64.dmg / .tar.gz (with DirectoryFile.app)
-Source:    DirectoryFile-src-v0.1.63.zip (one cross-platform source tree for all
+Linux:     directoryfile_0.1.64_amd64.deb, DirectoryFile-v0.1.64-linux-x86_64.tar.gz,
+           DirectoryFile-v0.1.64-linux-aarch64.tar.gz, directoryfile-0.1.64-rpm.spec,
+           directoryfile-0.1.64.desktop
+macOS:     DirectoryFile-v0.1.64-macos-arm64.dmg / .tar.gz,
+           DirectoryFile-v0.1.64-macos-x86_64.dmg / .tar.gz (with DirectoryFile.app)
+Source:    DirectoryFile-src-v0.1.64.zip (one cross-platform source tree for all
            architectures; includes the Rust icon and Linux packaging tools)
 
 The app only ever draws a window on request:
@@ -167,6 +167,10 @@ Click a file once to select it, then click that same file once more (a *slow*
 second click) to turn its name into an edit field; F2 does the same. A quick
 double click always opens instead of renaming: the rename waits 330 ms (just
 past egui's 0.3 s double-click window) and is cancelled by the second click.
+While the name is being edited, double-click a word to select it, then
+right-click the field for an Explorer-style text menu: Undo, Cut, Copy, Paste,
+Delete and Select All. The selection survives the right-click, so Copy copies
+the word you picked, and using the menu never commits the rename.
 
 Ctrl+click adds files to the selection, Shift+click takes a range, and a drag
 selects a block. The middle column's two Move buttons (right→left and
