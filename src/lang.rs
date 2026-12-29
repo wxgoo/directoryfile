@@ -544,6 +544,34 @@ pub fn needs_admin_message(moving: bool, dest: &str, items: usize) -> String {
     }
 }
 
+/// Opening line of the "administrator rights required" dialog after a delete
+/// or permanent delete was refused with "access denied".
+pub fn needs_admin_delete_message(permanent: bool, items: usize) -> String {
+    match (cur(), permanent, items > 1) {
+        (Lang::Zh, false, false) => "无法删除该项目：拒绝访问。".into(),
+        (Lang::Zh, false, true) => format!("这 {items} 个项目无法删除：拒绝访问。"),
+        (Lang::Zh, true, false) => "无法永久删除该项目：拒绝访问。".into(),
+        (Lang::Zh, true, true) => format!("这 {items} 个项目无法永久删除：拒绝访问。"),
+        (Lang::En, false, false) => "Cannot delete this item: access is denied.".into(),
+        (Lang::En, false, true) => {
+            format!("These {items} items cannot be deleted: access is denied.")
+        }
+        (Lang::En, true, false) => "Cannot permanently delete this item: access is denied.".into(),
+        (Lang::En, true, true) => {
+            format!("These {items} items cannot be permanently deleted: access is denied.")
+        }
+    }
+}
+
+/// Opening line of the "administrator rights required" dialog after a rename
+/// was refused with "access denied".
+pub fn needs_admin_rename_message(from: &str, to: &str) -> String {
+    match cur() {
+        Lang::Zh => format!("无法将「{from}」重命名为「{to}」：拒绝访问。"),
+        Lang::En => format!("Cannot rename “{from}” to “{to}”: access is denied."),
+    }
+}
+
 /// "Copying 3 item(s) 1/3" while a job runs.
 pub fn job_progress(label: &str, done: usize, total: usize) -> String {
     match cur() {

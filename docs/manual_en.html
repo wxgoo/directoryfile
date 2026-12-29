@@ -17,7 +17,7 @@ figcaption { margin-top: 8px; font-size: 13px; color: #667; }
 </head>
 <body>
 <h1>Directory File User Manual</h1>
-<p>Version 0.1.62 · A cross-platform two-pane file manager written in Rust with eframe/egui, supporting Windows, Linux (including Kylin, UOS and openEuler) and macOS. The window, lists and icons are drawn by the program itself; it does not rely on the system file manager or any external runtime.</p>
+<p>Version 0.1.63 · A cross-platform two-pane file manager written in Rust with eframe/egui, supporting Windows, Linux (including Kylin, UOS and openEuler) and macOS. The window, lists and icons are drawn by the program itself; it does not rely on the system file manager or any external runtime.</p>
 
 <h2 id="start">Getting started</h2>
 
@@ -41,7 +41,7 @@ figcaption { margin-top: 8px; font-size: 13px; color: #667; }
 </ul>
 <figure>
 <img src="manual_imgs/main.jpg" alt="Directory File main window">
-<figcaption>0.1.62 main window in the default Candy stars theme: compact icon-led top bar with Fast search next to Search; the 46 px middle column with uniformly enlarged icons, L+📁 / R+📁 directional new folder and scissors moves above five stacked →📁 / ←📁 / ⇄📁 / →⧉ / ←⧉ icons; both bottom status bars visible with free drive space</figcaption>
+<figcaption>0.1.63 main window in the default Candy stars theme: compact icon-led top bar with Fast search next to Search; the 46 px middle column with uniformly enlarged icons, L+📁 / R+📁 directional new folder and scissors moves above five stacked →📁 / ←📁 / ⇄📁 / →⧉ / ←⧉ icons; both bottom status bars visible with free drive space</figcaption>
 </figure>
 
 <h2 id="panes">Panes and navigation</h2>
@@ -253,7 +253,7 @@ figcaption { margin-top: 8px; font-size: 13px; color: #667; }
 <p>Core features — dual panes, tabs, preview, batch renaming, built-in archiving and extraction, archive browsing, bookmarks, custom shortcuts, operations log and the F4 text editor — behave identically on all three platforms. Settings live in <code>%APPDATA%\DirectoryFile</code> on Windows and <code>$XDG_CONFIG_HOME/DirectoryFile</code> (default <code>~/.config/DirectoryFile</code>) on Linux and macOS.</p>
 
 <h3 id="platform-build">Linux / Xinchuang installation</h3>
-<p>Release packages for every platform ship with v0.1.62: Windows gets <code>DirectoryFile.exe</code> and <code>FilePilot-exe-win-x64.zip</code>; Linux x86_64 gets a <code>.deb</code>, <code>-linux-x86_64.tar.gz</code> and RPM spec, while Linux aarch64 gets <code>-linux-aarch64.tar.gz</code>; macOS gets arm64 / x86_64 <code>.dmg</code> and <code>.tar.gz</code> archives containing <code>DirectoryFile.app</code>; <code>DirectoryFile-src-v0.1.62.zip</code> is the single cross-platform source archive that builds on any architecture. On Linux the <code>.deb</code> installs <code>/usr/bin/directoryfile</code>, the tarball runs as-is, and on macOS the <code>.dmg</code> can be dragged into Applications.</p>
+<p>Release packages for every platform ship with v0.1.63: Windows gets <code>DirectoryFile.exe</code> and <code>FilePilot-exe-win-x64.zip</code>; Linux x86_64 gets a <code>.deb</code>, <code>-linux-x86_64.tar.gz</code> and RPM spec, while Linux aarch64 gets <code>-linux-aarch64.tar.gz</code>; macOS gets arm64 / x86_64 <code>.dmg</code> and <code>.tar.gz</code> archives containing <code>DirectoryFile.app</code>; <code>DirectoryFile-src-v0.1.63.zip</code> is the single cross-platform source archive that builds on any architecture. On Linux the <code>.deb</code> installs <code>/usr/bin/directoryfile</code>, the tarball runs as-is, and on macOS the <code>.dmg</code> can be dragged into Applications.</p>
 <p>After <code>cargo build --release</code> on the target architecture, run <code>rustc --edition 2021 -O tools/package_linux.rs -o package_linux &amp;&amp; ./package_linux</code> to produce a <code>directoryfile.desktop</code> launcher, a <code>.deb</code> package (Debian / Kylin / UOS) and <code>directoryfile.spec</code> for <code>rpmbuild -bb</code> (openEuler / Kylin RPM). The binary installs to <code>/usr/bin/directoryfile</code> and the icon to <code>/usr/share/icons/hicolor/256x256/apps/directoryfile.png</code>. Linux / macOS builds do not use the Windows auto-updater; upgrade via your package manager or by replacing the binary. Linux builds need X11 / Wayland and GTK development libraries; see README.md for the exact command.</p>
 
 <h2 id="system">System and safety</h2>
@@ -262,7 +262,7 @@ figcaption { margin-top: 8px; font-size: 13px; color: #667; }
 <p>The "⟳ Auto update" button in the top bar (also About &gt; Check for updates and the command palette) queries both GitHub and Gitee for the latest release, picks the newer one, downloads <code>DirectoryFile.exe</code> via WinHTTP and verifies its SHA-256 against the release notes. A hidden helper waits for the window to exit, renames the old program to <code>.old</code>, installs the new build and restarts it (cleaning <code>.old</code> on the next start). Protected locations such as Program Files trigger a UAC prompt. Failures are explained in a dialog with a retry button; when already up to date a single line says so.</p>
 
 <h3 id="permissions">Administrator rights and Shell compatibility (Windows only)</h3>
-<p>On Windows, when a copy, move or overwrite needs administrator rights (such as Program Files), the program offers to retry elevated via UAC in a hidden helper process. Every path handed to the system is a plain Windows path: the <code>\\?\</code> prefix added by <code>canonicalize()</code> is stripped and paths are quoted, so "Show in File Explorer", "Open", "Open terminal here" and external extraction all work reliably.</p>
+<p>On Windows, right-clicking an executable offers "Run as administrator"; when a copy, move, overwrite, delete, permanent delete or rename needs administrator rights (such as Program Files), the program offers to retry elevated via UAC in a hidden helper process. Every path handed to the system is a plain Windows path: the <code>\\?\</code> prefix added by <code>canonicalize()</code> is stripped and paths are quoted, so "Show in File Explorer", "Open", "Open terminal here" and external extraction all work reliably.</p>
 
 <h3 id="manual-window">User manual</h3>
 <p>Open <b>About &gt; User manual...</b> or type <code>manual</code> in the command palette. A collapsible chapter tree with keyword filtering sits on the left, while the right pane renders the embedded HTML content with in-document links and Previous / Next section navigation. The sources are <code>docs/manual_zh.html</code> and <code>docs/manual_en.html</code>, selected automatically by the program language and available fully offline.</p>

@@ -1,18 +1,128 @@
-//! Repeat a refused copy or move with administrator rights.
+//! Repeat a refused file operation with administrator rights.
 //!
-//! Windows Explorer does the same thing when a copy is refused with "access
-//! denied": it asks for elevation through UAC and carries on with the
-//! administrator's token. Here the transfer is written to a small job file,
-//! this program is started again through the shell's `runas` verb as
+//! Windows Explorer does the same thing when a copy, delete or rename is
+//! refused with "access denied": it asks for elevation through UAC and carries
+//! on with the administrator's token. Here the job is written to a small JSON
+//! file, this program is started again through the shell's `runas` verb as
 //!
 //!     DirectoryFile.exe --elevated-copy <job.json> <result.json>
 //!
-//! and that hidden helper runs the transfer and writes back what happened.
+//! and that hidden helper runs the operation and writes back what happened.
 //! The parent waits on the process and reads the result file.
 
 use crate::ops::{ConflictPolicy, TransferRequest};
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+
+/// One operation that can be repeated with administrator rights.
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub enum ElevatedJob {
+    Transfer(TransferRequest),
+    Delete { items: Vec<PathBuf>, permanent: bool },
+    Rename { from: PathBuf, to: PathBuf },
+}
+
+impl ElevatedJob {
+    /// Paths involved, listed in the "needs administrator" dialog.
+    pub fn paths(&self) -> Vec<PathBuf> {
+        match self {
+            Self::Transfer(req) => req.items.clone(),
+            Self::Delete { items, .. } => items.clone(),
+            Self::Rename { from, .. } => vec![from.clone()],
+        }
+    }
+
+    /// Label used for the toast while the elevated helper runs.
+    pub fn label(&self) -> String {
+        match self {
+            Self::Transfer(req) => {
+                if req.moving {
+                    crate::lang::moving(req.items.len())
+                } else {
+                    crate::lang::copying(req.items.len())
+                }
+            }
+            Self::Delete { items, .. } => crate::lang::deleting(items.len()),
+            Self::Rename { .. } => crate::lang::bi("重命名", "Renaming").to_string(),
+        }
+    }
+
+    /// Opening line of the "needs administrator" dialog.
+    pub fn message(&self) -> String {
+        match self {
+            Self::Transfer(req) => crate::lang::needs_admin_message(
+                req.moving,
+                &crate::model::pretty_path(&req.dest),
+                req.items.len(),
+            ),
+            Self::Delete { permanent, items } => {
+                crate::lang::needs_admin_delete_message(*permanent, items.len())
+            }
+            Self::Rename { from, to } => crate::lang::needs_admin_rename_message(
+                &crate::model::pretty_path(from),
+                &crate::model::pretty_path(to),
+            ),
+        }
+    }
+
+    /// Run the operation inside the elevated helper process.
+    pub fn execute(&self) -> ElevatedOutcome {
+        match self {
+            Self::Transfer(req) => {
+                let cancel = AtomicBool::new(false);
+                let outcome = crate::ops::run_transfer(
+                    &req.items,
+                    &req.dest,
+                    req.moving,
+                    req.policy,
+                    &cancel,
+                    &mut |_, _, _| {},
+                );
+                ElevatedOutcome {
+                    ok: outcome.ok,
+                    failed: outcome.failed,
+                    cancelled: outcome.cancelled,
+                }
+            }
+            Self::Delete { items, permanent } => {
+                let cancel = AtomicBool::new(false);
+                let outcome = crate::ops::delete_items(items, *permanent, &cancel, |_, _, _| {});
+                ElevatedOutcome {
+                    ok: outcome.ok,
+                    failed: outcome.failed,
+                    cancelled: cancel.load(Ordering::Relaxed),
+                }
+            }
+            Self::Rename { from, to } => {
+                if to.exists() {
+                    return ElevatedOutcome {
+                        ok: 0,
+                        failed: vec![crate::lang::t(crate::lang::Key::NameAlreadyUsed).to_string()],
+                        cancelled: false,
+                    };
+                }
+                match std::fs::rename(from, to) {
+                    Ok(()) => ElevatedOutcome {
+                        ok: 1,
+                        failed: Vec::new(),
+                        cancelled: false,
+                    },
+                    Err(e) => {
+                        let name = from
+                            .file_name()
+                            .map(|n| n.to_string_lossy().to_string())
+                            .unwrap_or_else(|| from.display().to_string());
+                        ElevatedOutcome {
+                            ok: 0,
+                            failed: vec![format!("{name}: {e}")],
+                            cancelled: false,
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
 
 /// What the elevated helper reports back through the result file.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
@@ -546,19 +656,17 @@ fn shell_execute_runas_wait(
     }
 }
 
-/// Run the transfer described by `request` through an elevated copy of this
-/// program and wait for the answer. Blocking: call it on a worker thread.
+/// Run `job` through an elevated copy of this program and wait for the answer.
+/// Blocking: call it on a worker thread.
 #[cfg(windows)]
-pub fn run_elevated_transfer(
-    request: &TransferRequest,
-) -> Result<ElevatedOutcome, ElevationError> {
+pub fn run_elevated_job(job: &ElevatedJob) -> Result<ElevatedOutcome, ElevationError> {
     let exe = std::env::current_exe()
         .map_err(|e| ElevationError::Failed(format!("找不到本程序的位置：{e}")))?;
     let (request_path, result_path) = temp_paths();
-    let json = serde_json::to_string(request)
-        .map_err(|e| ElevationError::Failed(format!("无法写入复制任务：{e}")))?;
+    let json = serde_json::to_string(job)
+        .map_err(|e| ElevationError::Failed(format!("无法写入提权任务：{e}")))?;
     std::fs::write(&request_path, json)
-        .map_err(|e| ElevationError::Failed(format!("无法写入复制任务文件：{e}")))?;
+        .map_err(|e| ElevationError::Failed(format!("无法写入提权任务文件：{e}")))?;
     let _ = std::fs::remove_file(&result_path);
 
     let params = format!(
@@ -588,9 +696,7 @@ pub fn run_elevated_transfer(
 }
 
 #[cfg(not(windows))]
-pub fn run_elevated_transfer(
-    _request: &TransferRequest,
-) -> Result<ElevatedOutcome, ElevationError> {
+pub fn run_elevated_job(_job: &ElevatedJob) -> Result<ElevatedOutcome, ElevationError> {
     Err(ElevationError::Failed(
         "只有 Windows 才能以管理员身份重试。".into(),
     ))
@@ -598,30 +704,23 @@ pub fn run_elevated_transfer(
 
 /// Entry point of `DirectoryFile.exe --elevated-copy <job> <result>`.
 ///
-/// Runs the transfer described by the job file and writes the outcome to the
-/// result file. Returns the process exit code (0 when the result was written,
-/// non-zero when the helper itself could not do its job).
+/// Runs the operation described by the job file and writes the outcome to the
+/// result file. Accepts the older bare `TransferRequest` format as well so a
+/// queued job written by an earlier build remains readable. Returns the process
+/// exit code (0 when the result was written, non-zero when the helper itself
+/// could not do its job).
 pub fn run_elevated_child(request_path: &str, result_path: &str) -> i32 {
     let Ok(text) = std::fs::read_to_string(request_path) else {
         return 2;
     };
-    let Ok(request) = serde_json::from_str::<TransferRequest>(&text) else {
-        return 2;
+    let job: ElevatedJob = match serde_json::from_str::<ElevatedJob>(&text) {
+        Ok(job) => job,
+        Err(_) => match serde_json::from_str::<TransferRequest>(&text) {
+            Ok(req) => ElevatedJob::Transfer(req),
+            Err(_) => return 2,
+        },
     };
-    let cancel = std::sync::atomic::AtomicBool::new(false);
-    let outcome = crate::ops::run_transfer(
-        &request.items,
-        &request.dest,
-        request.moving,
-        request.policy,
-        &cancel,
-        &mut |_, _, _| {},
-    );
-    let report = ElevatedOutcome {
-        ok: outcome.ok,
-        failed: outcome.failed,
-        cancelled: outcome.cancelled,
-    };
+    let report = job.execute();
     let Ok(json) = serde_json::to_string(&report) else {
         return 3;
     };
@@ -705,7 +804,8 @@ mod tests {
         let req = request(vec![src.clone(), missing], dest.clone(), false, ConflictPolicy::Replace);
         let req_path = dir.join("job.json");
         let res_path = dir.join("result.json");
-        std::fs::write(&req_path, serde_json::to_string(&req).unwrap()).unwrap();
+        std::fs::write(&req_path, serde_json::to_string(&ElevatedJob::Transfer(req)).unwrap())
+            .unwrap();
 
         let code = run_elevated_child(
             req_path.to_str().unwrap(),
@@ -724,5 +824,135 @@ mod tests {
         assert!(!outcome.cancelled);
 
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A bare `TransferRequest` job written by an older build is still valid.
+    #[test]
+    fn the_elevated_helper_accepts_the_legacy_transfer_request_format() {
+        let dir = std::env::temp_dir().join(format!(
+            "filepilot-elevated-legacy-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let src = dir.join("a.txt");
+        let dest = dir.join("dest");
+        std::fs::create_dir_all(&dest).unwrap();
+        std::fs::write(&src, b"hello").unwrap();
+        let req = request(vec![src.clone()], dest.clone(), false, ConflictPolicy::Replace);
+        let req_path = dir.join("job.json");
+        let res_path = dir.join("result.json");
+        std::fs::write(&req_path, serde_json::to_string(&req).unwrap()).unwrap();
+
+        assert_eq!(run_elevated_child(req_path.to_str().unwrap(), res_path.to_str().unwrap()), 0);
+        assert_eq!(std::fs::read(dest.join("a.txt")).unwrap(), b"hello");
+        let outcome: ElevatedOutcome =
+            serde_json::from_str(&std::fs::read_to_string(&res_path).unwrap()).unwrap();
+        assert_eq!(outcome.ok, 1);
+        assert!(outcome.failed.is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Elevated delete (to bin and permanent) and rename go through the same
+    /// helper protocol and report their results.
+    #[test]
+    fn the_elevated_helper_deletes_and_renames() {
+        let dir = std::env::temp_dir().join(format!(
+            "filepilot-elevated-delete-rename-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let gone = dir.join("gone.txt");
+        let keep = dir.join("keep.txt");
+        let renamed = dir.join("new.txt");
+        std::fs::write(&gone, b"gone").unwrap();
+        std::fs::write(&keep, b"keep").unwrap();
+
+        let req_path = dir.join("job.json");
+        let res_path = dir.join("result.json");
+
+        let job = ElevatedJob::Delete {
+            items: vec![gone.clone()],
+            permanent: true,
+        };
+        std::fs::write(&req_path, serde_json::to_string(&job).unwrap()).unwrap();
+        assert_eq!(run_elevated_child(req_path.to_str().unwrap(), res_path.to_str().unwrap()), 0);
+        assert!(!gone.exists());
+        let outcome: ElevatedOutcome =
+            serde_json::from_str(&std::fs::read_to_string(&res_path).unwrap()).unwrap();
+        assert_eq!(outcome.ok, 1);
+        assert!(outcome.failed.is_empty());
+
+        let job = ElevatedJob::Rename {
+            from: keep.clone(),
+            to: renamed.clone(),
+        };
+        std::fs::write(&req_path, serde_json::to_string(&job).unwrap()).unwrap();
+        assert_eq!(run_elevated_child(req_path.to_str().unwrap(), res_path.to_str().unwrap()), 0);
+        assert!(!keep.exists());
+        assert_eq!(std::fs::read(&renamed).unwrap(), b"keep");
+        let outcome: ElevatedOutcome =
+            serde_json::from_str(&std::fs::read_to_string(&res_path).unwrap()).unwrap();
+        assert_eq!(outcome.ok, 1);
+        assert!(outcome.failed.is_empty());
+
+        // Never overwrite an existing target during an elevated rename.
+        let existing = dir.join("existing.txt");
+        std::fs::write(&existing, b"old").unwrap();
+        let job = ElevatedJob::Rename {
+            from: renamed.clone(),
+            to: existing.clone(),
+        };
+        std::fs::write(&req_path, serde_json::to_string(&job).unwrap()).unwrap();
+        assert_eq!(run_elevated_child(req_path.to_str().unwrap(), res_path.to_str().unwrap()), 0);
+        assert_eq!(std::fs::read(&existing).unwrap(), b"old");
+        assert_eq!(std::fs::read(&renamed).unwrap(), b"keep");
+        let outcome: ElevatedOutcome =
+            serde_json::from_str(&std::fs::read_to_string(&res_path).unwrap()).unwrap();
+        assert_eq!(outcome.ok, 0);
+        assert_eq!(outcome.failed.len(), 1);
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Delete and rename jobs produce their own dialog text and item list so
+    /// the elevation prompt never claims a delete is a copy.
+    #[test]
+    fn elevated_jobs_describe_delete_and_rename_for_the_dialog() {
+        let item = PathBuf::from(r"C:\Program Files\demo\locked.exe");
+        let target = PathBuf::from(r"C:\Program Files\demo\new.exe");
+
+        let recycle = ElevatedJob::Delete {
+            items: vec![item.clone()],
+            permanent: false,
+        };
+        let permanent = ElevatedJob::Delete {
+            items: vec![item.clone()],
+            permanent: true,
+        };
+        let rename = ElevatedJob::Rename {
+            from: item.clone(),
+            to: target.clone(),
+        };
+
+        assert_eq!(recycle.paths(), vec![item.clone()]);
+        assert_eq!(permanent.paths(), vec![item.clone()]);
+        assert_eq!(rename.paths(), vec![item.clone()]);
+        assert!(recycle.message().contains("删除"));
+        assert!(permanent.message().contains("永久删除"));
+        assert!(rename.message().contains("new.exe"));
+        assert!(!recycle.message().contains("复制"));
+        assert!(!rename.message().contains("复制"));
+        assert!(!recycle.label().is_empty());
+        assert!(!rename.label().is_empty());
+
+        // Job files are self-describing and round-trip through serde.
+        for job in [recycle, permanent, rename] {
+            let json = serde_json::to_string(&job).unwrap();
+            let back: ElevatedJob = serde_json::from_str(&json).unwrap();
+            assert_eq!(back.paths(), job.paths());
+            assert_eq!(back.message(), job.message());
+        }
     }
 }

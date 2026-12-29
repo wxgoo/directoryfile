@@ -14,15 +14,15 @@ Install Rust (https://rustup.rs), then in this folder:
     cargo run -- --screenshot shots/now.png
                                 # draw the window once, save it as a PNG, exit
 
-Release packages (v0.1.62)
+Release packages (v0.1.63)
 --------------------------
 Windows:   DirectoryFile.exe, FilePilot-exe-win-x64.zip
-Linux:     directoryfile_0.1.62_amd64.deb, DirectoryFile-v0.1.62-linux-x86_64.tar.gz,
-           DirectoryFile-v0.1.62-linux-aarch64.tar.gz, directoryfile-0.1.62-rpm.spec,
-           directoryfile-0.1.62.desktop
-macOS:     DirectoryFile-v0.1.62-macos-arm64.dmg / .tar.gz,
-           DirectoryFile-v0.1.62-macos-x86_64.dmg / .tar.gz (with DirectoryFile.app)
-Source:    DirectoryFile-src-v0.1.62.zip (one cross-platform source tree for all
+Linux:     directoryfile_0.1.63_amd64.deb, DirectoryFile-v0.1.63-linux-x86_64.tar.gz,
+           DirectoryFile-v0.1.63-linux-aarch64.tar.gz, directoryfile-0.1.63-rpm.spec,
+           directoryfile-0.1.63.desktop
+macOS:     DirectoryFile-v0.1.63-macos-arm64.dmg / .tar.gz,
+           DirectoryFile-v0.1.63-macos-x86_64.dmg / .tar.gz (with DirectoryFile.app)
+Source:    DirectoryFile-src-v0.1.63.zip (one cross-platform source tree for all
            architectures; includes the Rust icon and Linux packaging tools)
 
 The app only ever draws a window on request:
@@ -182,10 +182,12 @@ another program, or here. Ctrl+Shift+V pastes into the other pane. Windows 11
 keeps copied files in an OLE data object rather than in the plain file list
 format, so the program asks the clipboard for the list in both ways.
 
-When a copy, move or overwrite is refused with "access denied" (for example
-writing into Program Files), the program offers to retry as administrator,
-the way Explorer does: Windows shows the UAC prompt and a hidden elevated
-copy of the program repeats the refused items and reports the result.
+Right-clicking an executable offers "Run as administrator". When a copy, move,
+overwrite, delete, permanent delete or rename is refused with "access denied"
+(for example writing into Program Files), the program offers to retry as
+administrator, the way Explorer does: Windows shows the UAC prompt and a hidden
+elevated copy of the program repeats the refused operation and reports the
+result.
 
 Dragging files works the same way as copying and pasting: drag the selected
 files onto the other pane's list, onto a folder row, or onto a folder in the

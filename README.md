@@ -24,8 +24,9 @@ Directory File（内部代号 **FilePilot**）是一个**双栏**文件管理器
 * **不装第三方东西也能干活**：解压 zip/tar/tar.gz、读 EPUB/DOCX/PDF/CBZ、算 MD5、
   改媒体标签（音频/视频）、批量改名、写 CSV 导出清单，全部内置。
 * **和 Windows 好好相处**：剪贴板互通（可以在资源管理器里复制、在这里粘贴）、
-  删除进回收站可还原；复制/移动/覆盖遇到需要管理员权限的位置（如
-  Program Files）会提示并以管理员身份重试（UAC），在隐藏的管理员进程中完成。
+  删除进回收站可还原；对可执行文件右键可直接「以管理员身份运行」；复制/移动/覆盖、
+  删除/永久删除、重命名遇到需要管理员权限的位置（如 Program Files）会提示并以管理员身份
+  重试（UAC），在隐藏的管理员进程中完成。
 * **一键自动更新**：菜单栏的「⟳ 自动更新」同时查询 GitHub 与 Gitee 的最新发布，
   自动下载、校验 SHA-256、替换旧程序并重启。
 
@@ -135,15 +136,15 @@ rustc --edition 2021 -O tools/package_linux.rs -o package_linux && ./package_lin
 # 与 dist/linux/directoryfile.spec（rpmbuild -bb 可构建 openEuler / 麒麟 RPM）
 ```
 
-**v0.1.62 起各平台发行包随 Release 一并发布**（GitHub / Gitee 同名）：
+**v0.1.63 起各平台发行包随 Release 一并发布**（GitHub / Gitee 同名）：
 
 | 平台 | 文件 |
 |---|---|
 | Windows | `DirectoryFile.exe`、`FilePilot-exe-win-x64.zip`（含手册与截图） |
-| Linux x86_64 | `directoryfile_0.1.62_amd64.deb`、`DirectoryFile-v0.1.62-linux-x86_64.tar.gz`、`directoryfile-0.1.62-rpm.spec`、`directoryfile-0.1.62.desktop` |
-| Linux aarch64（鲲鹏 / 飞腾） | `DirectoryFile-v0.1.62-linux-aarch64.tar.gz`（由 CI 交叉构建） |
-| macOS arm64 / x86_64 | `DirectoryFile-v0.1.62-macos-arm64.dmg` / `.tar.gz`、`DirectoryFile-v0.1.62-macos-x86_64.dmg` / `.tar.gz`（含 `DirectoryFile.app`） |
-| 跨平台源码 | `DirectoryFile-src-v0.1.62.zip`（同一份源码可构建全部平台，含 Rust 图标与 Linux 打包工具） |
+| Linux x86_64 | `directoryfile_0.1.63_amd64.deb`、`DirectoryFile-v0.1.63-linux-x86_64.tar.gz`、`directoryfile-0.1.63-rpm.spec`、`directoryfile-0.1.63.desktop` |
+| Linux aarch64（鲲鹏 / 飞腾） | `DirectoryFile-v0.1.63-linux-aarch64.tar.gz`（由 CI 交叉构建） |
+| macOS arm64 / x86_64 | `DirectoryFile-v0.1.63-macos-arm64.dmg` / `.tar.gz`、`DirectoryFile-v0.1.63-macos-x86_64.dmg` / `.tar.gz`（含 `DirectoryFile.app`） |
+| 跨平台源码 | `DirectoryFile-src-v0.1.63.zip`（同一份源码可构建全部平台，含 Rust 图标与 Linux 打包工具） |
 
 其中 `.deb` 安装后的可执行文件为 `/usr/bin/directoryfile`，图标为 `/usr/share/icons/hicolor/256x256/apps/directoryfile.png`；`.tar.gz` 解压后直接运行 `DirectoryFile`；macOS `.dmg` 拖入「应用程序」即可。信创平台（麒麟 / UOS / openEuler，含 loongarch64 龙芯）可在目标架构用上面的源码与 `tools/package_linux.rs` 生成对应架构的 `.deb` / RPM。
 配置文件位于 `~/.config/DirectoryFile`（若设置了 `XDG_CONFIG_HOME` 则随其变化）。

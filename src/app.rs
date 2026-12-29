@@ -140,13 +140,11 @@ enum Dialog {
         moving: bool,
         conflicts: Vec<PathBuf>,
     },
-    /// A copy or move was refused with "access denied": offer to repeat it
-    /// with administrator rights, the way Explorer asks for elevation.
+    /// A copy, move, delete or rename was refused with "access denied":
+    /// offer to repeat just that job with administrator rights, the way
+    /// Explorer asks for elevation.
     NeedsAdmin {
-        items: Vec<PathBuf>,
-        dest: PathBuf,
-        moving: bool,
-        policy: ConflictPolicy,
+        job: crate::elevate::ElevatedJob,
         error: String,
     },
     Path {
@@ -470,9 +468,11 @@ pub struct App {
     /// The folder a finished job produced; it is opened in the active pane
     /// so an extraction lands the person in the new files.
     reveal_after_job: Option<PathBuf>,
-    /// The copy / move behind the running job, kept so an "access denied"
+    /// The operation behind the running job, kept so an "access denied"
     /// failure can be repeated with administrator rights.
-    transfer: Option<ops::TransferRequest>,
+    pending_job: Option<crate::elevate::ElevatedJob>,
+    /// A path to select in the active pane once an elevated rename finishes.
+    select_after_elevated: Option<PathBuf>,
     /// An elevated retry running on a worker thread: its label and the
     /// channel it reports on.
     elevated: Option<(
@@ -1304,7 +1304,8 @@ impl App {
             pending_rename: None,
             ime_composing: false,
             reveal_after_job: None,
-            transfer: None,
+            pending_job: None,
+            select_after_elevated: None,
             elevated: None,
             instance,
             fast_index: crate::fast_search::FastIndexStore::new(),
@@ -1374,10 +1375,12 @@ impl App {
                 });
             } else if which == "needsadmin" {
                 app.dialog = Some(Dialog::NeedsAdmin {
-                    items: vec![PathBuf::from(r"C:\Users\anan\pcmgr_console.exe")],
-                    dest: PathBuf::from(r"C:\Program Files\pcmgr-console"),
-                    moving: false,
-                    policy: ConflictPolicy::Replace,
+                    job: crate::elevate::ElevatedJob::Transfer(ops::TransferRequest {
+                        items: vec![PathBuf::from(r"C:\Users\anan\pcmgr_console.exe")],
+                        dest: PathBuf::from(r"C:\Program Files\pcmgr-console"),
+                        moving: false,
+                        policy: ConflictPolicy::Replace,
+                    }),
                     error: "pcmgr_console.exe: 拒绝访问。 (os error 5)".into(),
                 });
             } else if which == "update" {
@@ -1651,7 +1654,7 @@ impl App {
         }
         if let Some((ok, failed, cancelled, label, denied)) = done {
             self.job = None;
-            let request = self.transfer.take();
+            let request = self.pending_job.take();
             for i in 0..2 {
                 self.panes[i].tab_mut().reload(&self.opts);
             }
@@ -1662,20 +1665,19 @@ impl App {
                     self.panes[self.active].tab_mut().navigate(dest, &self.opts);
                 }
             }
-            // A copy or move Windows refused with "access denied" is what
-            // Explorer answers with a UAC prompt: offer to repeat just the
-            // refused items with administrator rights. When this process is
-            // already elevated another retry cannot help - report as usual.
+            // A copy, move or delete Windows refused with "access denied" is
+            // what Explorer answers with a UAC prompt: offer to repeat just
+            // the refused items with administrator rights. When this process
+            // is already elevated another retry cannot help - report as usual.
             if !denied.is_empty() && !crate::elevate::is_elevated() {
-                if let Some(request) = request {
+                if let Some(mut job) = request {
                     let error = failed.first().cloned().unwrap_or_default();
-                    self.dialog = Some(Dialog::NeedsAdmin {
-                        items: denied,
-                        dest: request.dest,
-                        moving: request.moving,
-                        policy: request.policy,
-                        error,
-                    });
+                    match &mut job {
+                        crate::elevate::ElevatedJob::Transfer(req) => req.items = denied,
+                        crate::elevate::ElevatedJob::Delete { items, .. } => *items = denied,
+                        crate::elevate::ElevatedJob::Rename { .. } => {}
+                    }
+                    self.dialog = Some(Dialog::NeedsAdmin { job, error });
                     return;
                 }
             }
@@ -1708,6 +1710,14 @@ impl App {
         let (label, _) = self.elevated.take().expect("checked above");
         for i in 0..2 {
             self.panes[i].tab_mut().reload(&self.opts);
+        }
+        let renamed_to = self.select_after_elevated.take();
+        if matches!(&result, Ok(outcome) if outcome.ok > 0 && outcome.failed.is_empty()) {
+            if let Some(target) = renamed_to {
+                let pane = self.panes[self.active].tab_mut();
+                pane.selected.clear();
+                pane.selected.insert(target);
+            }
         }
         let msg = match result {
             Ok(outcome) => {
@@ -1850,7 +1860,11 @@ impl App {
     /// Ask Windows for administrator rights and repeat `request` in an
     /// elevated helper process. The UAC prompt is raised from the worker
     /// thread, so the window keeps drawing while it waits.
-    fn start_elevated_transfer(&mut self, ctx: &egui::Context, request: ops::TransferRequest) {
+    fn start_elevated_job(
+        &mut self,
+        ctx: &egui::Context,
+        job: crate::elevate::ElevatedJob,
+    ) {
         if self.elevated.is_some() {
             self.toast(
                 ctx,
@@ -1866,15 +1880,14 @@ impl App {
             self.toast(ctx, lang::t(lang::Key::WaitForJob).to_string());
             return;
         }
-        let label = if request.moving {
-            lang::moving(request.items.len())
-        } else {
-            lang::copying(request.items.len())
-        };
+        let label = job.label();
+        if let crate::elevate::ElevatedJob::Rename { to, .. } = &job {
+            self.select_after_elevated = Some(to.clone());
+        }
         let (tx, rx) = std::sync::mpsc::channel();
         let repaint = ctx.clone();
         std::thread::spawn(move || {
-            let result = crate::elevate::run_elevated_transfer(&request);
+            let result = crate::elevate::run_elevated_job(&job);
             let _ = tx.send(result);
             repaint.request_repaint();
         });
@@ -2472,7 +2485,22 @@ impl App {
                                     tab.selected.insert(target);
                                 }
                                 Err(e) => {
-                                    self.toast(ctx, lang::could_not_rename(&e.to_string()))
+                                    if ops::is_permission_denied(&e)
+                                        && !crate::elevate::is_elevated()
+                                    {
+                                        // Explorer answers an access-denied
+                                        // rename with a UAC prompt. Offer the
+                                        // same elevated retry here.
+                                        self.dialog = Some(Dialog::NeedsAdmin {
+                                            job: crate::elevate::ElevatedJob::Rename {
+                                                from: path.clone(),
+                                                to: target,
+                                            },
+                                            error: e.to_string(),
+                                        });
+                                    } else {
+                                        self.toast(ctx, lang::could_not_rename(&e.to_string()))
+                                    }
                                 }
                             }
                         }
@@ -3309,12 +3337,12 @@ impl App {
         if self.job.is_some() {
             return;
         }
-        self.transfer = Some(ops::TransferRequest {
+        self.pending_job = Some(crate::elevate::ElevatedJob::Transfer(ops::TransferRequest {
             items: items.clone(),
             dest: dest.clone(),
             moving,
             policy: self.policy,
-        });
+        }));
         self.job = Some(ops::start_copy(items, dest, moving, self.policy));
     }
 
@@ -6352,6 +6380,10 @@ if std::env::var_os("FILEPILOT_EXTRACT_MENU_DEMO").is_some() {
                             items: items.clone(),
                             permanent,
                         });
+                        self.pending_job = Some(crate::elevate::ElevatedJob::Delete {
+                            items: items.clone(),
+                            permanent,
+                        });
                         self.job = Some(ops::start_delete(items, permanent));
                         close = true;
                     }
@@ -6408,18 +6440,11 @@ if std::env::var_os("FILEPILOT_EXTRACT_MENU_DEMO").is_some() {
                         close = true;
                     }
                 }
-                Dialog::NeedsAdmin {
-                    items,
-                    dest,
-                    moving,
-                    policy,
-                    error,
-                } => {
-                    let items = items.clone();
-                    let dest = dest.clone();
-                    let moving = *moving;
-                    let policy = *policy;
+                Dialog::NeedsAdmin { job, error } => {
+                    let job = job.clone();
                     let error = error.clone();
+                    let items = job.paths();
+                    let message = job.message();
                     let mut go = false;
                     let mut win_open = true;
                     let names: Vec<String> = items
@@ -6439,11 +6464,7 @@ if std::env::var_os("FILEPILOT_EXTRACT_MENU_DEMO").is_some() {
                         [340.0, 200.0],
                     )
                     .show(ctx, |ui| {
-                        ui.label(lang::needs_admin_message(
-                            moving,
-                            &pretty_path(&dest),
-                            items.len(),
-                        ));
+                        ui.label(message);
                         ui.add_space(4.0);
                         ui.label(
                             egui::RichText::new(lang::bi(
@@ -6487,13 +6508,7 @@ if std::env::var_os("FILEPILOT_EXTRACT_MENU_DEMO").is_some() {
                         go = true;
                     }
                     if go {
-                        let request = ops::TransferRequest {
-                            items,
-                            dest,
-                            moving,
-                            policy,
-                        };
-                        self.start_elevated_transfer(ctx, request);
+                        self.start_elevated_job(ctx, job);
                         close = true;
                     }
                 }
@@ -8659,7 +8674,8 @@ mod pane_tests {
             pending_rename: None,
             ime_composing: false,
             reveal_after_job: None,
-            transfer: None,
+            pending_job: None,
+            select_after_elevated: None,
             elevated: None,
             instance: None,
             fast_index: crate::fast_search::FastIndexStore::new(),
@@ -9537,6 +9553,61 @@ mod pane_tests {
         assert_eq!(s.text_buf, "three");
         s.set_chapter(99);
         assert_eq!(s.chapter, 2, "out-of-range chapters clamp");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The shared elevation dialog describes delete and rename jobs with their
+    /// own wording and still offers the same UAC retry button.
+    #[test]
+    fn needs_admin_dialog_describes_delete_and_rename_jobs() {
+        let dir = temp_folder("needs-admin-dialog");
+        let mut app = app_with(dir.clone(), dir.clone());
+        let ctx = egui::Context::default();
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1200.0, 800.0));
+        for job in [
+            crate::elevate::ElevatedJob::Delete {
+                items: vec![dir.join("locked.txt")],
+                permanent: true,
+            },
+            crate::elevate::ElevatedJob::Rename {
+                from: dir.join("locked.txt"),
+                to: dir.join("new.txt"),
+            },
+        ] {
+            let message = job.message();
+            app.dialog = Some(Dialog::NeedsAdmin {
+                job,
+                error: "拒绝访问".into(),
+            });
+            let mut input = egui::RawInput {
+                screen_rect: Some(screen),
+                ..Default::default()
+            };
+            let mut actions = Vec::new();
+            // egui lays out a window over a couple of frames.
+            for _ in 0..3 {
+                let _ = ctx.run(input.clone(), |c| app.dialogs(c, &mut actions));
+            }
+            input.time = Some(1.0);
+            let output = ctx.run(input, |c| app.dialogs(c, &mut actions));
+            let texts: Vec<String> = output
+                .shapes
+                .iter()
+                .filter_map(|s| match &s.shape {
+                    egui::epaint::Shape::Text(t) => Some(t.galley.job.text.clone()),
+                    _ => None,
+                })
+                .collect();
+            assert!(
+                texts.iter().any(|t| t.contains(&message)),
+                "elevation dialog should explain {message}; got {texts:?}"
+            );
+            assert!(
+                texts.iter().any(|t| t.contains("以管理员身份重试")),
+                "elevation dialog should offer the UAC retry button"
+            );
+            assert!(matches!(app.dialog, Some(Dialog::NeedsAdmin { .. })));
+        }
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

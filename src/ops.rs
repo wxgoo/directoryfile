@@ -590,65 +590,89 @@ extern "system" {
     ) -> isize;
 }
 
-pub fn start_delete(items: Vec<PathBuf>, permanent: bool) -> Job {
-    let label = crate::lang::deleting(items.len());
-    spawn(label, move |tx, cancel| {
-        let total = items.len();
-        let mut ok = 0usize;
-        let mut failed = Vec::new();
-        let remaining: Vec<PathBuf>;
-        if permanent {
-            let refused = crate::trash::delete_permanently(&items);
-            ok += items.len() - refused.len();
-            remaining = refused;
-        } else {
-            let refused = crate::trash::send_to_recycle_bin(&items);
-            ok += items.len() - refused.len();
-            remaining = refused;
+/// What a delete attempt produced, including the items Windows refused with
+/// "access denied" so an elevated helper can retry just those.
+#[derive(Debug, Default)]
+pub struct DeleteOutcome {
+    pub ok: usize,
+    pub failed: Vec<String>,
+    pub denied: Vec<PathBuf>,
+}
+
+/// Delete `items` either to the Recycle Bin or for good. Shared by the normal
+/// delete job and the elevated helper so both follow the same shell-first
+/// strategy and report permission denials the same way.
+pub fn delete_items(
+    items: &[PathBuf],
+    permanent: bool,
+    cancel: &AtomicBool,
+    mut progress: impl FnMut(usize, usize, String),
+) -> DeleteOutcome {
+    let total = items.len();
+    let mut outcome = DeleteOutcome::default();
+    let remaining: Vec<PathBuf> = if permanent {
+        let refused = crate::trash::delete_permanently(items);
+        outcome.ok += items.len() - refused.len();
+        refused
+    } else {
+        let refused = crate::trash::send_to_recycle_bin(items);
+        outcome.ok += items.len() - refused.len();
+        refused
+    };
+    for (n, src) in remaining.iter().enumerate() {
+        if cancel.load(Ordering::Relaxed) {
+            break;
         }
-        for (n, src) in remaining.iter().enumerate() {
-            if cancel.load(Ordering::Relaxed) {
-                break;
-            }
-            let name = src
-                .file_name()
-                .map(|s| s.to_string_lossy().to_string())
-                .unwrap_or_default();
-            let _ = tx.send(JobEvent::Progress {
-                done: n,
-                total,
-                current: name.clone(),
-            });
-            let r = if src.is_dir() {
-                fs::remove_dir_all(src)
-            } else {
-                fs::remove_file(src)
-            };
-            match r {
-                Ok(_) => ok += 1,
-                Err(e) => {
-                    let cleared = clear_readonly(src);
-                    let again = if src.is_dir() {
-                        fs::remove_dir_all(src)
-                    } else {
-                        fs::remove_file(src)
-                    };
-                    match again {
-                        Ok(_) => ok += 1,
-                        Err(_) => {
-                            if cleared {
-                                failed.push(format!("{name}: {e}"));
-                            } else {
-                                failed.push(format!("{name}: {e}"));
-                            }
+        let name = src
+            .file_name()
+            .map(|s| s.to_string_lossy().to_string())
+            .unwrap_or_default();
+        progress(n, total, name.clone());
+        let r = if src.is_dir() {
+            fs::remove_dir_all(src)
+        } else {
+            fs::remove_file(src)
+        };
+        match r {
+            Ok(_) => outcome.ok += 1,
+            Err(e) => {
+                let _ = clear_readonly(src);
+                let again = if src.is_dir() {
+                    fs::remove_dir_all(src)
+                } else {
+                    fs::remove_file(src)
+                };
+                match again {
+                    Ok(_) => outcome.ok += 1,
+                    Err(final_err) => {
+                        if is_permission_denied(&e) || is_permission_denied(&final_err) {
+                            outcome.denied.push(src.clone());
                         }
+                        outcome.failed.push(format!("{name}: {final_err}"));
                     }
                 }
             }
         }
+    }
+    outcome
+}
+
+pub fn start_delete(items: Vec<PathBuf>, permanent: bool) -> Job {
+    let label = crate::lang::deleting(items.len());
+    spawn(label, move |tx, cancel| {
+        let outcome = delete_items(&items, permanent, cancel, |done, total, current| {
+            let _ = tx.send(JobEvent::Progress {
+                done,
+                total,
+                current,
+            });
+        });
+        if !outcome.denied.is_empty() {
+            let _ = tx.send(JobEvent::NeedsAdmin(outcome.denied));
+        }
         let _ = tx.send(JobEvent::Done {
-            ok,
-            failed,
+            ok: outcome.ok,
+            failed: outcome.failed,
             cancelled: cancel.load(Ordering::Relaxed),
         });
     })
@@ -1499,6 +1523,22 @@ mod tests {
         fs::create_dir(dir.join("demo")).unwrap();
         let first = unique_dir(&dir, "demo");
         assert_eq!(first, dir.join("demo (2)"));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// The shared delete engine used by both the normal job and the elevated
+    /// helper reports successes and permission denials distinctly.
+    #[test]
+    fn delete_items_reports_success_and_no_denied_items() {
+        let dir = temp_dir("delete-items");
+        let file = dir.join("a.txt");
+        fs::write(&file, b"a").unwrap();
+        let cancel = AtomicBool::new(false);
+        let outcome = super::delete_items(&[file.clone()], true, &cancel, |_, _, _| {});
+        assert_eq!(outcome.ok, 1);
+        assert!(outcome.failed.is_empty(), "{:?}", outcome.failed);
+        assert!(outcome.denied.is_empty(), "{:?}", outcome.denied);
+        assert!(!file.exists());
         let _ = fs::remove_dir_all(&dir);
     }
 }
