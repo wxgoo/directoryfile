@@ -1906,6 +1906,23 @@ impl App {
         self.toast = Some((msg, ctx.input(|i| i.time)));
     }
 
+    /// Add or remove one folder from the sidebar bookmarks and persist the list.
+    /// Shared by the Ctrl+B shortcut (active pane) and the navigation-tree menu
+    /// (any folder the user right-clicked).
+    fn toggle_bookmark(&mut self, ctx: &egui::Context, path: std::path::PathBuf) {
+        let added = crate::bookmarks::toggle(&mut self.bookmarks, &path);
+        crate::bookmarks::save(&self.bookmarks);
+        self.toast(
+            ctx,
+            if added {
+                lang::bi("已加入书签", "Bookmark added")
+            } else {
+                lang::bi("已取消书签", "Bookmark removed")
+            }
+            .to_string(),
+        );
+    }
+
     fn job_running(&self) -> bool {
         self.job.is_some()
     }
@@ -1983,6 +2000,7 @@ impl App {
             Action::CopyPaneLeftToRight => ("Clone display", "left -> right".into()),
             Action::CopyPaneRightToLeft => ("Clone display", "right -> left".into()),
             Action::ToggleBookmark => ("Bookmark", dir(self.active)),
+            Action::ToggleBookmarkPath(p) => ("Bookmark", pretty_path(p)),
             Action::RunUserCommand(i) => (
                 "User command",
                 self.user_commands
@@ -2307,16 +2325,17 @@ impl App {
             }
             Action::ToggleBookmark => {
                 let dir = self.panes[self.active].tab().path.clone();
-                let added = crate::bookmarks::toggle(&mut self.bookmarks, &dir);
-                crate::bookmarks::save(&self.bookmarks);
+                self.toggle_bookmark(ctx, dir);
+            }
+            Action::ToggleBookmarkPath(path) => {
+                self.toggle_bookmark(ctx, path);
+            }
+            Action::ForgetQuickAccess(path) => {
+                self.quick_access.retain(|p| !crate::ui::tree_same(p, &path));
+                crate::model::forget_dir(&path);
                 self.toast(
                     ctx,
-                    if added {
-                        lang::bi("已加入书签", "Bookmark added")
-                    } else {
-                        lang::bi("已取消书签", "Bookmark removed")
-                    }
-                    .to_string(),
+                    lang::bi("已从快速访问移除", "Removed from Quick access").to_string(),
                 );
             }
             Action::BatchRename(items) => {

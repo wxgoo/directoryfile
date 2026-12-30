@@ -983,6 +983,21 @@ pub fn remember_dir(path: &Path) {
     remember_dir_to(path, &recent_dir_file());
 }
 
+/// Forget one folder: Explorer's "Remove from Quick access" on a navigation
+/// tree entry. Writes the remaining list back so it stays gone next launch.
+pub fn forget_dir(path: &Path) {
+    forget_dir_to(path, &recent_dir_file());
+}
+
+fn forget_dir_to(path: &Path, file: &Path) {
+    let mut dirs = read_recent_from(file);
+    let before = dirs.len();
+    dirs.retain(|p| folder_key(p) != folder_key(path));
+    if dirs.len() != before {
+        write_recent_to(&dirs, file);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

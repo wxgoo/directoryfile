@@ -17,7 +17,7 @@ figcaption { margin-top: 8px; font-size: 13px; color: #667; }
 </head>
 <body>
 <h1>Directory File User Manual</h1>
-<p>Version 0.1.64 · A cross-platform two-pane file manager written in Rust with eframe/egui, supporting Windows, Linux (including Kylin, UOS and openEuler) and macOS. The window, lists and icons are drawn by the program itself; it does not rely on the system file manager or any external runtime.</p>
+<p>Version 0.1.65 · A cross-platform two-pane file manager written in Rust with eframe/egui, supporting Windows, Linux (including Kylin, UOS and openEuler) and macOS. The window, lists and icons are drawn by the program itself; it does not rely on the system file manager or any external runtime.</p>
 
 <h2 id="start">Getting started</h2>
 
@@ -41,7 +41,7 @@ figcaption { margin-top: 8px; font-size: 13px; color: #667; }
 </ul>
 <figure>
 <img src="manual_imgs/main.jpg" alt="Directory File main window">
-<figcaption>0.1.64 main window in the default Candy stars theme: compact icon-led top bar with Fast search next to Search; the 46 px middle column with uniformly enlarged icons, L+📁 / R+📁 directional new folder and scissors moves above five stacked →📁 / ←📁 / ⇄📁 / →⧉ / ←⧉ icons; both bottom status bars visible with free drive space</figcaption>
+<figcaption>0.1.65 main window in the default Candy stars theme: compact icon-led top bar with Fast search next to Search; the 46 px middle column with uniformly enlarged icons, L+📁 / R+📁 directional new folder and scissors moves above five stacked →📁 / ←📁 / ⇄📁 / →⧉ / ←⧉ icons; both bottom status bars visible with free drive space</figcaption>
 </figure>
 
 <h2 id="panes">Panes and navigation</h2>
@@ -53,6 +53,7 @@ figcaption { margin-top: 8px; font-size: 13px; color: #667; }
 <ul>
 <li>Every segment of the address bar is a button that jumps to that folder; the small arrow beside it lists the subfolders below.</li>
 <li>Double-click a tree node to expand and open it; clicking a drive expands only that drive and collapses the others.</li>
+<li><b>Navigation-pane context menu</b>: right-click any folder or drive for an Explorer-style menu - open, open in a new tab, expand/collapse, new folder, open terminal (cmd / PowerShell, also elevated), add/remove bookmark, remove from Quick access, copy path, rename, delete, delete permanently, properties, compress to ZIP and show in the system file manager. Every command acts on the folder that was right-clicked rather than the file pane's selection; virtual roots (Quick access, Bookmarks, This PC, Network) only offer expand/collapse and the Recycle Bin only offers "open". A Quick access entry can also be removed from the list (and the on-disk recent list), while a bookmark entry shows "remove from bookmarks".</li>
 <li><b>Quick Access</b> at the top of the tree pins the 4 most recently visited folders at startup for the whole session; it does not jump around while the program runs.</li>
 <li><b>Persistent bookmarks</b>: press <kbd>Ctrl+B</kbd> or use Go → Bookmark this folder / Remove bookmark to pin or unpin the active pane's folder under the <b>Bookmarks</b> node. Up to 100 bookmarks survive restarts, stored in <code>%APPDATA%\DirectoryFile\bookmarks.txt</code>; click one to open it in the file pane.</li>
 <li><b>Path tracing</b> highlights the full ancestor chain of the active folder and expands it automatically, matching whole path components so "UsersX" is never treated as under "Users".</li>
@@ -253,7 +254,7 @@ figcaption { margin-top: 8px; font-size: 13px; color: #667; }
 <p>Core features — dual panes, tabs, preview, batch renaming, built-in archiving and extraction, archive browsing, bookmarks, custom shortcuts, operations log and the F4 text editor — behave identically on all three platforms. Settings live in <code>%APPDATA%\DirectoryFile</code> on Windows and <code>$XDG_CONFIG_HOME/DirectoryFile</code> (default <code>~/.config/DirectoryFile</code>) on Linux and macOS.</p>
 
 <h3 id="platform-build">Linux / Xinchuang installation</h3>
-<p>Release packages for every platform ship with v0.1.64: Windows gets <code>DirectoryFile.exe</code> and <code>FilePilot-exe-win-x64.zip</code>; Linux x86_64 gets a <code>.deb</code>, <code>-linux-x86_64.tar.gz</code> and RPM spec, while Linux aarch64 gets <code>-linux-aarch64.tar.gz</code>; macOS gets arm64 / x86_64 <code>.dmg</code> and <code>.tar.gz</code> archives containing <code>DirectoryFile.app</code>; <code>DirectoryFile-src-v0.1.64.zip</code> is the single cross-platform source archive that builds on any architecture. On Linux the <code>.deb</code> installs <code>/usr/bin/directoryfile</code>, the tarball runs as-is, and on macOS the <code>.dmg</code> can be dragged into Applications.</p>
+<p>Release packages for every platform ship with v0.1.65: Windows gets <code>DirectoryFile.exe</code> and <code>FilePilot-exe-win-x64.zip</code>; Linux x86_64 gets a <code>.deb</code>, <code>-linux-x86_64.tar.gz</code> and RPM spec, while Linux aarch64 gets <code>-linux-aarch64.tar.gz</code>; macOS gets arm64 / x86_64 <code>.dmg</code> and <code>.tar.gz</code> archives containing <code>DirectoryFile.app</code>; <code>DirectoryFile-src-v0.1.65.zip</code> is the single cross-platform source archive that builds on any architecture. On Linux the <code>.deb</code> installs <code>/usr/bin/directoryfile</code>, the tarball runs as-is, and on macOS the <code>.dmg</code> can be dragged into Applications.</p>
 <p>After <code>cargo build --release</code> on the target architecture, run <code>rustc --edition 2021 -O tools/package_linux.rs -o package_linux &amp;&amp; ./package_linux</code> to produce a <code>directoryfile.desktop</code> launcher, a <code>.deb</code> package (Debian / Kylin / UOS) and <code>directoryfile.spec</code> for <code>rpmbuild -bb</code> (openEuler / Kylin RPM). The binary installs to <code>/usr/bin/directoryfile</code> and the icon to <code>/usr/share/icons/hicolor/256x256/apps/directoryfile.png</code>. Linux / macOS builds do not use the Windows auto-updater; upgrade via your package manager or by replacing the binary. Linux builds need X11 / Wayland and GTK development libraries; see README.md for the exact command.</p>
 
 <h2 id="system">System and safety</h2>

@@ -17,7 +17,7 @@ figcaption { margin-top: 8px; font-size: 13px; color: #667; }
 </head>
 <body>
 <h1>Directory File 使用手册</h1>
-<p>版本 0.1.64 · 一个用 Rust + eframe/egui 编写的跨平台双栏文件管理器，支持 Windows、Linux（含银河麒麟、统信 UOS、openEuler 等信创环境）与 macOS。窗口、列表与图标均由程序自绘，不依赖系统文件管理器，也不需要额外安装任何运行库。</p>
+<p>版本 0.1.65 · 一个用 Rust + eframe/egui 编写的跨平台双栏文件管理器，支持 Windows、Linux（含银河麒麟、统信 UOS、openEuler 等信创环境）与 macOS。窗口、列表与图标均由程序自绘，不依赖系统文件管理器，也不需要额外安装任何运行库。</p>
 
 <h2 id="start">快速开始</h2>
 
@@ -41,7 +41,7 @@ figcaption { margin-top: 8px; font-size: 13px; color: #667; }
 </ul>
 <figure>
 <img src="manual_imgs/main.jpg" alt="Directory File 主界面">
-<figcaption>默认「糖果星愿」主题下的 0.1.64 主界面：紧凑顶栏带小图例且「全盘搜索」与「搜索」相邻；46px 中栏图标统一放大、上组含 L+📁 / R+📁 定向新建与剪刀移动，正中 5 行 →📁 / ←📁 / ⇄📁 / →⧉ / ←⧉ 组合图标；左右窗格底部状态栏均完整显示并含所在盘剩余空间</figcaption>
+<figcaption>默认「糖果星愿」主题下的 0.1.65 主界面：紧凑顶栏带小图例且「全盘搜索」与「搜索」相邻；46px 中栏图标统一放大、上组含 L+📁 / R+📁 定向新建与剪刀移动，正中 5 行 →📁 / ←📁 / ⇄📁 / →⧉ / ←⧉ 组合图标；左右窗格底部状态栏均完整显示并含所在盘剩余空间</figcaption>
 </figure>
 
 <h2 id="panes">双栏与导航</h2>
@@ -53,6 +53,7 @@ figcaption { margin-top: 8px; font-size: 13px; color: #667; }
 <ul>
 <li>地址栏每一段都是可点击按钮，点击直接跳到该级目录；段旁边的小箭头展开下拉列表，列出它的直接子目录。</li>
 <li>左侧树双击节点展开并打开；点击某个磁盘只展开它，其余磁盘及其已展开子目录自动收起。</li>
+<li><b>导航树右键菜单</b>：在任意文件夹或磁盘节点上右键，可调出与资源管理器导航窗格一致的菜单——打开、在新标签页中打开、展开/折叠、新建文件夹、打开终端（cmd / PowerShell，含管理员）、加入/移除书签、从快速访问移除、复制路径、重命名、删除、永久删除、属性、压缩为 ZIP、在资源管理器中显示。所有命令都作用于右键单击的那个目录，不会误操作文件窗格里的选中项；「快速访问 / 书签 / 此电脑 / 网络」等虚拟节点只提供展开/折叠，「回收站」只提供打开。快速访问项还可「从快速访问移除」（同时写回最近目录列表），书签项显示「从书签移除」。</li>
 <li>树最上方的「快速访问」在启动时读取最近访问的 4 个目录并在整个会话中固定，运行中不跳动，重启后重新读取；点击只在文件窗格打开内容，左侧树不跳动。</li>
 <li><b>书签（持久化）</b>：按 <kbd>Ctrl+B</kbd> 或在「转到 → 收藏当前目录 / 取消收藏当前目录」收藏/取消收藏活动窗格当前目录，固定显示在左侧树「书签」节点下，重启后保留，最多 100 项，存于 <code>%APPDATA%\DirectoryFile\bookmarks.txt</code>；点击即在文件窗格打开该目录。</li>
 <li><b>路径追踪</b>：左侧树高亮当前目录的完整祖先链并自动展开，按目录组件匹配，不会把 <code>UsersX</code> 当成 <code>Users</code> 的子目录。</li>
@@ -253,7 +254,7 @@ figcaption { margin-top: 8px; font-size: 13px; color: #667; }
 <p>双栏、标签、预览、批量改名、内置压缩与解压、压缩包当目录浏览、书签、自定义快捷键、操作日志、F4 文本编辑器等核心功能在三个平台完全一致。配置文件位于 Windows 的 <code>%APPDATA%\DirectoryFile</code>，以及 Linux / macOS 的 <code>$XDG_CONFIG_HOME/DirectoryFile</code>（默认 <code>~/.config/DirectoryFile</code>）。</p>
 
 <h3 id="platform-build">Linux / 信创安装</h3>
-<p>各平台发行包随 v0.1.64 Release 一并发布：Windows 提供 <code>DirectoryFile.exe</code> 与 <code>FilePilot-exe-win-x64.zip</code>；Linux x86_64 提供 <code>.deb</code>、<code>-linux-x86_64.tar.gz</code> 与 RPM spec，Linux aarch64 提供 <code>-linux-aarch64.tar.gz</code>；macOS 提供 arm64 / x86_64 的 <code>.dmg</code> 与 <code>.tar.gz</code>（内含 <code>DirectoryFile.app</code>）；<code>DirectoryFile-src-v0.1.64.zip</code> 是跨平台同一份源码包，可在任意架构编译打包。Linux 下 <code>.deb</code> 安装后可执行文件为 <code>/usr/bin/directoryfile</code>，<code>.tar.gz</code> 解压后直接运行，macOS 可将 <code>.dmg</code> 拖入「应用程序」。</p>
+<p>各平台发行包随 v0.1.65 Release 一并发布：Windows 提供 <code>DirectoryFile.exe</code> 与 <code>FilePilot-exe-win-x64.zip</code>；Linux x86_64 提供 <code>.deb</code>、<code>-linux-x86_64.tar.gz</code> 与 RPM spec，Linux aarch64 提供 <code>-linux-aarch64.tar.gz</code>；macOS 提供 arm64 / x86_64 的 <code>.dmg</code> 与 <code>.tar.gz</code>（内含 <code>DirectoryFile.app</code>）；<code>DirectoryFile-src-v0.1.65.zip</code> 是跨平台同一份源码包，可在任意架构编译打包。Linux 下 <code>.deb</code> 安装后可执行文件为 <code>/usr/bin/directoryfile</code>，<code>.tar.gz</code> 解压后直接运行，macOS 可将 <code>.dmg</code> 拖入「应用程序」。</p>
 <p>在目标架构上执行 <code>cargo build --release</code> 后运行 <code>rustc --edition 2021 -O tools/package_linux.rs -o package_linux &amp;&amp; ./package_linux</code>，可生成 <code>directoryfile.desktop</code> 启动器、<code>.deb</code> 安装包（Debian / 银河麒麟 / 统信 UOS）以及 <code>directoryfile.spec</code>（供 <code>rpmbuild -bb</code> 构建 openEuler / 麒麟 RPM）。安装后可执行文件为 <code>/usr/bin/directoryfile</code>，图标为 <code>/usr/share/icons/hicolor/256x256/apps/directoryfile.png</code>。Linux / macOS 版不提供 Windows 自动更新，请通过发行包或手动替换二进制升级。Linux 编译需要 X11 / Wayland 与 GTK 开发库，具体命令见 README.md。</p>
 
 <h2 id="system">系统与安全</h2>

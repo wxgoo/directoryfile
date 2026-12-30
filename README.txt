@@ -14,15 +14,15 @@ Install Rust (https://rustup.rs), then in this folder:
     cargo run -- --screenshot shots/now.png
                                 # draw the window once, save it as a PNG, exit
 
-Release packages (v0.1.64)
+Release packages (v0.1.65)
 --------------------------
 Windows:   DirectoryFile.exe, FilePilot-exe-win-x64.zip
-Linux:     directoryfile_0.1.64_amd64.deb, DirectoryFile-v0.1.64-linux-x86_64.tar.gz,
-           DirectoryFile-v0.1.64-linux-aarch64.tar.gz, directoryfile-0.1.64-rpm.spec,
-           directoryfile-0.1.64.desktop
-macOS:     DirectoryFile-v0.1.64-macos-arm64.dmg / .tar.gz,
-           DirectoryFile-v0.1.64-macos-x86_64.dmg / .tar.gz (with DirectoryFile.app)
-Source:    DirectoryFile-src-v0.1.64.zip (one cross-platform source tree for all
+Linux:     directoryfile_0.1.65_amd64.deb, DirectoryFile-v0.1.65-linux-x86_64.tar.gz,
+           DirectoryFile-v0.1.65-linux-aarch64.tar.gz, directoryfile-0.1.65-rpm.spec,
+           directoryfile-0.1.65.desktop
+macOS:     DirectoryFile-v0.1.65-macos-arm64.dmg / .tar.gz,
+           DirectoryFile-v0.1.65-macos-x86_64.dmg / .tar.gz (with DirectoryFile.app)
+Source:    DirectoryFile-src-v0.1.65.zip (one cross-platform source tree for all
            architectures; includes the Rust icon and Linux packaging tools)
 
 The app only ever draws a window on request:
@@ -63,6 +63,13 @@ panel stays short. Double-clicking a tree folder reveals the child folders
 below it and opens it in the active file pane. Clicking a drive (or its
 expand arrow) expands only that drive, folding every other drive and the
 folders expanded beneath them - just like Explorer's navigation pane.
+Right-click any tree node for Explorer's navigation-pane menu: open, open in a
+new tab, expand/collapse, new folder, open terminal (cmd / PowerShell, also as
+administrator), add/remove bookmark, remove from Quick access, copy path,
+rename, delete, delete permanently, properties, compress to ZIP and show in
+the system file manager. Every command carries the folder that was clicked,
+not the file pane's selection; virtual roots only get expand/collapse and the
+Recycle Bin only gets "open".
 
 Clicking 回收站 / Recycle Bin opens a window with everything in the bins of
 every drive: the name, the path the file had, and check boxes. 还原 puts the

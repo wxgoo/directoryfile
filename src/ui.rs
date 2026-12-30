@@ -233,6 +233,12 @@ pub enum Action {
     NewFolderInPane(usize),
     /// Add or remove the active pane's current folder from the sidebar bookmarks.
     ToggleBookmark,
+    /// Add or remove an arbitrary folder (a navigation-tree node) from the
+    /// bookmarks, without changing which pane is active.
+    ToggleBookmarkPath(PathBuf),
+    /// Drop a folder from the Quick access snapshot and the on-disk recent
+    /// list (Explorer's "Remove from Quick access").
+    ForgetQuickAccess(PathBuf),
     /// Create a new file from a template in this folder.
     NewFile {
         kind: crate::new_file::NewFileKind,
@@ -3474,6 +3480,146 @@ fn tree_virtual(
     );
 }
 
+/// What a navigation-tree node can offer in its right-click menu. Virtual
+/// roots (Quick access, Bookmarks, This PC, Recycle Bin, Network) are not
+/// filesystem folders, so they must never receive file operations.
+#[derive(Clone, Copy, Default)]
+struct TreeMenuFlags {
+    is_open: bool,
+    expandable: bool,
+    real_folder: bool,
+    is_recycle: bool,
+    /// This row is one of the flat entries under Quick access.
+    from_quick_access: bool,
+    /// This row is one of the flat entries under Bookmarks.
+    from_bookmarks: bool,
+}
+
+/// The navigation pane's own context menu. Unlike `row_menu`, every command
+/// here carries the clicked folder explicitly: the tree has no selection of
+/// its own, so "the current selection" would act on an unrelated file in the
+/// file pane. This mirrors Explorer's navigation-pane menu (open, new folder,
+/// rename, delete, properties, terminal, ...).
+fn tree_menu(
+    ui: &mut egui::Ui,
+    actions: &mut Vec<Action>,
+    pane: usize,
+    path: &Path,
+    f: TreeMenuFlags,
+    bookmarks: &[PathBuf],
+) {
+    let p = || path.to_path_buf();
+    if f.is_recycle {
+        if ui
+            .button(lang::bi("打开回收站", "Open Recycle Bin"))
+            .clicked()
+        {
+            actions.push(Action::OpenRecycle);
+            menu_close(ui);
+        }
+    } else if f.real_folder {
+        if ui.button(lang::bi("打开", "Open")).clicked() {
+            actions.push(Action::Navigate(pane, p()));
+            actions.push(Action::Focus(pane));
+            menu_close(ui);
+        }
+        if ui.button(lang::t(lang::Key::OpenInNewTab)).clicked() {
+            actions.push(Action::OpenNewTab(pane, p()));
+            menu_close(ui);
+        }
+    }
+    if f.expandable {
+        let label = if f.is_open {
+            lang::bi("折叠", "Collapse")
+        } else {
+            lang::bi("展开", "Expand")
+        };
+        if ui.button(label).clicked() {
+            actions.push(Action::ToggleTreeNode(p()));
+            menu_close(ui);
+        }
+    }
+    // Virtual nodes and the Recycle Bin are not real folders: no file
+    // operations, no terminal, no archive or rename commands.
+    if !f.real_folder {
+        return;
+    }
+    ui.separator();
+    if ui.button(lang::bi("新建文件夹", "New folder")).clicked() {
+        actions.push(Action::NewFolderDialog(p()));
+        menu_close(ui);
+    }
+    terminal_menu(ui, actions, path);
+    ui.separator();
+    let in_bookmarks = crate::bookmarks::contains(bookmarks, path);
+    let bm_label = if in_bookmarks {
+        lang::bi("从书签移除", "Remove from bookmarks")
+    } else {
+        lang::bi("加入书签", "Add to bookmarks")
+    };
+    if ui.button(bm_label).clicked() {
+        actions.push(Action::ToggleBookmarkPath(p()));
+        menu_close(ui);
+    }
+    if f.from_quick_access
+        && ui
+            .button(lang::bi("从快速访问移除", "Remove from Quick access"))
+            .clicked()
+    {
+        actions.push(Action::ForgetQuickAccess(p()));
+        menu_close(ui);
+    }
+    if ui.button(lang::t(lang::Key::CopyFullPath)).clicked() {
+        actions.push(Action::CopyPath(vec![p()]));
+        menu_close(ui);
+    }
+    ui.separator();
+    if ui
+        .button(format!("{}    F2", lang::t(lang::Key::Rename)))
+        .clicked()
+    {
+        // The tree has no in-place edit field: use the rename dialog.
+        actions.push(Action::RenameDialog(vec![p()]));
+        menu_close(ui);
+    }
+    if ui
+        .button(format!("{}    Del", lang::t(lang::Key::Delete)))
+        .clicked()
+    {
+        actions.push(Action::DeleteDialog(vec![p()]));
+        menu_close(ui);
+    }
+    if ui
+        .button(format!("{}    Shift+Del", lang::bi("永久删除", "Delete Permanently")))
+        .clicked()
+    {
+        actions.push(Action::DeletePermanent(vec![p()]));
+        menu_close(ui);
+    }
+    if ui
+        .button(format!("{}    Alt+Enter", lang::bi("属性", "Properties")))
+        .clicked()
+    {
+        actions.push(Action::Properties(vec![p()]));
+        menu_close(ui);
+    }
+    ui.separator();
+    if ui
+        .button(lang::bi("压缩为 ZIP…", "Compress to ZIP..."))
+        .clicked()
+    {
+        actions.push(Action::Compress(vec![p()]));
+        menu_close(ui);
+    }
+    if ui.button(lang::t(lang::Key::ShowInFileManager)).clicked() {
+        actions.push(Action::ShellOpen(p()));
+        menu_close(ui);
+    }
+    // `from_bookmarks` is kept for the label above: a bookmark row is also a
+    // real folder, but its "remove" command is the bookmark toggle.
+    let _ = f.from_bookmarks;
+}
+
 /// Is `path` the root of one of the machine's drives (`C:\`, `D:\`, ...)?
 fn is_drive_root(path: &Path) -> bool {
     crate::drives::drives()
@@ -3686,6 +3832,31 @@ fn tree_node(
         galley,
         label_ink,
     );
+    // Explorer's navigation pane has its own right-click menu. It used to be
+    // the one part of the window with no context menu at all; the file list
+    // and the empty background both had one. Virtual roots only get the
+    // expand/collapse (or Recycle Bin open) commands, never file operations.
+    let menu_real = path.is_dir()
+        && !is_quick
+        && !is_bookmarks
+        && !model::is_this_pc(path)
+        && !model::is_recycle_bin(path)
+        && path != Path::new("\\\\ ");
+    let menu_flags = TreeMenuFlags {
+        is_open,
+        expandable,
+        real_folder: menu_real,
+        is_recycle: model::is_recycle_bin(path),
+        ..Default::default()
+    };
+    resp.context_menu(|ui| {
+        tree_menu(ui, actions, pane, path, menu_flags, bookmarks);
+    });
+    // The chevron is a separate widget covering the left edge of the row;
+    // right-clicking it has to show the same menu as the label area.
+    cresp.context_menu(|ui| {
+        tree_menu(ui, actions, pane, path, menu_flags, bookmarks);
+    });
     if is_open {
         // Quick access is a flat list of the folders picked at start-up: just
         // the last folder name, no chevron and no physical children underneath.
@@ -3702,7 +3873,7 @@ fn tree_node(
                 );
             } else {
                 for folder in quick_access {
-                    quick_access_row(ui, folder, depth + 1, current, pane, actions, salt);
+                    quick_access_row(ui, folder, depth + 1, current, pane, actions, salt, true, false, bookmarks);
                 }
             }
             return;
@@ -3719,7 +3890,7 @@ fn tree_node(
                 );
             } else {
                 for folder in bookmarks {
-                    quick_access_row(ui, folder, depth + 1, current, pane, actions, salt);
+                    quick_access_row(ui, folder, depth + 1, current, pane, actions, salt, false, true, bookmarks);
                 }
             }
             return;
@@ -3804,6 +3975,9 @@ fn quick_access_row(
     pane: usize,
     actions: &mut Vec<Action>,
     salt: &mut dyn FnMut() -> usize,
+    from_quick_access: bool,
+    from_bookmarks: bool,
+    bookmarks: &[PathBuf],
 ) {
     let _node_id = salt();
     let w = ui.available_width();
@@ -3840,6 +4014,17 @@ fn quick_access_row(
         galley,
         TEXT(),
     );
+    // Flat Quick access / Bookmarks entries get the same navigation-pane menu
+    // as the folder nodes, plus their own "remove from this list" command.
+    let flags = TreeMenuFlags {
+        real_folder: folder.is_dir(),
+        from_quick_access,
+        from_bookmarks,
+        ..Default::default()
+    };
+    resp.context_menu(|ui| {
+        tree_menu(ui, actions, pane, folder, flags, bookmarks);
+    });
     let row = resp.on_hover_text(pretty_path(folder));
     if row.clicked() {
         actions.push(Action::NavigateQuick(pane, folder.to_path_buf()));
@@ -5410,6 +5595,228 @@ mod tests {
             .map(|(_, _, k)| k.extension().to_string())
             .collect();
         assert_eq!(fired, expected, "every New submenu item must be clickable");
+    }
+
+    /// The navigation pane used to be the only part of the window without a
+    /// right-click menu. Right-clicking a folder node opens it, and must not
+    /// navigate the pane (that is what the left button is for).
+    #[test]
+    fn tree_node_right_click_opens_the_navigation_menu() {
+        use std::collections::HashSet;
+        let dir = std::env::temp_dir().join(format!(
+            "directoryfile-tree-rightclick-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("child")).unwrap();
+
+        let ctx = egui::Context::default();
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(500.0, 300.0));
+        let pos = egui::pos2(120.0, 10.0);
+        let mut open: HashSet<PathBuf> = HashSet::new();
+        let mut actions: Vec<Action> = Vec::new();
+        let mut revealed = false;
+        let mut salt_value = 0usize;
+        let mut salt = || {
+            let n = salt_value;
+            salt_value += 1;
+            n
+        };
+        let mut menu_open = false;
+        for step in 0..5u32 {
+            let mut events = vec![egui::Event::PointerMoved(pos)];
+            if step == 1 || step == 2 {
+                events.push(egui::Event::PointerButton {
+                    pos,
+                    button: egui::PointerButton::Secondary,
+                    pressed: step == 1,
+                    modifiers: Default::default(),
+                });
+            }
+            let _ = ctx.run(
+                egui::RawInput {
+                    screen_rect: Some(screen),
+                    time: Some(step as f64 * 0.1),
+                    events,
+                    ..Default::default()
+                },
+                |c| {
+                    egui::CentralPanel::default().show(c, |ui| {
+                        tree_node(
+                            ui, &dir, "folder".into(), 0, &mut open, &dir, 0, &mut actions,
+                            None, &mut revealed, TreeIcon::Folder, false, &mut salt, &[], &[],
+                        );
+                    });
+                },
+            );
+            if ctx.is_context_menu_open() {
+                menu_open = true;
+            }
+        }
+        assert!(menu_open, "right-clicking a tree node should open its menu");
+        assert!(
+            !actions.iter().any(|a| matches!(a, Action::Navigate(..))),
+            "a right-click must not navigate the pane: {actions:?}"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Render the navigation-pane menu and click at every y in a fresh
+    /// context, collecting every Action that fires. Mirrors
+    /// `fire_row_menu_actions` so the menu is tested as egui really draws it.
+    fn fire_tree_menu_actions(
+        path: &Path,
+        flags: super::TreeMenuFlags,
+        bookmarks: &[PathBuf],
+    ) -> Vec<Action> {
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(520.0, 1200.0));
+        let mut fired = Vec::new();
+        for y in (4..1000).step_by(4) {
+            let ctx = egui::Context::default();
+            let pos = egui::pos2(40.0, y as f32);
+            let mut actions: Vec<Action> = Vec::new();
+            let mut frame = |events: Vec<egui::Event>, time: f64| {
+                let input = egui::RawInput {
+                    screen_rect: Some(screen),
+                    time: Some(time),
+                    events,
+                    ..Default::default()
+                };
+                let _ = ctx.run(input, |c| {
+                    egui::CentralPanel::default().show(c, |ui| {
+                        super::tree_menu(ui, &mut actions, 0, path, flags, bookmarks);
+                    });
+                });
+            };
+            frame(vec![egui::Event::PointerMoved(pos)], 0.0);
+            frame(
+                vec![
+                    egui::Event::PointerMoved(pos),
+                    egui::Event::PointerButton {
+                        pos,
+                        button: egui::PointerButton::Primary,
+                        pressed: true,
+                        modifiers: Default::default(),
+                    },
+                ],
+                0.01,
+            );
+            frame(
+                vec![
+                    egui::Event::PointerMoved(pos),
+                    egui::Event::PointerButton {
+                        pos,
+                        button: egui::PointerButton::Primary,
+                        pressed: false,
+                        modifiers: Default::default(),
+                    },
+                ],
+                0.02,
+            );
+            fired.extend(actions);
+        }
+        fired
+    }
+
+    #[test]
+    fn tree_menu_commands_carry_the_right_clicked_folder() {
+        let dir = std::env::temp_dir();
+        let flags = super::TreeMenuFlags {
+            is_open: true,
+            expandable: true,
+            real_folder: true,
+            from_quick_access: true,
+            ..Default::default()
+        };
+        let fired = fire_tree_menu_actions(&dir, flags, &[]);
+        let names: Vec<String> = fired
+            .iter()
+            .map(|a| {
+                let s = format!("{a:?}");
+                s.split(['(', '{']).next().unwrap_or(&s).trim().to_string()
+            })
+            .collect();
+        for want in [
+            "Navigate",
+            "OpenNewTab",
+            "ToggleTreeNode",
+            "NewFolderDialog",
+            "ToggleBookmarkPath",
+            "ForgetQuickAccess",
+            "CopyPath",
+            "RenameDialog",
+            "DeleteDialog",
+            "DeletePermanent",
+            "Properties",
+            "Compress",
+            "ShellOpen",
+        ] {
+            assert!(names.iter().any(|n| n == want), "missing {want}: {names:?}");
+        }
+        // The tree has no selection of its own: every file operation must
+        // carry the clicked folder, never an empty "use the selection" list.
+        for a in &fired {
+            match a {
+                Action::DeleteDialog(items)
+                | Action::DeletePermanent(items)
+                | Action::RenameDialog(items)
+                | Action::Properties(items)
+                | Action::Compress(items)
+                | Action::CopyPath(items) => {
+                    assert_eq!(items, &vec![dir.clone()], "wrong target: {a:?}");
+                }
+                Action::NewFolderDialog(p)
+                | Action::ToggleBookmarkPath(p)
+                | Action::ForgetQuickAccess(p)
+                | Action::ShellOpen(p)
+                | Action::ToggleTreeNode(p) => assert_eq!(p, &dir, "wrong target: {a:?}"),
+                Action::Navigate(0, p) | Action::OpenNewTab(0, p) => {
+                    assert_eq!(p, &dir, "wrong target: {a:?}")
+                }
+                _ => {}
+            }
+        }
+    }
+
+    #[test]
+    fn tree_menu_on_virtual_nodes_offers_no_file_operations() {
+        let virtual_path = PathBuf::from(crate::model::THIS_PC);
+        let flags = super::TreeMenuFlags {
+            expandable: true,
+            ..Default::default()
+        };
+        let fired = fire_tree_menu_actions(&virtual_path, flags, &[]);
+        assert!(
+            fired.iter().any(|a| matches!(a, Action::ToggleTreeNode(p) if p == &virtual_path)),
+            "a virtual root should still be expandable: {fired:?}"
+        );
+        for a in &fired {
+            assert!(
+                !matches!(
+                    a,
+                    Action::DeleteDialog(_)
+                        | Action::DeletePermanent(_)
+                        | Action::RenameDialog(_)
+                        | Action::Compress(_)
+                        | Action::Properties(_)
+                ),
+                "a virtual root must not get file operations: {a:?}"
+            );
+        }
+        let recycle = PathBuf::from(crate::model::RECYCLE_BIN);
+        let flags = super::TreeMenuFlags {
+            is_recycle: true,
+            ..Default::default()
+        };
+        let fired = fire_tree_menu_actions(&recycle, flags, &[]);
+        assert!(
+            fired.iter().any(|a| matches!(a, Action::OpenRecycle)),
+            "the Recycle Bin node should open the bin: {fired:?}"
+        );
+        assert!(
+            !fired.iter().any(|a| matches!(a, Action::DeleteDialog(_) | Action::RenameDialog(_))),
+            "the Recycle Bin node is not a folder: {fired:?}"
+        );
     }
 }
 

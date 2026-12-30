@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Existing release tag to build packages for (e.g. v0.1.64)"
+        description: "Existing release tag to build packages for (e.g. v0.1.65)"
         required: false
         default: ""
 
