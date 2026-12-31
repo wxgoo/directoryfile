@@ -1311,7 +1311,9 @@ pub fn sha256_bytes(data: &[u8]) -> [u8; 32] {
 pub fn sha256_file(path: &Path) -> Option<[u8; 32]> {
     let mut f = fs::File::open(path).ok()?;
     let mut h = Sha256::new();
-    let mut buf = [0u8; 1 << 20];
+    // Heap buffer: the Windows GUI main thread has only a 1 MiB stack,
+    // and a 1 MiB stack array overflows it inside WndProc (0xc000041d).
+    let mut buf = vec![0u8; 64 * 1024];
     loop {
         match f.read(&mut buf) {
             Ok(0) => break,
@@ -1481,6 +1483,24 @@ mod tests {
             hex(sha256_bytes(b"")),
             "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
         );
+    }
+
+    #[test]
+    fn sha256_file_fits_on_a_1mib_windows_gui_stack() {
+        let root = temp_root("sha_stack");
+        let path = root.join("data.bin");
+        let payload: Vec<u8> = (0..200_000).map(|i| (i % 251) as u8).collect();
+        fs::write(&path, &payload).unwrap();
+        let expected = sha256_bytes(&payload);
+        // The Windows GUI main thread reserves only 1 MiB of stack. A 1 MiB
+        // stack buffer here overflows it inside WndProc (0xc000041d).
+        std::thread::Builder::new()
+            .stack_size(1 << 20)
+            .spawn(move || assert_eq!(sha256_file(&path), Some(expected)))
+            .unwrap()
+            .join()
+            .unwrap();
+        let _ = fs::remove_dir_all(&root);
     }
 
     #[test]

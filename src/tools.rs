@@ -45,6 +45,12 @@ pub fn dialog_size(ctx: &egui::Context, design: [f32; 2], min: [f32; 2]) -> (Vec
     (default, minimum, available)
 }
 
+/// Opaque frame for tool/dialog windows so translucent themes never let the
+/// main window's content bleed through.
+pub fn dialog_frame(ctx: &egui::Context) -> egui::Frame {
+    egui::Frame::window(&ctx.style()).fill(crate::theme::current().bg_window.to_opaque())
+}
+
 pub fn constrain_window<'w>(
     window: egui::Window<'w>,
     ctx: &egui::Context,
@@ -52,8 +58,8 @@ pub fn constrain_window<'w>(
     minimum: Vec2,
     available: egui::Rect,
 ) -> egui::Window<'w> {
-    let _ = ctx;
     window
+        .frame(dialog_frame(ctx))
         .default_size(default)
         .min_size(minimum)
         .max_size(available.size())

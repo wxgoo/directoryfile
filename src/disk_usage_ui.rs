@@ -71,6 +71,21 @@ fn row_rect(r: Rect, h: f32) -> Rect {
     Rect::from_min_size(r.min, Vec2::new(r.width(), h))
 }
 
+/// Split a row into fixed fractional columns so headers and cells line up.
+fn column_rects(r: Rect, fracs: &[f32]) -> Vec<Rect> {
+    let mut out = Vec::with_capacity(fracs.len());
+    let mut x = r.left();
+    for &f in fracs {
+        let w = r.width() * f;
+        out.push(Rect::from_min_max(
+            egui::pos2(x, r.top()),
+            egui::pos2(x + w, r.bottom()),
+        ));
+        x += w;
+    }
+    out
+}
+
 fn fmt_mtime(secs: u64) -> String {
     if secs == 0 {
         return String::new();
@@ -97,24 +112,24 @@ fn layout_row(row: &[(usize, f64)], rem: &mut Rect, out: &mut Vec<TreemapRect>) 
     if sum <= 0.0 || rem.width() <= 0.0 || rem.height() <= 0.0 {
         return;
     }
-    // Rows run along the *short* side of the remaining rectangle, so the
-    // aspect-ratio test in `worst_aspect` uses the same `side`.
+    // `v` is in pixel-area units here. A row fills the *short* side of `rem`
+    // and its thickness runs along the long side.
     let horizontal = rem.width() < rem.height();
-    let side = rem.width().min(rem.height()) as f64;
-    let thickness = (sum / side) as f32;
+    let short = rem.width().min(rem.height()) as f64;
+    let thickness = (sum / short) as f32;
     let mut x = rem.left();
     let mut y = rem.top();
     for &(id, v) in row {
         let frac = (v / sum) as f32;
         let r = if horizontal {
-            let h = rem.height() * frac;
-            let r = Rect::from_min_size(egui::pos2(x, y), Vec2::new(rem.width(), h));
-            y += h;
+            let w = rem.width() * frac;
+            let r = Rect::from_min_size(egui::pos2(x, y), Vec2::new(w, thickness));
+            x += w;
             r
         } else {
-            let w = rem.width() * frac;
-            let r = Rect::from_min_size(egui::pos2(x, y), Vec2::new(w, rem.height()));
-            x += w;
+            let h = rem.height() * frac;
+            let r = Rect::from_min_size(egui::pos2(x, y), Vec2::new(thickness, h));
+            y += h;
             r
         };
         out.push(TreemapRect { id, rect: r });
@@ -133,6 +148,8 @@ fn layout_row(row: &[(usize, f64)], rem: &mut Rect, out: &mut Vec<TreemapRect>) 
 }
 
 /// Squarified treemap layout: larger values get larger, near-square rectangles.
+/// Values are normalized to the pixel area before layout so `sum / short` is a
+/// thickness in pixels rather than raw bytes.
 pub fn squarify(items: &[(usize, f64)], area: Rect) -> Vec<TreemapRect> {
     let mut sorted: Vec<(usize, f64)> = items
         .iter()
@@ -140,6 +157,15 @@ pub fn squarify(items: &[(usize, f64)], area: Rect) -> Vec<TreemapRect> {
         .filter(|(_, v)| *v > 0.0 && v.is_finite())
         .collect();
     sorted.sort_by(|a, b| b.1.total_cmp(&a.1));
+    let total: f64 = sorted.iter().map(|(_, v)| v).sum();
+    let pixels = area.width() as f64 * area.height() as f64;
+    if total <= 0.0 || pixels <= 0.0 {
+        return Vec::new();
+    }
+    let scale = pixels / total;
+    for (_, v) in &mut sorted {
+        *v *= scale;
+    }
     let mut out = Vec::with_capacity(sorted.len());
     let mut rem = area;
     let mut row: Vec<(usize, f64)> = Vec::new();
@@ -452,7 +478,8 @@ impl DiskUsageDialog {
             }
         }
         if items.is_empty() {
-            ui.centered_and_justified(|ui| {
+            ui.horizontal(|ui| {
+                ui.add_space(12.0);
                 ui.label(
                     egui::RichText::new(bi(
                         "当前目录没有可显示的占用；可切换「文件夹」或清除过滤条件",
@@ -553,16 +580,22 @@ impl DiskUsageDialog {
         }
     }
 
-    fn sort_header(&mut self, ui: &mut egui::Ui, key: SortKey, label: &str) {
+    fn sort_header(&mut self, ui: &mut egui::Ui, r: Rect, key: SortKey, label: &str) {
         let arrow = if self.sort == key {
             if self.asc { " ▲" } else { " ▼" }
         } else {
             ""
         };
-        if ui
-            .small_button(format!("{label}{arrow}"))
-            .clicked()
-        {
+        let mut clicked = false;
+        ui.allocate_ui_at_rect(r.shrink2(Vec2::new(2.0, 0.0)), |ui| {
+            if ui
+                .small_button(format!("{label}{arrow}"))
+                .clicked()
+            {
+                clicked = true;
+            }
+        });
+        if clicked {
             if self.sort == key {
                 self.asc = !self.asc;
             } else {
@@ -578,18 +611,20 @@ impl DiskUsageDialog {
         };
         let mut open_to_focus: Option<usize> = None;
         let mut open_file: Option<usize> = None;
+        // Fixed columns: Name | Share/Bar | Size | Allocated | Modified
+        const FRACS: [f32; 5] = [0.34, 0.16, 0.12, 0.12, 0.26];
         egui::ScrollArea::vertical().auto_shrink([false; 2]).show(ui, |ui| {
-            // Header row.
-            ui.horizontal(|ui| {
-                ui.add_space(22.0);
-                let w = ui.available_width();
-                self.sort_header(ui, SortKey::Name, bi("名称", "Name"));
-                let _ = ui.add_sized([w * 0.24, 20.0], egui::Label::new(""));
-                self.sort_header(ui, SortKey::Size, bi("大小", "Size"));
-                let _ = ui.add_sized([w * 0.18, 20.0], egui::Label::new(""));
-                self.sort_header(ui, SortKey::Allocated, bi("占用", "Allocated"));
-                let _ = ui.add_sized([w * 0.12, 20.0], egui::Label::new(""));
-                self.sort_header(ui, SortKey::Modified, bi("修改时间", "Modified"));
+            let header = row_rect(ui.available_rect_before_wrap(), 22.0);
+            let cols = column_rects(header, &FRACS);
+            ui.allocate_ui_at_rect(header, |ui| {
+                self.sort_header(ui, cols[0], SortKey::Name, bi("名称", "Name"));
+                let share = ui.allocate_ui_at_rect(cols[1].shrink2(Vec2::new(2.0, 0.0)), |ui| {
+                    ui.label(egui::RichText::new(bi("占比", "Share")).small().strong());
+                });
+                let _ = share;
+                self.sort_header(ui, cols[2], SortKey::Size, bi("大小", "Size"));
+                self.sort_header(ui, cols[3], SortKey::Allocated, bi("占用", "Allocated"));
+                self.sort_header(ui, cols[4], SortKey::Modified, bi("修改时间", "Modified"));
             });
             ui.separator();
             let mut stack: Vec<(usize, usize)> = vec![(0, 0)]; // (id, depth)
@@ -615,114 +650,93 @@ impl DiskUsageDialog {
                     count += 1;
                     let e = &snap.entries[kid];
                     let is_open = self.tree_open.contains(&kid);
-                    let (row, arrow_rect, arrow_clicked) = ui.horizontal(|ui| {
-                        ui.add_space(depth as f32 * 14.0);
+                    let full = row_rect(ui.available_rect_before_wrap(), 20.0);
+                    let row = ui.interact(full, ui.id().with(("du_row", kid)), Sense::click());
+                    let bg = if self.selected.contains(&kid) {
+                        crate::theme::current().sel_active
+                    } else if row.hovered() {
+                        ROW_ALT()
+                    } else {
+                        Color32::TRANSPARENT
+                    };
+                    ui.painter().rect_filled(full, cr(0), bg);
+                    let cols = column_rects(full, &FRACS);
+                    let name_color = self.entry_color(kid);
+                    let mut arrow_clicked = false;
+                    ui.allocate_ui_at_rect(cols[0].shrink2(Vec2::new(2.0, 0.0)), |ui| {
                         ui.horizontal(|ui| {
-                            let arrow = if e.is_dir {
-                                let (r, arrow_resp) = ui.allocate_exact_size(
-                                    Vec2::new(16.0, 20.0),
+                            ui.add_space((depth as f32 * 12.0).min(cols[0].width() * 0.4));
+                            if e.is_dir {
+                                let (r, resp) = ui.allocate_exact_size(
+                                    Vec2::new(14.0, 20.0),
                                     Sense::click(),
                                 );
-                                let txt = if is_open { "▾" } else { "▸" };
                                 ui.painter().text(
                                     r.center(),
                                     Align2::CENTER_CENTER,
-                                    txt,
+                                    if is_open { "▾" } else { "▸" },
                                     FontId::proportional(11.0),
                                     TEXT_DIM(),
                                 );
-                                (r, arrow_resp.clicked())
+                                arrow_clicked = resp.clicked();
                             } else {
-                                let (r, _) = ui.allocate_exact_size(
-                                    Vec2::new(16.0, 20.0),
-                                    Sense::hover(),
-                                );
-                                (r, false)
-                            };
-                            let row = ui.interact(
-                                row_rect(ui.available_rect_before_wrap(), 20.0),
-                                ui.id().with(("du_row", kid)),
-                                Sense::click(),
+                                ui.add_space(14.0);
+                            }
+                            ui.label(
+                                egui::RichText::new(&e.name)
+                                    .small()
+                                    .color(name_color),
                             );
-                            let bg = if self.selected.contains(&kid) {
-                                crate::theme::current().sel_active
-                            } else if row.hovered() {
-                                ROW_ALT()
-                            } else {
-                                Color32::TRANSPARENT
-                            };
-                            ui.painter()
-                                .rect_filled(row.rect, cr(0), bg);
-                            let full = row.rect;
-                            ui.allocate_ui_at_rect(full, |ui| {
-                                ui.horizontal(|ui| {
-                                    let w = full.width();
-                                    let name_w = (w * 0.34).max(140.0);
-                                    let name_color = self.entry_color(kid);
-                                    ui.label(
-                                        egui::RichText::new(&e.name)
-                                            .small()
-                                            .color(name_color),
-                                    );
-                                    let bar_w = (w * 0.18).clamp(30.0, 180.0);
-                                    let (bar_r, _) = ui.allocate_exact_size(
-                                        Vec2::new(bar_w, 12.0),
-                                        Sense::hover(),
-                                    );
-                                    let pct = self.percent(e.size);
-                                    let frac = snap
-                                        .total_size()
-                                        .max(1)
-                                        .min(u64::MAX);
-                                    let ratio =
-                                        (e.size as f64 / frac as f64).clamp(0.0, 1.0) as f32;
-                                    ui.painter().rect_filled(
-                                        bar_r,
-                                        cr(2),
-                                        crate::theme::current().accent_soft,
-                                    );
-                                    if ratio > 0.001 {
-                                        ui.painter().rect_filled(
-                                            Rect::from_min_size(
-                                                bar_r.min,
-                                                Vec2::new((bar_w * ratio).max(2.0), 12.0),
-                                            ),
-                                            cr(2),
-                                            name_color,
-                                        );
-                                    }
-                                    ui.label(
-                                        egui::RichText::new(pct)
-                                            .small()
-                                            .color(TEXT_DIM())
-                                            .monospace(),
-                                    );
-                                    ui.label(
-                                        egui::RichText::new(format_size_auto(e.size))
-                                            .small()
-                                            .monospace(),
-                                    );
-                                    let _ = name_w;
-                                    if ui.available_width() > 110.0 {
-                                        ui.label(
-                                            egui::RichText::new(format_size_auto(e.allocated))
-                                                .small()
-                                                .color(TEXT_DIM())
-                                                .monospace(),
-                                        );
-                                    }
-                                    if ui.available_width() > 120.0 {
-                                        ui.label(
-                                            egui::RichText::new(fmt_mtime(e.modified))
-                                                .small()
-                                                .color(TEXT_DIM()),
-                                        );
-                                    }
-                                });
-                            });
-                            (row, arrow.0, arrow.1)
-                        }).inner
-                    }).inner;
+                        });
+                    });
+                    ui.allocate_ui_at_rect(cols[1].shrink2(Vec2::new(2.0, 0.0)), |ui| {
+                        ui.horizontal(|ui| {
+                            let bar_w = (cols[1].width() - 56.0).max(8.0);
+                            let (bar_r, _) =
+                                ui.allocate_exact_size(Vec2::new(bar_w, 12.0), Sense::hover());
+                            let total = snap.total_size().max(1);
+                            let ratio = (e.size as f64 / total as f64).clamp(0.0, 1.0) as f32;
+                            ui.painter().rect_filled(
+                                bar_r,
+                                cr(2),
+                                crate::theme::current().accent_soft,
+                            );
+                            if ratio > 0.001 {
+                                ui.painter().rect_filled(
+                                    Rect::from_min_size(
+                                        bar_r.min,
+                                        Vec2::new((bar_w * ratio).max(2.0), 12.0),
+                                    ),
+                                    cr(2),
+                                    name_color,
+                                );
+                            }
+                            ui.label(
+                                egui::RichText::new(self.percent(e.size))
+                                    .small()
+                                    .color(TEXT_DIM())
+                                    .monospace(),
+                            );
+                        });
+                    });
+                    ui.allocate_ui_at_rect(cols[2].shrink2(Vec2::new(2.0, 0.0)), |ui| {
+                        ui.label(egui::RichText::new(format_size_auto(e.size)).small().monospace());
+                    });
+                    ui.allocate_ui_at_rect(cols[3].shrink2(Vec2::new(2.0, 0.0)), |ui| {
+                        ui.label(
+                            egui::RichText::new(format_size_auto(e.allocated))
+                                .small()
+                                .color(TEXT_DIM())
+                                .monospace(),
+                        );
+                    });
+                    ui.allocate_ui_at_rect(cols[4].shrink2(Vec2::new(2.0, 0.0)), |ui| {
+                        ui.label(
+                            egui::RichText::new(fmt_mtime(e.modified))
+                                .small()
+                                .color(TEXT_DIM()),
+                        );
+                    });
                     if arrow_clicked {
                         if e.is_dir {
                             if is_open {
@@ -752,7 +766,6 @@ impl DiskUsageDialog {
                     row.context_menu(|ui| {
                         self.entry_menu(ui, kid, out);
                     });
-                    let _ = arrow_rect;
                     if e.is_dir && is_open {
                         stack.push((kid, depth + 1));
                     }
@@ -776,30 +789,28 @@ impl DiskUsageDialog {
         };
         let filter = self.expr();
         let ids = disk_usage::top_files(&snap, 1000, &filter);
+        // Fixed columns: Name | Path | Size | Allocated | Modified
+        const FRACS: [f32; 5] = [0.24, 0.36, 0.11, 0.11, 0.18];
         egui::ScrollArea::vertical().auto_shrink([false; 2]).show(ui, |ui| {
-            ui.horizontal(|ui| {
-                ui.add_space(8.0);
-                ui.label(
-                    egui::RichText::new(bi("名称", "Name"))
-                        .small()
-                        .strong(),
-                );
-                let w = ui.available_width();
-                ui.add_sized([w * 0.36, 16.0], egui::Label::new(""));
-                ui.label(egui::RichText::new(bi("大小", "Size")).small().strong());
-                ui.add_sized([w * 0.16, 16.0], egui::Label::new(""));
-                ui.label(egui::RichText::new(bi("占用", "Allocated")).small().strong());
-                ui.add_sized([w * 0.14, 16.0], egui::Label::new(""));
-                ui.label(egui::RichText::new(bi("修改时间", "Modified")).small().strong());
-            });
+            let header = row_rect(ui.available_rect_before_wrap(), 22.0);
+            let cols = column_rects(header, &FRACS);
+            let labels = [
+                bi("名称", "Name"),
+                bi("所在文件夹", "Folder"),
+                bi("大小", "Size"),
+                bi("占用", "Allocated"),
+                bi("修改时间", "Modified"),
+            ];
+            for (r, label) in cols.iter().zip(labels.iter()) {
+                ui.allocate_ui_at_rect(r.shrink2(Vec2::new(2.0, 0.0)), |ui| {
+                    ui.label(egui::RichText::new(label.to_string()).small().strong());
+                });
+            }
             ui.separator();
             for (idx, &id) in ids.iter().enumerate() {
                 let e = &snap.entries[id];
-                let row = ui.interact(
-                    row_rect(ui.available_rect_before_wrap(), 20.0),
-                    ui.id().with(("du_top", id)),
-                    Sense::click(),
-                );
+                let full = row_rect(ui.available_rect_before_wrap(), 20.0);
+                let row = ui.interact(full, ui.id().with(("du_top", id)), Sense::click());
                 let bg = if self.selected.contains(&id) {
                     crate::theme::current().sel_active
                 } else if idx % 2 == 1 {
@@ -807,40 +818,39 @@ impl DiskUsageDialog {
                 } else {
                     Color32::TRANSPARENT
                 };
-                ui.painter().rect_filled(row.rect, cr(0), bg);
-                let full = row.rect;
-                ui.allocate_ui_at_rect(full, |ui| {
-                    ui.horizontal(|ui| {
-                        ui.add_space(8.0);
-                        ui.label(
-                            egui::RichText::new(&e.name)
-                                .small()
-                                .color(self.entry_color(id)),
-                        );
-                        ui.add_sized(
-                            [full.width() * 0.34, 16.0],
-                            egui::Label::new(
-                                egui::RichText::new(e.path.parent().map(pretty_path).unwrap_or_default())
-                                    .small()
-                                    .color(TEXT_DIM()),
-                            ),
-                        );
-                        ui.label(egui::RichText::new(format_size_auto(e.own_size)).small().monospace());
-                        ui.add_sized([full.width() * 0.14, 16.0], egui::Label::new(""));
-                        ui.label(
-                            egui::RichText::new(format_size_auto(e.own_allocated))
-                                .small()
-                                .color(TEXT_DIM())
-                                .monospace(),
-                        );
-                        if ui.available_width() > 110.0 {
-                            ui.label(
-                                egui::RichText::new(fmt_mtime(e.modified))
-                                    .small()
-                                    .color(TEXT_DIM()),
-                            );
-                        }
-                    });
+                ui.painter().rect_filled(full, cr(0), bg);
+                let cols = column_rects(full, &FRACS);
+                ui.allocate_ui_at_rect(cols[0].shrink2(Vec2::new(2.0, 0.0)), |ui| {
+                    ui.label(
+                        egui::RichText::new(&e.name)
+                            .small()
+                            .color(self.entry_color(id)),
+                    );
+                });
+                ui.allocate_ui_at_rect(cols[1].shrink2(Vec2::new(2.0, 0.0)), |ui| {
+                    ui.label(
+                        egui::RichText::new(e.path.parent().map(pretty_path).unwrap_or_default())
+                            .small()
+                            .color(TEXT_DIM()),
+                    );
+                });
+                ui.allocate_ui_at_rect(cols[2].shrink2(Vec2::new(2.0, 0.0)), |ui| {
+                    ui.label(egui::RichText::new(format_size_auto(e.own_size)).small().monospace());
+                });
+                ui.allocate_ui_at_rect(cols[3].shrink2(Vec2::new(2.0, 0.0)), |ui| {
+                    ui.label(
+                        egui::RichText::new(format_size_auto(e.own_allocated))
+                            .small()
+                            .color(TEXT_DIM())
+                            .monospace(),
+                    );
+                });
+                ui.allocate_ui_at_rect(cols[4].shrink2(Vec2::new(2.0, 0.0)), |ui| {
+                    ui.label(
+                        egui::RichText::new(fmt_mtime(e.modified))
+                            .small()
+                            .color(TEXT_DIM()),
+                    );
                 });
                 if row.clicked() {
                     if ui.input(|i| i.modifiers.ctrl || i.modifiers.shift) {
@@ -869,24 +879,40 @@ impl DiskUsageDialog {
         };
         let stats = disk_usage::by_extension(&snap);
         let total = snap.total_size().max(1);
+        const FRACS: [f32; 4] = [0.16, 0.44, 0.22, 0.18];
         egui::ScrollArea::vertical().auto_shrink([false; 2]).show(ui, |ui| {
+            let header = row_rect(ui.available_rect_before_wrap(), 22.0);
+            let cols = column_rects(header, &FRACS);
+            let labels = [
+                bi("类型", "Type"),
+                bi("占比", "Share"),
+                bi("总大小", "Size"),
+                bi("文件数", "Files"),
+            ];
+            for (r, label) in cols.iter().zip(labels.iter()) {
+                ui.allocate_ui_at_rect(r.shrink2(Vec2::new(2.0, 0.0)), |ui| {
+                    ui.label(egui::RichText::new(label.to_string()).small().strong());
+                });
+            }
+            ui.separator();
             for s in &stats {
-                let row = ui.interact(
-                    row_rect(ui.available_rect_before_wrap(), 22.0),
-                    ui.id().with(("du_ext", &s.ext)),
-                    Sense::click(),
+                let full = row_rect(ui.available_rect_before_wrap(), 22.0);
+                let row = ui.interact(full, ui.id().with(("du_ext", &s.ext)), Sense::click());
+                ui.painter().rect_filled(
+                    full,
+                    cr(0),
+                    if row.hovered() { ROW_ALT() } else { Color32::TRANSPARENT },
                 );
-                let full = row.rect;
-                ui.painter()
-                    .rect_filled(full, cr(0), if row.hovered() { ROW_ALT() } else { Color32::TRANSPARENT });
-                ui.allocate_ui_at_rect(full, |ui| {
+                let cols = column_rects(full, &FRACS);
+                ui.allocate_ui_at_rect(cols[0].shrink2(Vec2::new(2.0, 0.0)), |ui| {
+                    ui.label(egui::RichText::new(&s.ext).small().monospace());
+                });
+                let ratio = (s.size as f64 / total as f64).clamp(0.0, 1.0) as f32;
+                ui.allocate_ui_at_rect(cols[1].shrink2(Vec2::new(2.0, 0.0)), |ui| {
                     ui.horizontal(|ui| {
-                        ui.add_space(8.0);
-                        ui.label(egui::RichText::new(&s.ext).small().monospace());
-                        let bar_w = (full.width() * 0.35).clamp(60.0, 320.0);
-                        let (bar_r, _) = ui
-                            .allocate_exact_size(Vec2::new(bar_w, 12.0), Sense::hover());
-                        let ratio = (s.size as f64 / total as f64).clamp(0.0, 1.0) as f32;
+                        let bar_w = (cols[1].width() - 56.0).max(8.0);
+                        let (bar_r, _) =
+                            ui.allocate_exact_size(Vec2::new(bar_w, 12.0), Sense::hover());
                         ui.painter()
                             .rect_filled(bar_r, cr(2), crate::theme::current().accent_soft);
                         ui.painter().rect_filled(
@@ -899,13 +925,17 @@ impl DiskUsageDialog {
                                 .small()
                                 .color(TEXT_DIM()),
                         );
-                        ui.label(egui::RichText::new(format_size_auto(s.size)).small().monospace());
-                        ui.label(
-                            egui::RichText::new(format!("{} ×", s.files))
-                                .small()
-                                .color(TEXT_DIM()),
-                        );
                     });
+                });
+                ui.allocate_ui_at_rect(cols[2].shrink2(Vec2::new(2.0, 0.0)), |ui| {
+                    ui.label(egui::RichText::new(format_size_auto(s.size)).small().monospace());
+                });
+                ui.allocate_ui_at_rect(cols[3].shrink2(Vec2::new(2.0, 0.0)), |ui| {
+                    ui.label(
+                        egui::RichText::new(format!("{} ×", s.files))
+                            .small()
+                            .color(TEXT_DIM()),
+                    );
                 });
                 if row.clicked() {
                     self.filter = format!("*.{}", s.ext.trim_start_matches('.'));
@@ -962,7 +992,8 @@ impl DiskUsageDialog {
         });
         ui.separator();
         if self.duplicates.is_empty() {
-            ui.centered_and_justified(|ui| {
+            ui.horizontal(|ui| {
+                ui.add_space(12.0);
                 ui.label(
                     egui::RichText::new(bi(
                         "未发现重复文件（或尚未完成扫描）",
@@ -1010,8 +1041,12 @@ impl DiskUsageDialog {
                             .small_button(bi("选中多余副本并删除", "Select extra copies and delete"))
                             .clicked()
                         {
-                            let paths: Vec<PathBuf> =
-                                items[1..].iter().map(|(_, p, _)| p.clone()).collect();
+                            let paths: Vec<PathBuf> = items
+                                .get(1..)
+                                .unwrap_or_default()
+                                .iter()
+                                .map(|(_, p, _)| p.clone())
+                                .collect();
                             if !paths.is_empty() {
                                 delete_extra = Some(paths);
                             }
@@ -1353,6 +1388,41 @@ mod tests {
         assert_eq!(rects.len(), 1);
         assert_eq!(rects[0].id, 2);
         assert!((rects[0].rect.width() * rects[0].rect.height() - 10_000.0).abs() < 1.0);
+    }
+
+    #[test]
+    fn squarify_renders_every_item_and_fills_the_whole_area() {
+        let area = Rect::from_min_size(egui::pos2(0.0, 0.0), Vec2::new(1000.0, 600.0));
+        // Realistic byte sizes spanning several orders of magnitude.
+        let items: Vec<(usize, f64)> = (0..24)
+            .map(|i| (i, (1u64 << (i % 12)) as f64 * 100_000.0))
+            .collect();
+        let rects = squarify(&items, area);
+        assert_eq!(rects.len(), items.len(), "every item must get a tile");
+        let mut sum = 0.0;
+        for (i, a) in rects.iter().enumerate() {
+            assert!(a.rect.width() > 0.0 && a.rect.height() > 0.0);
+            assert!(area.contains_rect(a.rect));
+            sum += a.rect.width() as f64 * a.rect.height() as f64;
+            for b in &rects[i + 1..] {
+                let overlap = a.rect.intersect(b.rect);
+                assert!(
+                    overlap.width() < 0.01 || overlap.height() < 0.01,
+                    "treemap rectangles must not overlap"
+                );
+            }
+        }
+        assert!((sum - 600_000.0).abs() < 1.0, "area must be fully covered");
+    }
+
+    #[test]
+    fn tool_window_frame_is_opaque_under_translucent_theme() {
+        let saved = crate::theme::current_theme();
+        crate::theme::set_for_session(crate::theme::Theme::Bright);
+        let ctx = egui::Context::default();
+        assert!(crate::theme::current().bg_window.a() < 255);
+        assert_eq!(crate::tools::dialog_frame(&ctx).fill.a(), 255);
+        crate::theme::set_for_session(saved);
     }
 
     #[test]
