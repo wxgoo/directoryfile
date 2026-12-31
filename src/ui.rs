@@ -281,6 +281,8 @@ pub enum Action {
     SearchFiles,
     /// Ctrl+F: instant full-disk search with file-manager result operations.
     FastSearch,
+    /// Ctrl+Shift+U: WizTree-inspired disk usage analysis window.
+    DiskUsage(PathBuf),
     /// Copy or move an explicit list of paths to the other pane.
     TransferItems(Vec<PathBuf>, bool),
     /// Move selected files/folders from pane `from` to the other pane; when

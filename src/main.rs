@@ -15,6 +15,8 @@ mod clipboard;
 mod colorize;
 mod commands;
 mod compare;
+mod disk_usage;
+mod disk_usage_ui;
 mod drives;
 mod editor;
 mod elevate;
@@ -55,8 +57,13 @@ fn print_help() {
     println!("Directory File — a two-pane file manager");
     println!();
     println!("Usage: DirectoryFile [folder] [--screenshot <file.png>]");
+    println!("       DirectoryFile --scan <drive-or-folder> --export <report.csv> [--types-csv <types.csv>] [--exclude <filter>]");
     println!();
     println!("  folder                 start in this folder (default: last visited folder, or Downloads)");
+    println!("  --scan <path>          scan a drive or folder headlessly and export CSV reports");
+    println!("  --export <file.csv>    write the full file list (with --scan)");
+    println!("  --types-csv <file.csv> write the extension summary (with --scan)");
+    println!("  --exclude <filter>     skip matching paths while scanning (with --scan)");
     println!("  --screenshot <file>    draw the window, save it as a PNG, then exit");
     println!("  --lang zh|en           start in Chinese (default) or English");
     println!("  --theme candy|sky|starry|sunset|mac|win11|bright|warm|dark|system|time  start with a colour theme");
@@ -92,6 +99,16 @@ fn main() -> eframe::Result<()> {
             let mode = args.get(1).map(String::as_str).unwrap_or("normal");
             let pid = args.get(2).and_then(|s| s.parse::<u32>().ok()).unwrap_or(0);
             std::process::exit(elevate::run_mode_switch_relaunch(mode, pid));
+        }
+        if args.first().map(String::as_str) == Some("--scan") {
+            let code = match cli_scan(&args) {
+                Ok(()) => 0,
+                Err(e) => {
+                    eprintln!("{e}");
+                    1
+                }
+            };
+            std::process::exit(code);
         }
         if args.first().map(String::as_str) == Some("--reveal") {
             if let Some(path) = args.get(1) {
@@ -213,4 +230,82 @@ fn main() -> eframe::Result<()> {
         }
     }
     app::run(screenshot, start, lang, None)
+}
+
+/// Headless WizTree-style scan for scheduled disk audits:
+/// `DirectoryFile --scan D:\ --export D:\report.csv --types-csv D:\types.csv`
+fn cli_scan(args: &[String]) -> Result<(), String> {
+    use crate::disk_usage::{self, ScanEvent, ScanOptions};
+
+    let mut root: Option<PathBuf> = None;
+    let mut csv: Option<PathBuf> = None;
+    let mut types_csv: Option<PathBuf> = None;
+    let mut exclude = String::new();
+    let mut i = 1;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--exclude" => {
+                exclude = args
+                    .get(i + 1)
+                    .ok_or("--exclude needs a filter, e.g. \"C:\\Windows\"|*.tmp")?
+                    .clone();
+                i += 2;
+            }
+            "--export" => {
+                csv = Some(PathBuf::from(
+                    args.get(i + 1).ok_or("--export needs a CSV path")?,
+                ));
+                i += 2;
+            }
+            "--types-csv" => {
+                types_csv = Some(PathBuf::from(
+                    args.get(i + 1).ok_or("--types-csv needs a CSV path")?,
+                ));
+                i += 2;
+            }
+            other if other.starts_with('-') => {
+                return Err(format!("unknown scan option: {other}"));
+            }
+            other => {
+                root = Some(PathBuf::from(other));
+                i += 1;
+            }
+        }
+    }
+    let root = root.ok_or("--scan needs a drive or folder")?;
+    if !root.exists() {
+        return Err(format!("scan target does not exist: {}", root.display()));
+    }
+    let handle = disk_usage::start_scan(
+        root,
+        ScanOptions {
+            exclude,
+            ..Default::default()
+        },
+    );
+    let mut snapshot = None;
+    for ev in handle.rx {
+        if let ScanEvent::Done(s) = ev {
+            snapshot = Some(s);
+            break;
+        }
+    }
+    let snapshot = snapshot.ok_or("scan produced no result")?;
+    if let Some(p) = csv {
+        disk_usage::export_csv(&snapshot, &p).map_err(|e| e.to_string())?;
+        println!("CSV: {}", p.display());
+    }
+    if let Some(p) = types_csv {
+        disk_usage::export_types_csv(&snapshot, &p).map_err(|e| e.to_string())?;
+        println!("Types CSV: {}", p.display());
+    }
+    println!(
+        "{} files, {} bytes, {} allocated, {} ms, {} unreadable",
+        snapshot.total_files(),
+        snapshot.total_size(),
+        snapshot.total_allocated(),
+        snapshot.elapsed_ms,
+        snapshot.errors
+    );
+    Ok(())
 }

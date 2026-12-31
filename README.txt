@@ -14,15 +14,15 @@ Install Rust (https://rustup.rs), then in this folder:
     cargo run -- --screenshot shots/now.png
                                 # draw the window once, save it as a PNG, exit
 
-Release packages (v0.1.65)
+Release packages (v0.1.66)
 --------------------------
 Windows:   DirectoryFile.exe, FilePilot-exe-win-x64.zip
-Linux:     directoryfile_0.1.65_amd64.deb, DirectoryFile-v0.1.65-linux-x86_64.tar.gz,
-           DirectoryFile-v0.1.65-linux-aarch64.tar.gz, directoryfile-0.1.65-rpm.spec,
-           directoryfile-0.1.65.desktop
-macOS:     DirectoryFile-v0.1.65-macos-arm64.dmg / .tar.gz,
-           DirectoryFile-v0.1.65-macos-x86_64.dmg / .tar.gz (with DirectoryFile.app)
-Source:    DirectoryFile-src-v0.1.65.zip (one cross-platform source tree for all
+Linux:     directoryfile_0.1.66_amd64.deb, DirectoryFile-v0.1.66-linux-x86_64.tar.gz,
+           DirectoryFile-v0.1.66-linux-aarch64.tar.gz, directoryfile-0.1.66-rpm.spec,
+           directoryfile-0.1.66.desktop
+macOS:     DirectoryFile-v0.1.66-macos-arm64.dmg / .tar.gz,
+           DirectoryFile-v0.1.66-macos-x86_64.dmg / .tar.gz (with DirectoryFile.app)
+Source:    DirectoryFile-src-v0.1.66.zip (one cross-platform source tree for all
            architectures; includes the Rust icon and Linux packaging tools)
 
 The app only ever draws a window on request:
@@ -267,7 +267,14 @@ Borrowed from Oxide Explorer and Double Commander:
 - ZIP/JAR/TAR/TAR.GZ/TGZ/.gz archives open like folders: double-click to
   enter, Backspace to leave, F5 or Ctrl+C / Ctrl+V in another pane to extract
   selected entries.
-- Tools > Customize shortcuts... rebinds or disables 18 shortcuts and can
+- Ctrl+Shift+U or Tools > Disk usage analysis opens a WizTree-inspired,
+  pure-Rust space analyzer: squarified treemap, folder percentage tree,
+  top 1,000 largest files, file-type totals, duplicate detection (name +
+  size, optionally + date or SHA-256), WizTree-style filter expressions,
+  scan-time exclude patterns, per-folder rescan and CSV export. For
+  scheduled audits: DirectoryFile.exe --scan <path> --export <report.csv>
+  [--types-csv <types.csv>] [--exclude <filter>].
+- Tools > Customize shortcuts... rebinds or disables 19 shortcuts and can
   turn on Vim h/j/k/l navigation (APPDATA/DirectoryFile/keybindings.txt).
 - Tools > Operations log... shows recent file operations
   (APPDATA/DirectoryFile/operations.log).

@@ -17,7 +17,7 @@ figcaption { margin-top: 8px; font-size: 13px; color: #667; }
 </head>
 <body>
 <h1>Directory File User Manual</h1>
-<p>Version 0.1.65 · A cross-platform two-pane file manager written in Rust with eframe/egui, supporting Windows, Linux (including Kylin, UOS and openEuler) and macOS. The window, lists and icons are drawn by the program itself; it does not rely on the system file manager or any external runtime.</p>
+<p>Version 0.1.66 · A cross-platform two-pane file manager written in Rust with eframe/egui, supporting Windows, Linux (including Kylin, UOS and openEuler) and macOS. The window, lists and icons are drawn by the program itself; it does not rely on the system file manager or any external runtime.</p>
 
 <h2 id="start">Getting started</h2>
 
@@ -41,7 +41,7 @@ figcaption { margin-top: 8px; font-size: 13px; color: #667; }
 </ul>
 <figure>
 <img src="manual_imgs/main.jpg" alt="Directory File main window">
-<figcaption>0.1.65 main window in the default Candy stars theme: compact icon-led top bar with Fast search next to Search; the 46 px middle column with uniformly enlarged icons, L+📁 / R+📁 directional new folder and scissors moves above five stacked →📁 / ←📁 / ⇄📁 / →⧉ / ←⧉ icons; both bottom status bars visible with free drive space</figcaption>
+<figcaption>0.1.66 main window in the default Candy stars theme: compact icon-led top bar with Fast search next to Search; the 46 px middle column with uniformly enlarged icons, L+📁 / R+📁 directional new folder and scissors moves above five stacked →📁 / ←📁 / ⇄📁 / →⧉ / ←⧉ icons; both bottom status bars visible with free drive space</figcaption>
 </figure>
 
 <h2 id="panes">Panes and navigation</h2>
@@ -153,6 +153,11 @@ figcaption { margin-top: 8px; font-size: 13px; color: #667; }
 </figure>
 <blockquote class="note">Click <b>Update index</b> on first use to create a snapshot; before that, results are empty. Updating a single drive keeps other drives' last snapshot; the search scope only filters displayed results and does not change index coverage. In manual mode results always reflect the last update. System directories such as <code>$Recycle.Bin</code> and <code>System Volume Information</code> are excluded, and symlinks / reparse points are not followed.</blockquote>
 
+<h3 id="disk-usage">Disk usage analysis</h3>
+<p>Inspired by WizTree, press <kbd>Ctrl+Shift+U</kbd> or choose Tools → Disk usage analysis. A pure-Rust multithreaded scan reads a drive or folder: on Windows it uses <code>GetCompressedFileSizeW</code> for cluster-aligned allocated size, on Unix <code>st_blocks × 512</code>, and hard links are deduplicated by (volume/device, file index/inode) so shared data is never counted twice. Symlinks are not followed.</p>
+<p>Five tabs: <b>Treemap</b> (squarified rectangles sized by bytes, tinted by extension, double-click a folder to drill down, breadcrumbs to go back), <b>Folders</b> (percentage bars, size / allocated / files / modified, sortable columns), <b>Largest files</b> (top 1,000 by size), <b>File types</b> (extension totals; click to filter that type) and <b>Duplicates</b> (WizTree's name + size grouping, optionally plus modified date or SHA-256 content verification, with one-click deletion of extra copies). Every entry's context menu opens it, locates it in a file pane, copies its path, shows properties, reveals it in Explorer, or deletes it; folders also offer <b>Rescan this folder</b> to update only that subtree instead of rescanning the whole drive.</p>
+<p><b>Exclude while scanning</b> skips whole subtrees during the scan using <code>|</code>-separated wildcard/path patterns, quoted spaces and a trailing backslash for folders (e.g. <code>"C:\Windows"|"C:\Program Files"|*.tmp</code>). <b>Filter</b> applies to results and accepts <code>&gt;=500m</code>, <code>a&gt;=100m</code> (allocated), <code>&gt;=today-7</code>, <code>&gt;NOW-1h</code>, <code>namelen&gt;10</code>, <code>pathlen&gt;200</code>, <code>=folder</code> / <code>=file</code>, <code>/regex/</code>, with space = AND, <code>|</code> = OR and <code>!</code> = NOT. Export writes a UTF-8 BOM CSV of all entries or of extension totals. The same scan can run headlessly for scheduled reports: <code>DirectoryFile.exe --scan D:\ --export D:\report.csv --types-csv D:\types.csv --exclude "D:\Windows"</code>.</p>
+
 <h2 id="preview">Preview and tools</h2>
 
 <h3 id="preview-pane">Built-in preview (F3)</h3>
@@ -188,7 +193,7 @@ figcaption { margin-top: 8px; font-size: 13px; color: #667; }
 <p>The same window's <b>Custom command buttons</b> section (borrowed from Double Commander) adds your own external program or command-line buttons to the top toolbar. Each button runs in the active pane's current directory and supports <code>{dir}</code> (current folder), <code>{file}</code> (first selected item) and <code>{files}</code> (all selected items). Definitions are saved in <code>%APPDATA%\DirectoryFile\user_commands.txt</code>.</p>
 
 <h3 id="keybindings">Custom shortcuts and Vim keys</h3>
-<p>Tools → Customize shortcuts... (or "Customize shortcuts" in the command palette) lists 18 bindable commands and their current combos (borrowed from Oxide Explorer / Double Commander). Pick a command and type a new combo such as <code>Ctrl+Shift+K</code>, then Apply; leave it empty to disable the command. "Reset this" and "Restore all defaults" are available. Enabling <b>Vim keys: h/j/k/l move cursor</b> lets <kbd>h</kbd>/<kbd>j</kbd>/<kbd>k</kbd>/<kbd>l</kbd> navigate the file list when no text field has focus. Settings are stored as plain text in <code>%APPDATA%\DirectoryFile\keybindings.txt</code>.</p>
+<p>Tools → Customize shortcuts... (or "Customize shortcuts" in the command palette) lists 19 bindable commands and their current combos (borrowed from Oxide Explorer / Double Commander). Pick a command and type a new combo such as <code>Ctrl+Shift+K</code>, then Apply; leave it empty to disable the command. "Reset this" and "Restore all defaults" are available. Enabling <b>Vim keys: h/j/k/l move cursor</b> lets <kbd>h</kbd>/<kbd>j</kbd>/<kbd>k</kbd>/<kbd>l</kbd> navigate the file list when no text field has focus. Settings are stored as plain text in <code>%APPDATA%\DirectoryFile\keybindings.txt</code>.</p>
 
 <h3 id="oplog">Operations log</h3>
 <p>Tools → Operations log... (or "Operations log" in the command palette) shows recent file operations with timestamps, actions and paths (copy, move, delete, rename, edit, custom commands). You can refresh or clear the log, saved in <code>%APPDATA%\DirectoryFile\operations.log</code> with a 2,000-line cap.</p>
@@ -225,8 +230,9 @@ figcaption { margin-top: 8px; font-size: 13px; color: #667; }
 <tr><td><kbd>Ctrl+Shift+D</kbd></td><td>Compare and sync</td><td><kbd>Ctrl+Shift+L / R / S</kbd></td><td>Mirror / Swap panes</td></tr>
 <tr><td><kbd>Ctrl+Shift+→ / ←</kbd></td><td>Copy left/right pane contents to the other pane's folder</td><td><kbd>F4</kbd></td><td>Built-in text editor</td></tr>
 <tr><td><kbd>Ctrl+B</kbd></td><td>Bookmark / unbookmark folder</td><td><kbd>Ctrl+D</kbd></td><td>Toggle dual pane</td></tr>
+<tr><td><kbd>Ctrl+Shift+U</kbd></td><td>Disk usage analysis</td><td></td><td></td></tr>
 </table>
-<p>These are the defaults; 18 commands can be rebound or disabled in Tools → Customize shortcuts..., and Vim h/j/k/l navigation can be enabled there. See <a href="#keybindings">Custom shortcuts and Vim keys</a>.</p>
+<p>These are the defaults; 19 commands can be rebound or disabled in Tools → Customize shortcuts..., and Vim h/j/k/l navigation can be enabled there. See <a href="#keybindings">Custom shortcuts and Vim keys</a>.</p>
 
 <h3 id="system-dirs">System directory visibility</h3>
 <p>Tools &gt; System directory visibility... (command palette: <code>system_dirs</code>) offers two checkbox groups:</p>
@@ -254,7 +260,7 @@ figcaption { margin-top: 8px; font-size: 13px; color: #667; }
 <p>Core features — dual panes, tabs, preview, batch renaming, built-in archiving and extraction, archive browsing, bookmarks, custom shortcuts, operations log and the F4 text editor — behave identically on all three platforms. Settings live in <code>%APPDATA%\DirectoryFile</code> on Windows and <code>$XDG_CONFIG_HOME/DirectoryFile</code> (default <code>~/.config/DirectoryFile</code>) on Linux and macOS.</p>
 
 <h3 id="platform-build">Linux / Xinchuang installation</h3>
-<p>Release packages for every platform ship with v0.1.65: Windows gets <code>DirectoryFile.exe</code> and <code>FilePilot-exe-win-x64.zip</code>; Linux x86_64 gets a <code>.deb</code>, <code>-linux-x86_64.tar.gz</code> and RPM spec, while Linux aarch64 gets <code>-linux-aarch64.tar.gz</code>; macOS gets arm64 / x86_64 <code>.dmg</code> and <code>.tar.gz</code> archives containing <code>DirectoryFile.app</code>; <code>DirectoryFile-src-v0.1.65.zip</code> is the single cross-platform source archive that builds on any architecture. On Linux the <code>.deb</code> installs <code>/usr/bin/directoryfile</code>, the tarball runs as-is, and on macOS the <code>.dmg</code> can be dragged into Applications.</p>
+<p>Release packages for every platform ship with v0.1.66: Windows gets <code>DirectoryFile.exe</code> and <code>FilePilot-exe-win-x64.zip</code>; Linux x86_64 gets a <code>.deb</code>, <code>-linux-x86_64.tar.gz</code> and RPM spec, while Linux aarch64 gets <code>-linux-aarch64.tar.gz</code>; macOS gets arm64 / x86_64 <code>.dmg</code> and <code>.tar.gz</code> archives containing <code>DirectoryFile.app</code>; <code>DirectoryFile-src-v0.1.66.zip</code> is the single cross-platform source archive that builds on any architecture. On Linux the <code>.deb</code> installs <code>/usr/bin/directoryfile</code>, the tarball runs as-is, and on macOS the <code>.dmg</code> can be dragged into Applications.</p>
 <p>After <code>cargo build --release</code> on the target architecture, run <code>rustc --edition 2021 -O tools/package_linux.rs -o package_linux &amp;&amp; ./package_linux</code> to produce a <code>directoryfile.desktop</code> launcher, a <code>.deb</code> package (Debian / Kylin / UOS) and <code>directoryfile.spec</code> for <code>rpmbuild -bb</code> (openEuler / Kylin RPM). The binary installs to <code>/usr/bin/directoryfile</code> and the icon to <code>/usr/share/icons/hicolor/256x256/apps/directoryfile.png</code>. Linux / macOS builds do not use the Windows auto-updater; upgrade via your package manager or by replacing the binary. Linux builds need X11 / Wayland and GTK development libraries; see README.md for the exact command.</p>
 
 <h2 id="system">System and safety</h2>

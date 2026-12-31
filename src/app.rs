@@ -2404,6 +2404,16 @@ impl App {
                     crate::fast_search_ui::FastSearchDialog::new(self.fast_index.clone(), root),
                 ));
             }
+            Action::DiskUsage(root) => {
+                let root = if root.as_os_str().is_empty() {
+                    self.panes[self.active].tab().path.clone()
+                } else {
+                    root
+                };
+                self.tool = Some(crate::tools::ToolWindow::DiskUsage(
+                    crate::disk_usage_ui::DiskUsageDialog::new(root),
+                ));
+            }
             Action::TransferItems(items, moving) => {
                 if items.is_empty() {
                     self.toast(ctx, lang::t(lang::Key::NothingSelected).to_string());
@@ -3162,6 +3172,7 @@ impl App {
             "recycle" => Action::OpenRecycle,
             "search" => Action::SearchFiles,
             "fast_search" => Action::FastSearch,
+            "disk_usage" => Action::DiskUsage(self.panes[self.active].tab().path.clone()),
             "view_file" if has_sel => Action::ViewFile(selected),
             "edit_file" if has_sel => Action::EditFile(selected),
             "batch_rename" if has_sel => Action::BatchRename(selected),
@@ -3735,6 +3746,9 @@ impl App {
                 K::D if ctrl && shift && !typing => actions.push(Action::CompareFolders),
                 K::P if ctrl && !typing => actions.push(Action::CommandPalette),
                 K::F if ctrl && !typing => actions.push(Action::FastSearch),
+                K::U if ctrl && shift && !typing => actions.push(Action::DiskUsage(
+                    self.panes[active].tab().path.clone(),
+                )),
                 K::E if ctrl && !typing => actions.push(Action::CalcSizes(active)),
                 K::Num1 if ctrl => actions.push(Action::SetView(active, ViewMode::Details)),
                 K::Num2 if ctrl => actions.push(Action::SetView(active, ViewMode::List)),
@@ -4176,6 +4190,16 @@ impl App {
                             "Ctrl+F",
                         ) {
                             actions.push(Action::FastSearch);
+                            ui.close_menu();
+                        }
+                        if ui::menu_item(
+                            ui,
+                            &lang::bi("磁盘占用分析…", "Disk usage analysis..."),
+                            "Ctrl+Shift+U",
+                        ) {
+                            actions.push(Action::DiskUsage(
+                                self.panes[self.active].tab().path.clone(),
+                            ));
                             ui.close_menu();
                         }
                         if ui::menu_item(
@@ -6706,8 +6730,10 @@ if std::env::var_os("FILEPILOT_EXTRACT_MENU_DEMO").is_some() {
         let mut out = crate::tools::ToolOutput::default();
         let active_pane = self.panes[self.active].tab().path.clone();
         if let Some(tool) = self.tool.as_mut() {
-            if let crate::tools::ToolWindow::FastSearch(dlg) = tool {
-                dlg.set_active_pane(active_pane);
+            match tool {
+                crate::tools::ToolWindow::FastSearch(dlg) => dlg.set_active_pane(active_pane),
+                crate::tools::ToolWindow::DiskUsage(dlg) => dlg.set_active_pane(active_pane),
+                _ => {}
             }
             tool.show(ctx, &mut out);
         }

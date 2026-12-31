@@ -104,6 +104,7 @@ pub const ALL: &[Command] = &[
     Command { id: "recycle", zh: "打开回收站", en: "Open Recycle Bin", shortcut: "", category: Category::Go },
     Command { id: "search", zh: "搜索文件", en: "Search files", shortcut: "Alt+F7", category: Category::Tools },
     Command { id: "fast_search", zh: "全盘极速搜索", en: "Fast full-disk search", shortcut: "Ctrl+F", category: Category::Tools },
+    Command { id: "disk_usage", zh: "磁盘占用分析", en: "Disk usage analysis", shortcut: "Ctrl+Shift+U", category: Category::Tools },
     Command { id: "view_file", zh: "查看文件", en: "View file", shortcut: "F3", category: Category::Tools },
     Command { id: "edit_file", zh: "编辑文件", en: "Edit file", shortcut: "F4", category: Category::Tools },
     Command { id: "batch_rename", zh: "批量重命名", en: "Batch rename", shortcut: "Ctrl+M", category: Category::Tools },

@@ -4267,6 +4267,7 @@ pub enum ToolWindow {
     Search(SearchDialog),
     Compare(CompareDialog),
     FastSearch(crate::fast_search_ui::FastSearchDialog),
+    DiskUsage(crate::disk_usage_ui::DiskUsageDialog),
 }
 
 impl ToolWindow {
@@ -4277,6 +4278,7 @@ impl ToolWindow {
             Self::Search(d) => d.show(ctx, out),
             Self::Compare(d) => d.show(ctx, out),
             Self::FastSearch(d) => d.show(ctx, out),
+            Self::DiskUsage(d) => d.show(ctx, out),
         }
     }
 }

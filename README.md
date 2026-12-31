@@ -54,7 +54,7 @@ Directory File（内部代号 **FilePilot**）是一个**双栏**文件管理器
 | **命令面板** | **Ctrl+P** 打开，输入命令名/快捷键/关键字即时模糊搜索（中英文皆可），↑↓ 选择、Enter 执行、Esc 关闭；覆盖文件、编辑、视图、转到、工具、选项的全部命令 |
 | **对比与同步** | **Ctrl+Shift+D** 把左右窗格当作两侧对比：按相对路径列出「相同/不同/仅左/仅右」，比较方式可选名称、大小、时间、大小+时间或**文件内容**（流式哈希）；勾选差异行后一键左→右或右→左同步（复制覆盖、删除进回收站） |
 | **可配置工具栏/列/外部命令** | 工具栏「自定义…」勾选显示/隐藏按钮、↑ 调整顺序、恢复默认，布局存盘；详细视图可选择显示/隐藏「大小、类型、修改时间」列，列宽仍可拖动、双击复位；同一窗口可添加自定义外部程序按钮（支持 `{dir}` / `{file}` / `{files}` 变量，存于 `user_commands.txt`，借鉴 Double Commander） |
-| **自定义快捷键与 Vim 键位** | 「工具 → 快捷键设置…」可重绑或禁用 18 项常用命令、恢复默认，并可开启 Vim `h/j/k/l` 导航，配置存于 `keybindings.txt` |
+| **自定义快捷键与 Vim 键位** | 「工具 → 快捷键设置…」可重绑或禁用 19 项常用命令、恢复默认，并可开启 Vim `h/j/k/l` 导航，配置存于 `keybindings.txt` |
 | **操作日志** | 「工具 → 操作日志…」查看/刷新/清空最近的文件操作记录（含时间与路径），存于 `operations.log`，最多 2000 行 |
 | **F4 内置文本编辑器** | <kbd>F4</kbd> 打开选中文本文件（≤4 MB、非二进制），等宽代码编辑框带行号，支持 Ctrl+S 保存、另存为与未保存确认 |
 | **压缩包当目录浏览** | 双击 ZIP/JAR/TAR/TAR.GZ/TGZ/.gz 像文件夹一样浏览内部条目与子目录，可继续深入与返回；选中包内项目按 F5 或 Ctrl+C/Ctrl+V 提取到另一窗格当前目录，路径经越界校验 |
@@ -65,6 +65,7 @@ Directory File（内部代号 **FilePilot**）是一个**双栏**文件管理器
 | **压缩打包** | 右键「压缩为 ZIP…」，文件夹在压缩包里保留目录结构；已是压缩包的文件不再显示该项（多选时保留） |
 | **查找** | Alt+F7 按名字/大小/时间过滤；结果可批量改名或复制 |
 | **全盘极速搜索** | **Ctrl+F** 打开，与「工具 → 全盘极速搜索…」/ 工具栏「全盘搜索」/ 命令面板一致。**默认手动更新，不后台实时扫盘**：启动时不加载索引、不启动扫描线程；打开搜索窗口时仅加载上次缓存快照（`%APPDATA%\DirectoryFile\fast_index\index.dat`），关闭窗口即释放索引内存，适合小内存与机械硬盘。窗口明确分为**「搜索范围区」**与**「索引范围区」**：索引为全盘快照，状态栏显示当前「索引盘」；「索引范围区」的「更新范围」可选全部磁盘或单个盘符，点一次「更新索引」执行一次增量扫描（可随时「停止更新」），单盘更新只刷新该盘并合并进全盘快照、不影响搜索范围，扫描期间降低线程优先级；机械盘自动改为单线程顺序枚举以避免磁头反复寻道，SSD 保持并行；可选勾选「自动更新索引」（默认关闭）。「搜索范围区」独立于更新范围，可选**全部磁盘 / 指定盘 / 指定目录（可输入路径或取活动窗格）/ 活动窗格（随主窗口同步）**，并勾选「包含文件夹」「区分大小写」。输入关键字后按 **Enter** 立即搜索（或稍候自动显示结果，中文输入法上屏即时触发；按 **Tab** 切到结果列表用 ↑↓/Enter 导航），结果列表支持鼠标滚轮 / 滚动条浏览，点击「名称 / 目录 / 修改时间 / 类型 / 大小」列标题可升降序排序；复选框或 Ctrl+单击 / Shift+单击 / Ctrl+A 批量多选，结果支持打开、定位到窗格、在资源管理器中显示、复制到另一窗格（F5）、移动到另一窗格（F6）、删除（进回收站，可 Ctrl+Z 撤销）/永久删除（Shift+Del）、复制路径、属性；需要清空重建时用「重建索引」。管理员模式可用 NTFS USN 变更日志加速更新；顶部菜单栏右侧「⬆ 管理员模式 / ⬇ 切回普通模式」可一键相互切换（自动重启释放单实例端口）；搜索窗口标题与状态栏标明「手动更新索引」或「低频自动更新索引」，状态栏管理员/普通模式按钮也可直接点击切换 |
+| **磁盘占用分析（借鉴 WizTree）** | **Ctrl+Shift+U** 或「工具 → 磁盘占用分析…」打开：纯 Rust 多线程扫描（Windows 通过 `GetCompressedFileSizeW` 取簇对齐占用、Unix 取 `st_blocks×512`，按卷/设备号与文件索引/inode 去重硬链接），提供 squarified 矩形树状图（双击下钻、按类型着色）、文件夹占比树、Top 1000 大文件、扩展名占用排行、重复文件检测（同名+大小 / 再加修改日期 / 可选 SHA-256 内容校验）、WizTree 风格表达式过滤（`>=500m`、`a>=100m`、`>=today-7`、`>NOW-1h`、`pathlen>200`、`|` 或、`!` 非、正则）、扫描期排除过滤器、选中文件夹局部重扫、CSV 与类型汇总导出；右键可直接打开、定位、删除、看属性、复制路径或在资源管理器中显示。命令行 `--scan` 支持无窗口批量导出磁盘巡检报表 |
 | **导出清单** | 把当前目录导成 CSV，交给 Excel 之类的工具 |
 | **主题** | **苹果现代（默认，macOS Sequoia 浅色）**、**Win11 云母**、明亮青绿半透明、现代暖灰、暗夜，外加跟随系统/按时间切换 |
 | **使用手册与打赏** | 「关于 → 使用手册…」或命令面板 `manual` 打开树形目录 + 内嵌 HTML 渲染的使用手册（`docs/manual_zh.html` / `docs/manual_en.html` 中英文完整功能与快捷键指南，可筛选目录、折叠章节、上一节/下一节跳转）；「打赏」按钮与「关于」并列在顶部菜单栏，独立显示支付宝 / 微信收款码，打赏完全自愿 |
@@ -109,7 +110,9 @@ sudo apt-get install pkg-config libxkbcommon-dev libwayland-dev \
 ```
 DirectoryFile[.exe] [文件夹] [--theme mac|win11|bright|warm|dark|system|time]
                              [--lang zh|en] [--screenshot 输出.png]
+DirectoryFile[.exe] --scan <盘符或目录> --export <清单.csv> [--types-csv <类型.csv>] [--exclude <排除过滤>]
 ```
+
 
 ### 跨平台与信创适配
 
@@ -136,15 +139,15 @@ rustc --edition 2021 -O tools/package_linux.rs -o package_linux && ./package_lin
 # 与 dist/linux/directoryfile.spec（rpmbuild -bb 可构建 openEuler / 麒麟 RPM）
 ```
 
-**v0.1.65 各平台发行包随 Release 一并发布**（GitHub / Gitee 同名，v0.1.63 起提供全平台包）：
+**v0.1.66 各平台发行包随 Release 一并发布**（GitHub / Gitee 同名，v0.1.63 起提供全平台包）：
 
 | 平台 | 文件 |
 |---|---|
 | Windows | `DirectoryFile.exe`、`FilePilot-exe-win-x64.zip`（含手册与截图） |
-| Linux x86_64 | `directoryfile_0.1.65_amd64.deb`、`DirectoryFile-v0.1.65-linux-x86_64.tar.gz`、`directoryfile-0.1.65-rpm.spec`、`directoryfile-0.1.65.desktop` |
-| Linux aarch64（鲲鹏 / 飞腾） | `DirectoryFile-v0.1.65-linux-aarch64.tar.gz`（由 CI 交叉构建） |
-| macOS arm64 / x86_64 | `DirectoryFile-v0.1.65-macos-arm64.dmg` / `.tar.gz`、`DirectoryFile-v0.1.65-macos-x86_64.dmg` / `.tar.gz`（含 `DirectoryFile.app`） |
-| 跨平台源码 | `DirectoryFile-src-v0.1.65.zip`（同一份源码可构建全部平台，含 Rust 图标与 Linux 打包工具） |
+| Linux x86_64 | `directoryfile_0.1.66_amd64.deb`、`DirectoryFile-v0.1.66-linux-x86_64.tar.gz`、`directoryfile-0.1.66-rpm.spec`、`directoryfile-0.1.66.desktop` |
+| Linux aarch64（鲲鹏 / 飞腾） | `DirectoryFile-v0.1.66-linux-aarch64.tar.gz`（由 CI 交叉构建） |
+| macOS arm64 / x86_64 | `DirectoryFile-v0.1.66-macos-arm64.dmg` / `.tar.gz`、`DirectoryFile-v0.1.66-macos-x86_64.dmg` / `.tar.gz`（含 `DirectoryFile.app`） |
+| 跨平台源码 | `DirectoryFile-src-v0.1.66.zip`（同一份源码可构建全部平台，含 Rust 图标与 Linux 打包工具） |
 
 其中 `.deb` 安装后的可执行文件为 `/usr/bin/directoryfile`，图标为 `/usr/share/icons/hicolor/256x256/apps/directoryfile.png`；`.tar.gz` 解压后直接运行 `DirectoryFile`；macOS `.dmg` 拖入「应用程序」即可。信创平台（麒麟 / UOS / openEuler，含 loongarch64 龙芯）可在目标架构用上面的源码与 `tools/package_linux.rs` 生成对应架构的 `.deb` / RPM。
 配置文件位于 `~/.config/DirectoryFile`（若设置了 `XDG_CONFIG_HOME` 则随其变化）。

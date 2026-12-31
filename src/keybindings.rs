@@ -26,6 +26,7 @@ pub const BINDABLE: &[Bindable] = &[
     Bindable { id: "compare_folders", zh: "目录对比", en: "Compare folders", default: "Ctrl+Shift+D" },
     Bindable { id: "toggle_bookmark", zh: "收藏/取消收藏当前目录", en: "Bookmark folder", default: "Ctrl+B" },
     Bindable { id: "fast_search", zh: "全盘极速搜索", en: "Fast full-disk search", default: "Ctrl+F" },
+    Bindable { id: "disk_usage", zh: "磁盘占用分析", en: "Disk usage analysis", default: "Ctrl+Shift+U" },
     Bindable { id: "search", zh: "搜索文件", en: "Search files", default: "Alt+F7" },
     Bindable { id: "view_file", zh: "查看文件", en: "View file", default: "F3" },
     Bindable { id: "batch_rename", zh: "批量重命名", en: "Batch rename", default: "Ctrl+M" },
