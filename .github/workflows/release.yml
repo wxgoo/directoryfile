@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Existing release tag to build packages for (e.g. v0.1.67)"
+        description: "Existing release tag to build packages for (e.g. v0.1.68)"
         required: false
         default: ""
 
@@ -179,4 +179,8 @@ jobs:
           if [ -z "$tag" ]; then tag="${GITHUB_REF_NAME}"; fi
           echo "publishing to $tag"
           ls -lh out/
+          # A tag push can reach this job before the release notes are created;
+          # make sure the release exists so uploads never fail on a fresh tag.
+          gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 || \
+            gh release create "$tag" --title "$tag" --notes "Directory File $tag" --repo "$GITHUB_REPOSITORY"
           gh release upload "$tag" out/* --clobber --repo "$GITHUB_REPOSITORY"

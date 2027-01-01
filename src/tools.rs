@@ -1095,11 +1095,11 @@ impl RenameDialog {
                         .small(),
                 );
                 ui.horizontal(|ui| {
-                    ui.add(
-                        egui::TextEdit::singleline(&mut self.preset_name)
-                            .hint_text(bi("方案名称", "Preset name"))
-                            .desired_width(130.0),
-                    );
+                    let id = ui.next_auto_id();
+                    crate::text_menu::singleline(ui, id, &mut self.preset_name, |e| {
+                        e.hint_text(bi("方案名称", "Preset name"))
+                            .desired_width(130.0)
+                    });
                     if ui.button(bi("保存", "Save")).clicked() {
                         save_preset = true;
                         ui.close_menu();
@@ -1643,11 +1643,11 @@ impl RenameDialog {
                 ui.label(egui::RichText::new(bi("文件", "Files")).strong());
                 ui.separator();
                 ui.label(bi("筛选器:", "Filter:"));
-                ui.add(
-                    egui::TextEdit::singleline(&mut self.preview_filter)
-                        .hint_text(bi("按名称筛选…", "Filter names…"))
-                        .desired_width(140.0),
-                );
+                let id = ui.next_auto_id();
+                crate::text_menu::singleline(ui, id, &mut self.preview_filter, |e| {
+                    e.hint_text(bi("按名称筛选…", "Filter names…"))
+                        .desired_width(140.0)
+                });
                 ui.checkbox(&mut self.hide_unchanged, bi("隐藏未变化", "Hide unchanged"));
                 ui.label(
                     egui::RichText::new(bi(
@@ -2295,35 +2295,42 @@ fn rule_summary(rule: &RenameRule) -> String {
 }
 
 fn text_edit(ui: &mut egui::Ui, value: &mut String, width: f32) -> bool {
-    ui.add(egui::TextEdit::singleline(value).desired_width(width))
-        .changed()
+    let id = ui.next_auto_id();
+    crate::text_menu::singleline(ui, id, value, |e| e.desired_width(width)).changed()
 }
 
 fn text_edit_hint(ui: &mut egui::Ui, value: &mut String, width: f32, hint: &str) -> bool {
-    ui.add(
-        egui::TextEdit::singleline(value)
-            .desired_width(width)
-            .hint_text(hint),
-    )
+    let id = ui.next_auto_id();
+    crate::text_menu::singleline(ui, id, value, |e| {
+        e.desired_width(width).hint_text(hint)
+    })
     .changed()
 }
 
 fn multiline_edit(ui: &mut egui::Ui, value: &mut String, width: f32, rows: usize) -> bool {
-    ui.add(
-        egui::TextEdit::multiline(value)
-            .desired_width(width)
-            .desired_rows(rows),
-    )
+    let id = ui.next_auto_id();
+    crate::text_menu::field_with_menu(ui, id, value, true, |ui, value| {
+        ui.add(
+            egui::TextEdit::multiline(value)
+                .id(id)
+                .desired_width(width)
+                .desired_rows(rows),
+        )
+    })
     .changed()
 }
 
 fn multiline_edit_hint(ui: &mut egui::Ui, value: &mut String, width: f32, rows: usize, hint: &str) -> bool {
-    ui.add(
-        egui::TextEdit::multiline(value)
-            .desired_width(width)
-            .desired_rows(rows)
-            .hint_text(hint),
-    )
+    let id = ui.next_auto_id();
+    crate::text_menu::field_with_menu(ui, id, value, true, |ui, value| {
+        ui.add(
+            egui::TextEdit::multiline(value)
+                .id(id)
+                .desired_width(width)
+                .desired_rows(rows)
+                .hint_text(hint),
+        )
+    })
     .changed()
 }
 
@@ -3375,9 +3382,12 @@ impl AudioDialog {
                                     ui.end_row();
                                     for (i, (key, label_zh)) in AUDIO_FIELDS.iter().enumerate() {
                                         ui.label(bi(label_zh, key));
-                                        ui.add(
-                                            egui::TextEdit::singleline(&mut self.drafts[i])
-                                                .desired_width(280.0),
+                                        let id = egui::Id::new(("tag_draft", i));
+                                        crate::text_menu::singleline(
+                                            ui,
+                                            id,
+                                            &mut self.drafts[i],
+                                            |e| e.desired_width(280.0),
                                         );
                                         ui.checkbox(&mut self.remove[i], "");
                                         ui.end_row();
@@ -3385,15 +3395,22 @@ impl AudioDialog {
                                     // 自定义字段：可以写固定列表之外的任意标签（如 lyrics、director、description）。
                                     ui.label(bi("自定义字段", "Custom field"));
                                     ui.horizontal(|ui| {
-                                        ui.add(
-                                            egui::TextEdit::singleline(&mut self.custom_key)
-                                                .hint_text(bi("字段名，如 lyrics", "name, e.g. lyrics"))
-                                                .desired_width(110.0),
+                                        let key_id = ui.next_auto_id();
+                                        let value_id = ui.next_auto_id();
+                                        crate::text_menu::singleline(
+                                            ui,
+                                            key_id,
+                                            &mut self.custom_key,
+                                            |e| {
+                                                e.hint_text(bi("字段名，如 lyrics", "name, e.g. lyrics"))
+                                                    .desired_width(110.0)
+                                            },
                                         );
-                                        ui.add(
-                                            egui::TextEdit::singleline(&mut self.custom_value)
-                                                .hint_text(bi("字段值", "value"))
-                                                .desired_width(162.0),
+                                        crate::text_menu::singleline(
+                                            ui,
+                                            value_id,
+                                            &mut self.custom_value,
+                                            |e| e.hint_text(bi("字段值", "value")).desired_width(162.0),
                                         );
                                     });
                                     ui.checkbox(&mut self.custom_delete, "");
@@ -3753,11 +3770,17 @@ impl SearchDialog {
                     .spacing([10.0, 7.0])
                     .show(ui, |ui| {
                         ui.label(bi("搜索位置", "Search in"));
-                        let root_resp = ui.add(egui::TextEdit::singleline(&mut self.root).desired_width(520.0));
+                        let root_id = ui.next_auto_id();
+                        let root_resp = crate::text_menu::singleline(ui, root_id, &mut self.root, |e| {
+                            e.desired_width(520.0)
+                        });
                         submit |= root_resp.has_focus() && enter_pressed;
                         ui.end_row();
                         ui.label(bi("文件名（输入部分文字或 * ?；多个用 ; 分隔）", "File name (partial text or * ?; use ; for more)"));
-                        let resp = ui.add(egui::TextEdit::singleline(&mut self.pattern).desired_width(520.0));
+                        let pattern_id = ui.next_auto_id();
+                        let resp = crate::text_menu::singleline(ui, pattern_id, &mut self.pattern, |e| {
+                            e.desired_width(520.0)
+                        });
                         if self.focus {
                             resp.request_focus();
                             self.focus = false;
@@ -3765,7 +3788,10 @@ impl SearchDialog {
                         submit |= resp.has_focus() && enter_pressed;
                         ui.end_row();
                         ui.label(bi("文件内容包含（可选）", "Containing text"));
-                        let content_resp = ui.add(egui::TextEdit::singleline(&mut self.content).desired_width(520.0));
+                        let content_id = ui.next_auto_id();
+                        let content_resp = crate::text_menu::singleline(ui, content_id, &mut self.content, |e| {
+                            e.desired_width(520.0)
+                        });
                         submit |= content_resp.has_focus() && enter_pressed;
                         ui.end_row();
                     });

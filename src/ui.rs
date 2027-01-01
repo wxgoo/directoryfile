@@ -12,6 +12,7 @@ use crate::lang;
 use crate::model::{self, format_size_auto, format_time, pretty_path, SortKey, ViewMode};
 use crate::ops::TerminalShell;
 use crate::panel::{Pane, Tab};
+use crate::text_menu::{apply_text_edit_command, rename_byte_offsets, rename_paste_text, rename_replace, text_edit_menu, TextEditCommand};
 
 // Colours come from the active palette, so one menu switch restyles the whole
 // window. The old names stay (as functions) to keep the call sites readable.
@@ -575,14 +576,23 @@ fn path_bar(ui: &mut egui::Ui, pane: &mut Pane, actions: &mut Vec<Action>, index
         ui.visuals_mut().widgets.inactive.bg_stroke = Stroke::new(1.0_f32, crate::theme::current().field_border);
         ui.visuals_mut().widgets.hovered.bg_stroke = Stroke::new(1.0_f32, crate::theme::current().field_border_hover);
         ui.visuals_mut().widgets.active.bg_stroke = Stroke::new(1.0_f32, ACCENT());
-        ui.put(
-            Rect::from_min_max(egui::pos2(fx0, row.top() + 3.0), egui::pos2(fx1, row.bottom() - 3.0)),
-            egui::TextEdit::singleline(&mut tab.filter)
-                .id(egui::Id::new(("filter", index)))
-                .hint_text(hint)
-                .text_color(text_color)
-                .font(FontId::proportional(12.0))
-                .margin(egui::Margin::symmetric(5, 3)),
+        let filter_id = egui::Id::new(("filter", index));
+        crate::text_menu::field_with_menu(
+            ui,
+            filter_id,
+            &mut tab.filter,
+            false,
+            |ui, value| {
+                ui.put(
+                    Rect::from_min_max(egui::pos2(fx0, row.top() + 3.0), egui::pos2(fx1, row.bottom() - 3.0)),
+                    egui::TextEdit::singleline(value)
+                        .id(filter_id)
+                        .hint_text(hint)
+                        .text_color(text_color)
+                        .font(FontId::proportional(12.0))
+                        .margin(egui::Margin::symmetric(5, 3)),
+                )
+            },
         );
     });
     if tab.filter != before {
@@ -762,6 +772,58 @@ fn breadcrumb_chain(current: &Path) -> Vec<(String, PathBuf)> {
     crumbs
 }
 
+/// Interpret what the user typed or pasted into the address bar, including
+/// opening an archive as a virtual folder.
+fn path_entry_target(raw: &str) -> Option<PathBuf> {
+    let target = PathBuf::from(raw.trim().trim_matches('"'));
+    if target.as_os_str().is_empty() {
+        return None;
+    }
+    Some(if crate::archive_view::supported(&target) && target.is_file() {
+        let loc = crate::archive_view::Location {
+            archive: target,
+            inner: String::new(),
+        };
+        crate::archive_view::encode(&loc)
+    } else {
+        target
+    })
+}
+
+/// Explorer's address-bar right-click menu (available anywhere on the
+/// breadcrumb strip, not just inside the text box): copy the current path,
+/// paste a path and go there, or switch to the editable path field.
+fn path_menu_contents(
+    ui: &mut egui::Ui,
+    path: &Path,
+    begin_edit: &mut bool,
+    navigate: &mut Option<PathBuf>,
+) {
+    ui.set_min_width(210.0);
+    if ui.button(lang::bi("复制地址(C)", "Copy address")).clicked() {
+        ui.ctx().copy_text(crate::model::pretty_path(path));
+        ui.memory_mut(|m| m.close_popup());
+    }
+    if ui.button(lang::bi("粘贴并转到(P)", "Paste and go")).clicked() {
+        let mut target = crate::clipboard::text().and_then(|text| {
+            path_entry_target(text.split(['\r', '\n']).next().unwrap_or_default())
+        });
+        // Explorer also navigates to a folder copied as a file (CF_HDROP).
+        if target.is_none() {
+            target = crate::clipboard::files().into_iter().next();
+        }
+        if let Some(target) = target {
+            *navigate = Some(target);
+        }
+        ui.memory_mut(|m| m.close_popup());
+    }
+    ui.separator();
+    if ui.button(lang::bi("编辑地址(E)", "Edit address")).clicked() {
+        *begin_edit = true;
+        ui.memory_mut(|m| m.close_popup());
+    }
+}
+
 fn path_field(
     ui: &mut egui::Ui,
     pane: &mut Pane,
@@ -782,27 +844,39 @@ fn path_field(
     }
     if tab.path_editing {
         let edit_rect = rect.shrink2(Vec2::new(4.0, 2.0));
+        let id = egui::Id::new(("inline_path", index));
+        // egui's TextEdit collapses the selection on a right-click; remember
+        // the range before the widget sees the event so the menu can Copy it.
+        let before_click = egui::TextEdit::load_state(ui.ctx(), id)
+            .and_then(|s| s.cursor.char_range());
+        let secondary = ui.input(|i| i.pointer.secondary_pressed());
         let resp = ui.put(
             edit_rect,
             egui::TextEdit::singleline(&mut tab.path_text)
-                .id(egui::Id::new(("inline_path", index)))
+                .id(id)
                 .font(FontId::proportional(12.5))
                 .margin(egui::Margin::symmetric(4, 3)),
         );
-        if tab.path_focus {
+        if secondary {
+            if let Some(range) = before_click {
+                let mut state = egui::TextEdit::load_state(ui.ctx(), id).unwrap_or_default();
+                state.cursor.set_char_range(Some(range));
+                state.store(ui.ctx(), id);
+            }
+        }
+        let command = text_edit_menu(ui, &resp, id, &tab.path_text);
+        if let Some(cmd) = command {
+            apply_text_edit_command(ui.ctx(), id, cmd, &mut tab.path_text, false);
+        }
+        let menu_open = resp.context_menu_opened();
+        if tab.path_focus || command.is_some() || menu_open {
             resp.request_focus();
             tab.path_focus = false;
         }
-        if resp.lost_focus() {
+        // Opening the text menu must not end path editing or navigate.
+        if !menu_open && command.is_none() && resp.lost_focus() {
             if ui.input(|i| i.key_pressed(egui::Key::Enter)) {
-                let target = PathBuf::from(tab.path_text.trim().trim_matches('"'));
-                if !target.as_os_str().is_empty() {
-                    let target = if crate::archive_view::supported(&target) && target.is_file() {
-                        let loc = crate::archive_view::Location { archive: target, inner: String::new() };
-                        crate::archive_view::encode(&loc)
-                    } else {
-                        target
-                    };
+                if let Some(target) = path_entry_target(&tab.path_text) {
                     navigate = Some(target);
                 }
             }
@@ -815,6 +889,18 @@ fn path_field(
         let cy = inner.center().y;
         let p = ui.painter().clone();
         let current = tab.path.clone();
+        // One shared right-click menu for the whole address strip. egui's
+        // `Response::context_menu` uses a single global menu state, so hooking
+        // it onto every crumb makes the responses cancel each other out.
+        let path_menu_id = ui.make_persistent_id(("path_context_menu", index));
+        let strip = ui.interact(rect, ui.id().with(("path_strip", index)), Sense::hover());
+        let right_clicked = ui.input(|i| {
+            i.pointer.secondary_clicked()
+                && i.pointer.interact_pos().is_some_and(|pos| rect.contains(pos))
+        });
+        if right_clicked {
+            ui.memory_mut(|m| m.toggle_popup(path_menu_id));
+        }
         let crumbs = breadcrumb_chain(&current);
         let all_crumbs = crumbs.clone();
         let font = FontId::proportional(12.5);
@@ -1000,7 +1086,16 @@ fn path_field(
                 begin_edit = true;
             }
         }
-
+        if ui.memory(|m| m.is_popup_open(path_menu_id)) {
+            let path_for_menu = current.clone();
+            egui::popup::popup_below_widget(
+                ui,
+                path_menu_id,
+                &strip,
+                egui::popup::PopupCloseBehavior::CloseOnClickOutside,
+                |ui| path_menu_contents(ui, &path_for_menu, &mut begin_edit, &mut navigate),
+            );
+        }
     }
     if begin_edit {
         let tab = pane.tab_mut();
@@ -3146,45 +3241,6 @@ pub(crate) fn release_text_focus(ctx: &egui::Context) {
     }
 }
 
-/// The six ordinary commands in Windows Explorer's rename-box context menu.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum RenameTextCommand {
-    Undo,
-    Cut,
-    Copy,
-    Paste,
-    Delete,
-    SelectAll,
-}
-
-/// Byte offsets of a pair of character indices inside `text`. egui's text
-/// cursor counts characters, while `String::replace_range` wants bytes.
-fn rename_byte_offsets(text: &str, a: usize, b: usize) -> (usize, usize) {
-    let mut offsets: Vec<usize> = text.char_indices().map(|(i, _)| i).collect();
-    offsets.push(text.len());
-    let last = offsets.len() - 1;
-    let lo = a.min(b).min(last);
-    let hi = a.max(b).min(last);
-    (offsets[lo].min(offsets[hi]), offsets[lo].max(offsets[hi]))
-}
-
-/// Replace the selected characters with `insert`; returns the new caret as a
-/// character index. Used by Cut, Paste and Delete on the rename buffer.
-fn rename_replace(buf: &mut String, sel: (usize, usize), insert: &str) -> usize {
-    let (a, b) = rename_byte_offsets(buf, sel.0, sel.1);
-    let lead = buf[..a].chars().count();
-    buf.replace_range(a..b, insert);
-    lead + insert.chars().count()
-}
-
-/// A single-line name cannot carry the line breaks of a multi-line paste.
-fn rename_paste_text(text: &str) -> String {
-    text.split(['\r', '\n'])
-        .next()
-        .unwrap_or_default()
-        .replace('\t', " ")
-}
-
 /// Put the in-place rename field over the name it is replacing.
 ///
 /// The details view records where the name would have been (`tab.rename_rect`);
@@ -3247,98 +3303,11 @@ fn rename_field(ui: &mut egui::Ui, tab: &mut Tab, actions: &mut Vec<Action>, ind
         tab.rename_focus = true;
     }
 
-    // One state read for the menu: which characters are selected and whether
-    // egui's undoer has anything to undo. TextEdit stored this after drawing,
-    // so it matches what the person sees (including a double-clicked word).
-    let state = egui::TextEdit::load_state(ui.ctx(), id).unwrap_or_default();
-    let cursor = state
-        .cursor
-        .char_range()
-        .unwrap_or_else(|| egui::text::CCursorRange::one(egui::text::CCursor::new(0)));
-    let ends = cursor.sorted();
-    let has_sel = ends[0].index != ends[1].index;
-    let has_undo = state.undoer().has_undo(&(cursor, buf.clone()));
-
-    let mut command: Option<RenameTextCommand> = None;
-    resp.context_menu(|ui| {
-        // Reading the clipboard on Unix starts a helper process, so this is
-        // only done when Paste is actually chosen (below), not on every frame
-        // the menu is open. Paste stays enabled, as it is in Explorer.
-        let mut item = |ui: &mut egui::Ui, label: &str, enabled: bool, cmd: RenameTextCommand| {
-            let r = ui.add_enabled(
-                enabled,
-                egui::Button::new(label).wrap_mode(egui::TextWrapMode::Extend),
-            );
-            if r.clicked() {
-                command = Some(cmd);
-                ui.close_menu();
-            }
-        };
-        item(ui, lang::bi("撤销(U)", "Undo"), has_undo, RenameTextCommand::Undo);
-        ui.separator();
-        item(ui, lang::bi("剪切(T)", "Cut"), has_sel, RenameTextCommand::Cut);
-        item(ui, lang::bi("复制(C)", "Copy"), has_sel, RenameTextCommand::Copy);
-        item(ui, lang::bi("粘贴(P)", "Paste"), true, RenameTextCommand::Paste);
-        item(ui, lang::bi("删除(D)", "Delete"), has_sel, RenameTextCommand::Delete);
-        ui.separator();
-        item(
-            ui,
-            lang::bi("全选(A)", "Select All"),
-            !buf.is_empty(),
-            RenameTextCommand::SelectAll,
-        );
-    });
-
+    // TextEdit stored its state after drawing, so the menu sees the exact
+    // selection on screen (including a double-clicked word).
+    let command = text_edit_menu(ui, &resp, id, &buf);
     if let Some(cmd) = command {
-        let mut state = egui::TextEdit::load_state(ui.ctx(), id).unwrap_or_default();
-        let cur = state
-            .cursor
-            .char_range()
-            .unwrap_or_else(|| egui::text::CCursorRange::one(egui::text::CCursor::new(0)));
-        let ends = cur.sorted();
-        let sel = (ends[0].index, ends[1].index);
-        let caret = |index: usize| {
-            egui::text::CCursorRange::one(egui::text::CCursor::new(index))
-        };
-        match cmd {
-            RenameTextCommand::Undo => {
-                let mut undoer = state.undoer();
-                let now = (cur, buf.clone());
-                if let Some((range, text)) = undoer.undo(&now).cloned() {
-                    buf = text;
-                    state.cursor.set_char_range(Some(range));
-                    state.set_undoer(undoer);
-                    state.store(ui.ctx(), id);
-                }
-            }
-            RenameTextCommand::Copy | RenameTextCommand::Cut | RenameTextCommand::Delete => {
-                let (a, b) = rename_byte_offsets(&buf, sel.0, sel.1);
-                if cmd != RenameTextCommand::Delete {
-                    ui.ctx().copy_text(buf[a..b].to_string());
-                }
-                if cmd != RenameTextCommand::Copy {
-                    let at = rename_replace(&mut buf, sel, "");
-                    state.cursor.set_char_range(Some(caret(at)));
-                    state.store(ui.ctx(), id);
-                }
-            }
-            RenameTextCommand::Paste => {
-                if let Some(text) = crate::clipboard::text().map(|s| rename_paste_text(&s)) {
-                    if !text.is_empty() {
-                        let at = rename_replace(&mut buf, sel, &text);
-                        state.cursor.set_char_range(Some(caret(at)));
-                        state.store(ui.ctx(), id);
-                    }
-                }
-            }
-            RenameTextCommand::SelectAll => {
-                state.cursor.set_char_range(Some(egui::text::CCursorRange::two(
-                    egui::text::CCursor::new(0),
-                    egui::text::CCursor::new(buf.chars().count()),
-                )));
-                state.store(ui.ctx(), id);
-            }
-        }
+        apply_text_edit_command(ui.ctx(), id, cmd, &mut buf, false);
     }
 
     // Clicking a menu item (or holding the menu open) moves egui's keyboard
@@ -4435,8 +4404,8 @@ mod tests {
         assert_eq!(buf, "Xa.txt");
         assert_eq!(super::rename_replace(&mut buf, (1, 6), ""), 1);
         assert_eq!(buf, "X");
-        assert_eq!(super::rename_paste_text("hello\r\nworld\n"), "hello");
-        assert_eq!(super::rename_paste_text("a\tb"), "a b");
+        assert_eq!(super::rename_paste_text("hello\r\nworld\n", false), "hello");
+        assert_eq!(super::rename_paste_text("a\tb", false), "a b");
     }
 
     /// Explorer lets you double-click a word in the rename box, right-click
@@ -4585,6 +4554,225 @@ mod tests {
             "using the text menu must not commit the rename"
         );
         assert!(tab.renaming.is_some(), "the rename stays open after Copy");
+    }
+
+    /// The editable address bar offers Explorer's text menu too: double-click
+    /// a word in the path, right-click, Copy - and stay in path editing.
+    #[test]
+    fn inline_path_context_menu_copies_selected_text_without_ending_edit() {
+        let ctx = egui::Context::default();
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(900.0, 600.0));
+        let rect = egui::Rect::from_min_max(egui::pos2(20.0, 10.0), egui::pos2(360.0, 34.0));
+        let pos = egui::pos2(60.0, 22.0);
+        let mut pane = crate::panel::Pane::new(
+            PathBuf::from(r"D:\pyyhon程序\delivery"),
+            &crate::panel::Options::default(),
+        );
+        pane.tab_mut().path_editing = true;
+        pane.tab_mut().path_focus = true;
+        pane.tab_mut().path_text = r"D:\图书工具集\Windows清虚\dist".into();
+        let mut actions: Vec<Action> = Vec::new();
+        let id = egui::Id::new(("inline_path", 0));
+
+        let mut draw = |input: egui::RawInput| {
+            ctx.run(input, |c| {
+                egui::CentralPanel::default().show(c, |ui| {
+                    super::path_field(ui, &mut pane, &mut actions, 0, rect);
+                });
+            })
+        };
+        let _ = draw(egui::RawInput {
+            screen_rect: Some(screen),
+            ..Default::default()
+        });
+        let mut st = egui::TextEdit::load_state(&ctx, id).unwrap_or_default();
+        st.cursor.set_char_range(Some(egui::text::CCursorRange::two(
+            egui::text::CCursor::new(0),
+            egui::text::CCursor::new(3),
+        )));
+        st.store(&ctx, id);
+
+        for (t, pressed) in [(0.2, true), (0.25, false)] {
+            let _ = draw(egui::RawInput {
+                screen_rect: Some(screen),
+                time: Some(t),
+                events: vec![
+                    egui::Event::PointerMoved(pos),
+                    egui::Event::PointerButton {
+                        pos,
+                        button: egui::PointerButton::Secondary,
+                        pressed,
+                        modifiers: Default::default(),
+                    },
+                ],
+                ..Default::default()
+            });
+        }
+        let opened = draw(egui::RawInput {
+            screen_rect: Some(screen),
+            time: Some(0.28),
+            events: vec![egui::Event::PointerMoved(pos)],
+            ..Default::default()
+        });
+        let texts: Vec<String> = opened
+            .shapes
+            .iter()
+            .filter_map(|s| match &s.shape {
+                egui::epaint::Shape::Text(t) => Some(t.galley.job.text.clone()),
+                _ => None,
+            })
+            .collect();
+        for (zh, en) in [
+            ("撤销", "Undo"),
+            ("剪切", "Cut"),
+            ("复制", "Copy"),
+            ("粘贴", "Paste"),
+            ("删除", "Delete"),
+            ("全选", "Select All"),
+        ] {
+            assert!(
+                texts.iter().any(|t| t.contains(zh) || t.contains(en)),
+                "the address bar text menu must show {zh}/{en}; got {texts:?}"
+            );
+        }
+        let copy_pos = opened
+            .shapes
+            .iter()
+            .find_map(|s| match &s.shape {
+                egui::epaint::Shape::Text(t)
+                    if t.galley.job.text.contains("复制") || t.galley.job.text == "Copy" =>
+                {
+                    Some(t.pos)
+                }
+                _ => None,
+            })
+            .expect("Copy has a label position")
+            + egui::vec2(4.0, 4.0);
+        let mut copied = String::new();
+        for (t, pressed) in [(0.3, true), (0.31, false)] {
+            let out = draw(egui::RawInput {
+                screen_rect: Some(screen),
+                time: Some(t),
+                events: vec![
+                    egui::Event::PointerMoved(copy_pos),
+                    egui::Event::PointerButton {
+                        pos: copy_pos,
+                        button: egui::PointerButton::Primary,
+                        pressed,
+                        modifiers: Default::default(),
+                    },
+                ],
+                ..Default::default()
+            });
+            for cmd in &out.platform_output.commands {
+                if let egui::OutputCommand::CopyText(text) = cmd {
+                    copied = text.clone();
+                }
+            }
+        }
+        assert_eq!(copied, r"D:\", "Copy must keep the right-clicked selection");
+        assert!(pane.tab().path_editing, "using the text menu must stay in path editing");
+        assert!(
+            !actions.iter().any(|a| matches!(a, Action::Navigate(..))),
+            "using the text menu must not navigate"
+        );
+    }
+
+    /// Right-clicking the breadcrumb / editable tail of the address bar offers
+    /// Explorer's Copy address / Paste and go / Edit address menu.
+    #[test]
+    fn address_bar_tail_right_click_copies_the_current_path() {
+        let ctx = egui::Context::default();
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(900.0, 600.0));
+        let rect = egui::Rect::from_min_max(egui::pos2(20.0, 10.0), egui::pos2(360.0, 34.0));
+        let pos = egui::pos2(325.0, 30.0);
+        let here = PathBuf::from(r"D:\pyyhon程序\delivery");
+        let mut pane = crate::panel::Pane::new(here.clone(), &crate::panel::Options::default());
+        let mut actions: Vec<Action> = Vec::new();
+        let mut draw = |input: egui::RawInput| {
+            ctx.run(input, |c| {
+                egui::CentralPanel::default().show(c, |ui| {
+                    super::path_field(ui, &mut pane, &mut actions, 0, rect);
+                });
+            })
+        };
+        for (t, pressed) in [(0.2, true), (0.25, false)] {
+            let _ = draw(egui::RawInput {
+                screen_rect: Some(screen),
+                time: Some(t),
+                events: vec![
+                    egui::Event::PointerMoved(pos),
+                    egui::Event::PointerButton {
+                        pos,
+                        button: egui::PointerButton::Secondary,
+                        pressed,
+                        modifiers: Default::default(),
+                    },
+                ],
+                ..Default::default()
+            });
+        }
+        let opened = draw(egui::RawInput {
+            screen_rect: Some(screen),
+            time: Some(0.28),
+            events: vec![egui::Event::PointerMoved(pos)],
+            ..Default::default()
+        });
+        let texts: Vec<String> = opened
+            .shapes
+            .iter()
+            .filter_map(|s| match &s.shape {
+                egui::epaint::Shape::Text(t) => Some(t.galley.job.text.clone()),
+                _ => None,
+            })
+            .collect();
+        for (zh, en) in [
+            ("复制地址", "Copy address"),
+            ("粘贴并转到", "Paste and go"),
+            ("编辑地址", "Edit address"),
+        ] {
+            assert!(
+                texts.iter().any(|t| t.contains(zh) || t.contains(en)),
+                "the address bar menu must show {zh}/{en}; got {texts:?}"
+            );
+        }
+        let copy_pos = opened
+            .shapes
+            .iter()
+            .find_map(|s| match &s.shape {
+                egui::epaint::Shape::Text(t)
+                    if t.galley.job.text.contains("复制地址")
+                        || t.galley.job.text.contains("Copy address") =>
+                {
+                    Some(t.pos)
+                }
+                _ => None,
+            })
+            .expect("Copy address has a label position")
+            + egui::vec2(4.0, 4.0);
+        let mut copied = String::new();
+        for (t, pressed) in [(0.3, true), (0.31, false)] {
+            let out = draw(egui::RawInput {
+                screen_rect: Some(screen),
+                time: Some(t),
+                events: vec![
+                    egui::Event::PointerMoved(copy_pos),
+                    egui::Event::PointerButton {
+                        pos: copy_pos,
+                        button: egui::PointerButton::Primary,
+                        pressed,
+                        modifiers: Default::default(),
+                    },
+                ],
+                ..Default::default()
+            });
+            for cmd in &out.platform_output.commands {
+                if let egui::OutputCommand::CopyText(text) = cmd {
+                    copied = text.clone();
+                }
+            }
+        }
+        assert_eq!(copied, crate::model::pretty_path(&here));
     }
 
     /// Clicking a file has to take the keyboard back from the filter box,

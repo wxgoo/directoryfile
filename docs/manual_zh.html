@@ -17,7 +17,7 @@ figcaption { margin-top: 8px; font-size: 13px; color: #667; }
 </head>
 <body>
 <h1>Directory File 使用手册</h1>
-<p>版本 0.1.67 · 一个用 Rust + eframe/egui 编写的跨平台双栏文件管理器，支持 Windows、Linux（含银河麒麟、统信 UOS、openEuler 等信创环境）与 macOS。窗口、列表与图标均由程序自绘，不依赖系统文件管理器，也不需要额外安装任何运行库。</p>
+<p>版本 0.1.68 · 一个用 Rust + eframe/egui 编写的跨平台双栏文件管理器，支持 Windows、Linux（含银河麒麟、统信 UOS、openEuler 等信创环境）与 macOS。窗口、列表与图标均由程序自绘，不依赖系统文件管理器，也不需要额外安装任何运行库。</p>
 
 <h2 id="start">快速开始</h2>
 
@@ -41,7 +41,7 @@ figcaption { margin-top: 8px; font-size: 13px; color: #667; }
 </ul>
 <figure>
 <img src="manual_imgs/main.jpg" alt="Directory File 主界面">
-<figcaption>默认「糖果星愿」主题下的 0.1.67 主界面：紧凑顶栏带小图例且「全盘搜索」与「搜索」相邻；46px 中栏图标统一放大、上组含 L+📁 / R+📁 定向新建与剪刀移动，正中 5 行 →📁 / ←📁 / ⇄📁 / →⧉ / ←⧉ 组合图标；左右窗格底部状态栏均完整显示并含所在盘剩余空间</figcaption>
+<figcaption>默认「糖果星愿」主题下的 0.1.68 主界面：紧凑顶栏带小图例且「全盘搜索」与「搜索」相邻；46px 中栏图标统一放大、上组含 L+📁 / R+📁 定向新建与剪刀移动，正中 5 行 →📁 / ←📁 / ⇄📁 / →⧉ / ←⧉ 组合图标；左右窗格底部状态栏均完整显示并含所在盘剩余空间</figcaption>
 </figure>
 
 <h2 id="panes">双栏与导航</h2>
@@ -155,6 +155,7 @@ figcaption { margin-top: 8px; font-size: 13px; color: #667; }
 
 <h3 id="disk-usage">磁盘占用分析</h3>
 <p>v0.1.67 修复：重复文件校验改为堆上 64 KiB 缓冲，避免 Windows 主线程 1 MiB 栈溢出；矩形树状图按画布像素面积归一后布局；各列表页表头与单元格改用固定列宽对齐，工具窗口统一不透明背景。</p>
+<p>v0.1.68 起，地址栏与各输入框统一支持资源管理器式右键文本菜单：路径面包屑与尾部右键可「复制地址 / 粘贴并转到 / 编辑地址」，路径编辑状态及筛选、搜索、对话框、F4 编辑器等可编辑字段可「撤销 / 剪切 / 复制 / 粘贴 / 删除 / 全选」，右键不会清除已选中的词；只读文本预览可右键「复制全部」。</p>
 <p>借鉴 WizTree，按 <kbd>Ctrl+Shift+U</kbd> 或「工具 → 磁盘占用分析…」打开。纯 Rust 多线程扫描目标盘或目录：Windows 通过 <code>GetCompressedFileSizeW</code> 计算簇对齐的「已分配」占用，Unix 使用 <code>st_blocks × 512</code>，并按 (卷序列号/设备号, 文件索引/inode) 对硬链接去重，因此汇总不会重复计算同一份数据；符号链接不跟随。</p>
 <p>窗口提供五个视图：<b>树状图</b>（squarified Treemap，矩形面积即大小、按扩展名着色、双击文件夹下钻、顶部面包屑返回）、<b>文件夹</b>（占比条、大小 / 已分配 / 文件数 / 修改时间，点击表头排序）、<b>大文件</b>（按大小降序前 1000 项）、<b>文件类型</b>（扩展名汇总，点击筛选该类型）、<b>重复文件</b>（与 WizTree 一致先按同名+大小分组，可选加上修改日期或 SHA-256 内容校验，确认后可一键删除每组多余副本）。任何条目的右键菜单都可直接打开、在文件窗格定位、复制路径、属性、在资源管理器中显示、删除 / 永久删除；文件夹还可「重新扫描此文件夹」，只更新该子树并重算汇总，无需全盘重扫。</p>
 <p>「扫描时排除」在扫描阶段整棵子树跳过，语法为 <code>|</code> 分隔的通配/路径模式、双引号包空格、结尾反斜杠表示目录（如 <code>"C:\Windows"|"C:\Program Files"|*.tmp</code>）；「过滤」对结果生效，支持 <code>&gt;=500m</code>、<code>a&gt;=100m</code>（已分配）、<code>&gt;=today-7</code>、<code>&gt;NOW-1h</code>、<code>namelen&gt;10</code>、<code>pathlen&gt;200</code>、<code>=folder</code> / <code>=file</code>、<code>/正则/</code>，空格为且、<code>|</code> 为或、<code>!</code> 为排除。「导出」可写出带 BOM 的文件清单 CSV 与扩展名汇总 CSV。命令行也可无窗口执行：<code>DirectoryFile.exe --scan D:\ --export D:\report.csv --types-csv D:\types.csv --exclude "D:\Windows"</code>，便于定时磁盘巡检。</p>
@@ -261,7 +262,7 @@ figcaption { margin-top: 8px; font-size: 13px; color: #667; }
 <p>双栏、标签、预览、批量改名、内置压缩与解压、压缩包当目录浏览、书签、自定义快捷键、操作日志、F4 文本编辑器等核心功能在三个平台完全一致。配置文件位于 Windows 的 <code>%APPDATA%\DirectoryFile</code>，以及 Linux / macOS 的 <code>$XDG_CONFIG_HOME/DirectoryFile</code>（默认 <code>~/.config/DirectoryFile</code>）。</p>
 
 <h3 id="platform-build">Linux / 信创安装</h3>
-<p>各平台发行包随 v0.1.67 Release 一并发布：Windows 提供 <code>DirectoryFile.exe</code> 与 <code>FilePilot-exe-win-x64.zip</code>；Linux x86_64 提供 <code>.deb</code>、<code>-linux-x86_64.tar.gz</code> 与 RPM spec，Linux aarch64 提供 <code>-linux-aarch64.tar.gz</code>；macOS 提供 arm64 / x86_64 的 <code>.dmg</code> 与 <code>.tar.gz</code>（内含 <code>DirectoryFile.app</code>）；<code>DirectoryFile-src-v0.1.67.zip</code> 是跨平台同一份源码包，可在任意架构编译打包。Linux 下 <code>.deb</code> 安装后可执行文件为 <code>/usr/bin/directoryfile</code>，<code>.tar.gz</code> 解压后直接运行，macOS 可将 <code>.dmg</code> 拖入「应用程序」。</p>
+<p>各平台发行包随 v0.1.68 Release 一并发布：Windows 提供 <code>DirectoryFile.exe</code> 与 <code>FilePilot-exe-win-x64.zip</code>；Linux x86_64 提供 <code>.deb</code>、<code>-linux-x86_64.tar.gz</code> 与 RPM spec，Linux aarch64 提供 <code>-linux-aarch64.tar.gz</code>；macOS 提供 arm64 / x86_64 的 <code>.dmg</code> 与 <code>.tar.gz</code>（内含 <code>DirectoryFile.app</code>）；<code>DirectoryFile-src-v0.1.68.zip</code> 是跨平台同一份源码包，可在任意架构编译打包。Linux 下 <code>.deb</code> 安装后可执行文件为 <code>/usr/bin/directoryfile</code>，<code>.tar.gz</code> 解压后直接运行，macOS 可将 <code>.dmg</code> 拖入「应用程序」。</p>
 <p>在目标架构上执行 <code>cargo build --release</code> 后运行 <code>rustc --edition 2021 -O tools/package_linux.rs -o package_linux &amp;&amp; ./package_linux</code>，可生成 <code>directoryfile.desktop</code> 启动器、<code>.deb</code> 安装包（Debian / 银河麒麟 / 统信 UOS）以及 <code>directoryfile.spec</code>（供 <code>rpmbuild -bb</code> 构建 openEuler / 麒麟 RPM）。安装后可执行文件为 <code>/usr/bin/directoryfile</code>，图标为 <code>/usr/share/icons/hicolor/256x256/apps/directoryfile.png</code>。Linux / macOS 版不提供 Windows 自动更新，请通过发行包或手动替换二进制升级。Linux 编译需要 X11 / Wayland 与 GTK 开发库，具体命令见 README.md。</p>
 
 <h2 id="system">系统与安全</h2>

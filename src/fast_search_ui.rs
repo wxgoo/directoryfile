@@ -595,12 +595,16 @@ impl FastSearchDialog {
                 ui.add_space(22.0);
                 ui.horizontal(|ui| {
                     ui.add_space(6.0);
-                    let resp = ui.add(
-                        egui::TextEdit::singleline(&mut self.input)
-                            .hint_text(bi("输入文件名或路径中的关键字，回车立即搜索…", "Type a keyword in the name or path, press Enter to search..."))
-                            .desired_width(ui.available_width() - 76.0)
-                            .font(egui::TextStyle::Heading),
-                    );
+                    let id = ui.next_auto_id();
+                    let width = ui.available_width() - 76.0;
+                    let resp = crate::text_menu::singleline(ui, id, &mut self.input, |e| {
+                        e.hint_text(bi(
+                            "输入文件名或路径中的关键字，回车立即搜索…",
+                            "Type a keyword in the name or path, press Enter to search...",
+                        ))
+                        .desired_width(width)
+                        .font(egui::TextStyle::Heading)
+                    });
                     self.search_focused = resp.has_focus();
                     if self.focus_search {
                         resp.request_focus();
@@ -673,11 +677,20 @@ impl FastSearchDialog {
                         ui.add_space(6.0);
                         ui.label(egui::RichText::new(bi("指定目录：", "Folder:")).small().strong());
                         let w = (ui.available_width() - 110.0).max(120.0);
-                        ui.add_sized(
-                            [w, 20.0],
-                            egui::TextEdit::singleline(&mut self.custom_folder)
-                                .id(egui::Id::new(CUSTOM_FOLDER_FOCUS_ID))
-                                .hint_text(bi("输入完整目录路径，如 D:\\图书", "Enter a full folder path, e.g. D:\\Books")),
+                        let id = egui::Id::new(CUSTOM_FOLDER_FOCUS_ID);
+                        crate::text_menu::field_with_menu(
+                            ui,
+                            id,
+                            &mut self.custom_folder,
+                            false,
+                            |ui, v| {
+                                ui.add_sized(
+                                    [w, 20.0],
+                                    egui::TextEdit::singleline(v)
+                                        .id(id)
+                                        .hint_text(bi("输入完整目录路径，如 D:\\图书", "Enter a full folder path, e.g. D:\\Books")),
+                                )
+                            },
                         );
                         if ui.button(bi("取活动窗格", "Use active pane")).clicked() {
                             self.custom_folder = self.active_pane.to_string_lossy().into_owned();

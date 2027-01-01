@@ -5095,10 +5095,11 @@ if std::env::var_os("FILEPILOT_EXTRACT_MENU_DEMO").is_some() {
                             ui.label(egui::RichText::new(hint).weak());
                             ui.label(egui::RichText::new(&file_name).strong());
                             ui.add_space(4.0);
-                            let search = egui::TextEdit::singleline(query)
-                                .hint_text(&search_hint)
-                                .desired_width(f32::INFINITY);
-                            let resp = ui.add(search);
+                            let id = ui.next_auto_id();
+                            let resp = crate::text_menu::singleline(ui, id, query, |e| {
+                                e.hint_text(&search_hint)
+                                    .desired_width(f32::INFINITY)
+                            });
                             if *focus {
                                 resp.request_focus();
                                 *focus = false;
@@ -5162,9 +5163,21 @@ if std::env::var_os("FILEPILOT_EXTRACT_MENU_DEMO").is_some() {
                     }
                     Self::dialog_window(&title, &mut win_open, ctx, [560.0, 460.0], [360.0, 240.0])
                         .show(ctx, |ui| {
-                            let resp = ui.add_sized(
-                                [ui.available_width(), 26.0],
-                                egui::TextEdit::singleline(query).hint_text(&hint),
+                            let id = ui.next_auto_id();
+                            let w = ui.available_width();
+                            let resp = crate::text_menu::field_with_menu(
+                                ui,
+                                id,
+                                query,
+                                false,
+                                |ui, v| {
+                                    ui.add_sized(
+                                        [w, 26.0],
+                                        egui::TextEdit::singleline(v)
+                                            .id(id)
+                                            .hint_text(&hint),
+                                    )
+                                },
                             );
                             if *focus {
                                 resp.request_focus();
@@ -5269,8 +5282,24 @@ if std::env::var_os("FILEPILOT_EXTRACT_MENU_DEMO").is_some() {
                                 });
                             }
                             ui.horizontal(|ui| {
-                                ui.add_sized([120.0, 22.0], egui::TextEdit::singleline(new_label).hint_text(lang::bi("按钮文字", "Label")));
-                                ui.add_sized([220.0, 22.0], egui::TextEdit::singleline(new_command).hint_text("notepad.exe {file}"));
+                                let label_id = ui.next_auto_id();
+                                let cmd_id = ui.next_auto_id();
+                                crate::text_menu::field_with_menu(ui, label_id, new_label, false, |ui, v| {
+                                    ui.add_sized(
+                                        [120.0, 22.0],
+                                        egui::TextEdit::singleline(v)
+                                            .id(label_id)
+                                            .hint_text(lang::bi("按钮文字", "Label")),
+                                    )
+                                });
+                                crate::text_menu::field_with_menu(ui, cmd_id, new_command, false, |ui, v| {
+                                    ui.add_sized(
+                                        [220.0, 22.0],
+                                        egui::TextEdit::singleline(v)
+                                            .id(cmd_id)
+                                            .hint_text("notepad.exe {file}"),
+                                    )
+                                });
                                 if ui.button(lang::bi("添加", "Add")).clicked() {
                                     add_clicked = true;
                                 }
@@ -5347,21 +5376,42 @@ if std::env::var_os("FILEPILOT_EXTRACT_MENU_DEMO").is_some() {
                                     "Unsaved changes: press Esc / Close again to discard",
                                 )).small().strong());
                             }
-                            ui.add_sized(
-                                [ui.available_width(), 360.0],
-                                egui::TextEdit::multiline(&mut st.text)
-                                    .font(egui::FontId::monospace(13.0))
-                                    .code_editor()
-                                    .desired_rows(18)
-                                    .lock_focus(true),
+                            let id = ui.next_auto_id();
+                            let w = ui.available_width();
+                            crate::text_menu::field_with_menu(
+                                ui,
+                                id,
+                                &mut st.text,
+                                true,
+                                |ui, v| {
+                                    ui.add_sized(
+                                        [w, 360.0],
+                                        egui::TextEdit::multiline(v)
+                                            .id(id)
+                                            .font(egui::FontId::monospace(13.0))
+                                            .code_editor()
+                                            .desired_rows(18)
+                                            .lock_focus(true),
+                                    )
+                                },
                             );
                             ui.separator();
                             if st.show_save_as {
                                 ui.horizontal(|ui| {
-                                    ui.add_sized(
-                                        [380.0, 24.0],
-                                        egui::TextEdit::singleline(&mut st.save_as)
-                                            .hint_text("C:\\path\\new.txt"),
+                                    let id = ui.next_auto_id();
+                                    crate::text_menu::field_with_menu(
+                                        ui,
+                                        id,
+                                        &mut st.save_as,
+                                        false,
+                                        |ui, v| {
+                                            ui.add_sized(
+                                                [380.0, 24.0],
+                                                egui::TextEdit::singleline(v)
+                                                    .id(id)
+                                                    .hint_text("C:\\path\\new.txt"),
+                                            )
+                                        },
                                     );
                                     if ui.button(lang::bi("另存", "Save as")).clicked() {
                                         do_save_as = true;
@@ -5489,11 +5539,24 @@ if std::env::var_os("FILEPILOT_EXTRACT_MENU_DEMO").is_some() {
                                 }
                             });
                             ui.separator();
-                            let resp = ui.add_sized(
-                                [160.0, 24.0],
-                                egui::TextEdit::singleline(combo).hint_text("Ctrl+Shift+K"),
+                            let id = ui.next_auto_id();
+                            let resp = crate::text_menu::field_with_menu(
+                                ui,
+                                id,
+                                combo,
+                                false,
+                                |ui, v| {
+                                    ui.add_sized(
+                                        [160.0, 24.0],
+                                        egui::TextEdit::singleline(v)
+                                            .id(id)
+                                            .hint_text("Ctrl+Shift+K"),
+                                    )
+                                },
                             );
-                            resp.request_focus();
+                            if !resp.context_menu_opened() {
+                                resp.request_focus();
+                            }
                             if ui.button(lang::bi("应用", "Apply")).clicked() {
                                 apply = true;
                             }
@@ -6219,9 +6282,19 @@ if std::env::var_os("FILEPILOT_EXTRACT_MENU_DEMO").is_some() {
                         .show(ctx, |ui| {
                             ui.label(lang::in_folder(&pretty_path(&dir)));
                             ui.add_space(4.0);
-                            let resp = ui.add_sized(
-                                [ui.available_width(), 24.0],
-                                egui::TextEdit::singleline(buf),
+                            let id = ui.next_auto_id();
+                            let w = ui.available_width();
+                            let resp = crate::text_menu::field_with_menu(
+                                ui,
+                                id,
+                                buf,
+                                false,
+                                |ui, buf| {
+                                    ui.add_sized(
+                                        [w, 24.0],
+                                        egui::TextEdit::singleline(buf).id(id),
+                                    )
+                                },
                             );
                             if !*focus {
                                 resp.request_focus();
@@ -6281,9 +6354,19 @@ if std::env::var_os("FILEPILOT_EXTRACT_MENU_DEMO").is_some() {
                         .show(ctx, |ui| {
                             ui.label(pretty_path(&path));
                             ui.add_space(4.0);
-                            let resp = ui.add_sized(
-                                [ui.available_width(), 24.0],
-                                egui::TextEdit::singleline(buf),
+                            let id = ui.next_auto_id();
+                            let w = ui.available_width();
+                            let resp = crate::text_menu::field_with_menu(
+                                ui,
+                                id,
+                                buf,
+                                false,
+                                |ui, buf| {
+                                    ui.add_sized(
+                                        [w, 24.0],
+                                        egui::TextEdit::singleline(buf).id(id),
+                                    )
+                                },
                             );
                             if !*focus {
                                 resp.request_focus();
@@ -6446,9 +6529,19 @@ if std::env::var_os("FILEPILOT_EXTRACT_MENU_DEMO").is_some() {
                         .show(ctx, |ui| {
                             ui.label(lang::in_folder(&pretty_path(&folder)));
                             ui.add_space(4.0);
-                            let resp = ui.add_sized(
-                                [ui.available_width(), 24.0],
-                                egui::TextEdit::singleline(buf),
+                            let id = ui.next_auto_id();
+                            let w = ui.available_width();
+                            let resp = crate::text_menu::field_with_menu(
+                                ui,
+                                id,
+                                buf,
+                                false,
+                                |ui, buf| {
+                                    ui.add_sized(
+                                        [w, 24.0],
+                                        egui::TextEdit::singleline(buf).id(id),
+                                    )
+                                },
                             );
                             if !*focus {
                                 resp.request_focus();
@@ -6673,9 +6766,19 @@ if std::env::var_os("FILEPILOT_EXTRACT_MENU_DEMO").is_some() {
                         .show(ctx, |ui| {
                             ui.label(lang::t(lang::Key::PathPrompt));
                             ui.add_space(4.0);
-                            let resp = ui.add_sized(
-                                [ui.available_width(), 24.0],
-                                egui::TextEdit::singleline(buf),
+                            let id = ui.next_auto_id();
+                            let w = ui.available_width();
+                            let resp = crate::text_menu::field_with_menu(
+                                ui,
+                                id,
+                                buf,
+                                false,
+                                |ui, buf| {
+                                    ui.add_sized(
+                                        [w, 24.0],
+                                        egui::TextEdit::singleline(buf).id(id),
+                                    )
+                                },
                             );
                             if !*focus {
                                 resp.request_focus();
@@ -6787,6 +6890,29 @@ if std::env::var_os("FILEPILOT_EXTRACT_MENU_DEMO").is_some() {
             }
             self.tool = None;
         }
+    }
+
+    /// Read-only text preview. egui's `interactive(false)` cannot receive a
+    /// right-click, so a transparent click sense over the field offers a
+    /// "Copy all" shortcut instead of leaving the text uncapturable.
+    fn preview_text(ui: &mut egui::Ui, text: &mut String, width: f32, mono: bool) {
+        let edit = egui::TextEdit::multiline(text)
+            .desired_width(width.max(260.0))
+            .desired_rows(30)
+            .interactive(false);
+        let resp = if mono {
+            ui.add(edit.font(egui::TextStyle::Monospace))
+        } else {
+            ui.add(edit)
+        };
+        let hit = ui.interact(resp.rect, ui.next_auto_id(), egui::Sense::click());
+        hit.context_menu(|ui| {
+            ui.set_min_width(150.0);
+            if ui.button(lang::bi("复制全部(C)", "Copy all (C)")).clicked() {
+                ui.ctx().copy_text(text.clone());
+                ui.close_menu();
+            }
+        });
     }
 
     /// A compact two-column metadata table shared by every preview kind.
@@ -7119,13 +7245,7 @@ if std::env::var_os("FILEPILOT_EXTRACT_MENU_DEMO").is_some() {
                         match d.kind {
                             Kind::Text | Kind::Binary | Kind::Unsupported => {
                                 if !d.bodies.is_empty() {
-                                    ui.add(
-                                        egui::TextEdit::multiline(text_buf)
-                                            .font(egui::TextStyle::Monospace)
-                                            .desired_width(width.max(260.0))
-                                            .desired_rows(30)
-                                            .interactive(false),
-                                    );
+                                    Self::preview_text(ui, text_buf, width, true);
                                 }
                             }
                             Kind::Image => {
@@ -7152,12 +7272,7 @@ if std::env::var_os("FILEPILOT_EXTRACT_MENU_DEMO").is_some() {
                                         Self::preview_image(ui, t, width.min(900.0), 620.0);
                                     }
                                 } else {
-                                    ui.add(
-                                        egui::TextEdit::multiline(text_buf)
-                                            .desired_width(width.max(260.0))
-                                            .desired_rows(30)
-                                            .interactive(false),
-                                    );
+                                    Self::preview_text(ui, text_buf, width, false);
                                 }
                             }
                             Kind::Audio => {

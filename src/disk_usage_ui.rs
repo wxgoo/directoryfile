@@ -1182,11 +1182,15 @@ impl DiskUsageDialog {
                     self.start_full_scan();
                 }
                 let w = (ui.available_width() - 360.0).max(120.0);
-                ui.add_sized(
-                    [w, 20.0],
-                    egui::TextEdit::singleline(&mut self.target)
-                        .hint_text(bi("输入盘符或目录，如 D:\\ 或 D:\\Books", "Drive or folder, e.g. D:\\")),
-                );
+                let target_id = ui.next_auto_id();
+                crate::text_menu::field_with_menu(ui, target_id, &mut self.target, false, |ui, v| {
+                    ui.add_sized(
+                        [w, 20.0],
+                        egui::TextEdit::singleline(v)
+                            .id(target_id)
+                            .hint_text(bi("输入盘符或目录，如 D:\\ 或 D:\\Books", "Drive or folder, e.g. D:\\")),
+                    )
+                });
                 if ui.button(bi("扫描", "Scan")).clicked() {
                     self.start_full_scan();
                 }
@@ -1207,13 +1211,17 @@ impl DiskUsageDialog {
                         .strong(),
                 );
                 let before = self.exclude.clone();
-                ui.add_sized(
-                    [ui.available_width() - 260.0, 20.0],
-                    egui::TextEdit::singleline(&mut self.exclude).hint_text(bi(
-                        "例如 \"C:\\Windows\"|\"C:\\Program Files\"|*.tmp（| 表示或，扫描时跳过）",
-                        "e.g. \"C:\\Windows\"|\"C:\\Program Files\"|*.tmp (skip entire folders during scan)",
-                    )),
-                );
+                let w = ui.available_width() - 260.0;
+                let exclude_id = ui.next_auto_id();
+                crate::text_menu::field_with_menu(ui, exclude_id, &mut self.exclude, false, |ui, v| {
+                    ui.add_sized(
+                        [w, 20.0],
+                        egui::TextEdit::singleline(v).id(exclude_id).hint_text(bi(
+                            "例如 \"C:\\Windows\"|\"C:\\Program Files\"|*.tmp（| 表示或，扫描时跳过）",
+                            "e.g. \"C:\\Windows\"|\"C:\\Program Files\"|*.tmp (skip entire folders during scan)",
+                        )),
+                    )
+                });
                 if self.exclude != before && scanning {
                     // Applied on the next scan; the current scan keeps its own filter.
                 }
@@ -1264,18 +1272,19 @@ impl DiskUsageDialog {
                     self.filter.clear();
                 }
                 if self.show_filter {
-                    let edit = egui::TextEdit::singleline(&mut self.filter)
-                        .id(egui::Id::new("du_filter_focus"))
-                        .desired_width((ui.available_width() - 240.0).max(140.0))
-                        .hint_text(bi(
-                            ">=500m *.mp4 | >=today-7  !temp",
-                            ">=500m *.mp4 | >=today-7  !temp",
-                        ));
+                    let filter_id = egui::Id::new("du_filter_focus");
+                    let width = (ui.available_width() - 240.0).max(140.0);
                     if self.filter_focus {
-                        ctx.memory_mut(|m| m.request_focus(egui::Id::new("du_filter_focus")));
+                        ctx.memory_mut(|m| m.request_focus(filter_id));
                         self.filter_focus = false;
                     }
-                    ui.add(edit).on_hover_text(bi(
+                    crate::text_menu::singleline(ui, filter_id, &mut self.filter, |e| {
+                        e.desired_width(width).hint_text(bi(
+                            ">=500m *.mp4 | >=today-7  !temp",
+                            ">=500m *.mp4 | >=today-7  !temp",
+                        ))
+                    })
+                    .on_hover_text(bi(
                         "WizTree 风格：空格=且，|=或，!=排除；支持 >=500m、a>=100m、>=today-7、>NOW-1h、pathlen>200、/正则/",
                         "WizTree style: space=AND, |=OR, !=NOT; >=500m, a>=100m, >=today-7, >NOW-1h, pathlen>200, /regex/",
                     ));

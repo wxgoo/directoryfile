@@ -1128,11 +1128,12 @@ pub fn show_window(
                         // the row's click response. Disable it for the tree.
                         ui.style_mut().interaction.selectable_labels = false;
                         ui.set_min_width(toc_w - 12.0);
-                    ui.add(
-                        egui::TextEdit::singleline(&mut state.filter)
-                            .hint_text(crate::lang::bi("筛选目录…", "Filter contents..."))
-                            .desired_width((toc_w - 18.0).max(120.0)),
-                    );
+                    let id = ui.next_auto_id();
+                    let width = (toc_w - 18.0).max(120.0);
+                    crate::text_menu::singleline(ui, id, &mut state.filter, |e| {
+                        e.hint_text(crate::lang::bi("筛选目录…", "Filter contents..."))
+                            .desired_width(width)
+                    });
                     ui.add_space(6.0);
                     let row_w = (toc_w - 18.0).max(120.0);
                     let mut i = 0;

@@ -44,6 +44,7 @@ mod shell_menu;
 mod single_instance;
 mod sysicons;
 mod system_dirs;
+mod text_menu;
 mod theme;
 mod toolbar_config;
 mod tools;
